@@ -42,7 +42,9 @@ test('the list runs no vendor command and reads the login shell once, until it i
   const world = await setup();
   const shell = join(world.root, 'fake-shell');
   const log = join(world.root, 'shell.log');
-  await writeFile(shell, `#!/bin/sh\necho run >> ${log}\necho "PATH=${world.bin}:/usr/bin"\n`);
+  // The login shell's second folder is a scratch one too. The real /usr/bin would make the answer depend on the machine: one that has
+  // `cursor-agent` or `copilot` installed there would report them as present.
+  await writeFile(shell, `#!/bin/sh\necho run >> ${log}\necho "PATH=${world.bin}:${join(world.root, 'system-bin')}"\n`);
   await chmod(shell, 0o755);
   const integrations = world.create({}, { readLoginShell: true, shell });
   const reads = async () => (await readFile(log, 'utf8').catch(() => '')).split('\n').filter(Boolean).length;

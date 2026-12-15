@@ -170,6 +170,8 @@ Two things the fork's owner has to do, because GitHub does not do them:
 
 `roadmap` is the repository's default branch, which is where GitHub runs schedules from, so the workflow file must be on it. The schedule uses an odd minute because the top of the hour is busy and runs get dropped. A run that stops (a conflict, or a red check) also fails, so GitHub's failure mail reaches the owner.
 
+**Electron.** The watch reacts only to a new OpenDoc version, and a new Electron (Chromium, V8 and Node fixes) reaches installed apps only through a rebuild of the app. So the same daily run has a job of its own, `electron`, that compares the version pinned in `desktop/package.json` with Electron's published versions (`desktop/release/electron-check.mjs`). It opens an issue that mentions the owner when a newer release of the same major has been out for 30 days, or when that major is no longer one of the three Electron supports. There is one issue per shipped version: closing it means "not now", and it is not opened again until the pin changes. The job runs on the schedule and on a real hand-started `auto` run, never in a rehearsal, and its failure does not turn the run red. To refresh Electron: raise the pin, update the lockfile, let `desktop.yml` pass on the pull request, merge, then run the watch with mode `rebuild` (or push the next `desktop-v<version>-<build>` tag). Either way the result is a draft that waits for the maintainer.
+
 To rehearse a run without touching `roadmap`, `main` or the real tags, make a stand-in upstream with `desktop/release/fake-upstream.mjs` and use the inputs of `upstream-watch.yml` (`target_branch`, `upstream_ref`). A rehearsal tags everything `dryrun-`, publishes only as a pre-release and never pushes to the AUR.
 
 ## Tests

@@ -252,6 +252,7 @@ Tests of a packaged app (the updater specs against a real package, the AppImage 
 | `supervisor.mjs` | Restarts the service when it exits or stops answering, tells the page (`restarting`, `running`, `failed`); gives up after three restarts in two minutes. |
 | `session-policy.mjs` | Rules for every Electron session: permissions, allowed requests, downloads, the content security policy, and the one `app://` handler that serves the shell's pages and forwards the rest to the transport. |
 | `windows.mjs` | Window security settings, the navigation and new-window rules, the unsaved-edits guard, window state. |
+| `window-show.mjs` | When a window that was created hidden is shown: on `ready-to-show`, or a moment after its page has loaded when that event stays away (it can on Wayland, which left the app with no window). Tested without Electron. |
 | `policy.mjs` | The rules above as pure functions (tested without Electron). |
 | `config.mjs`, `desktop-record.mjs`, `lock.mjs`, `service-session.mjs`, `window-state.mjs` | The files the app reads and writes, each with its own tests. |
 | `menu.mjs`, `about.mjs` | The application menu and the About dialog. The menu items are listed in [Menus](../docs/DESKTOP.md#menus) in the user guide. |

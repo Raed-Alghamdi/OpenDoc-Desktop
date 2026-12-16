@@ -5,9 +5,30 @@ import { fileURLToPath } from 'node:url';
 import { displayName } from './identity.mjs';
 import { classifyNavigation, classifyWindowOpen, originOf } from './policy.mjs';
 import { openExternal } from './session-policy.mjs';
+import { showWhenReady } from './window-show.mjs';
 import { defaultSize, loadWindowState, minimumSize, restoreBounds, saveWindowState } from './window-state.mjs';
 
 const preload = fileURLToPath(new URL('../preload/shell.cjs', import.meta.url));
+
+// Every window is created hidden and shown when its page can be seen (window-show.mjs says when, and why not on one event alone).
+const settled = new WeakMap();
+function showHidden(window) {
+  settled.set(window, showWhenReady(window, { log: line => console.log(`[window] ${line}`) }).shown);
+}
+
+/**
+ * Resolves once `window` is on screen (or closed), and after `limitMs` at the latest, so nothing waits on a window for good.
+ * A dialog or a window that belongs to `window` is opened after this, not right after the page loaded: seen on GNOME under
+ * Wayland, one opened for a window that is not on screen yet ends up behind it when it appears.
+ */
+export function whenShown(window, limitMs = 2000) {
+  const shown = settled.get(window);
+  if (!shown) return Promise.resolve();
+  return new Promise(accept => {
+    const timer = setTimeout(accept, limitMs);
+    void shown.then(() => { clearTimeout(timer); accept(); });
+  });
+}
 
 export function secureWebPreferences(extra = {}) {
   return {
@@ -92,7 +113,7 @@ export class WorkspaceWindow {
     const window = new BrowserWindow({ ...defaultSize, ...bounds, minWidth: minimumSize.width, minHeight: minimumSize.height, show: false, title: displayName, backgroundColor: '#ffffff', webPreferences: secureWebPreferences({ session }) });
     this.window = window;
     if (maximized) window.maximize();
-    window.once('ready-to-show', () => window.show());
+    showHidden(window);
     window.webContents.on('page-title-updated', (event, title) => { event.preventDefault(); window.setTitle(title && title !== displayName ? `${title} - ${displayName}` : displayName); });
     // Answer the page's own beforeunload prompt (the page registers one only when it could not store a draft):
     // without an answer, Electron ignores close and quit while the page holds one. preventDefault means leave.
@@ -152,7 +173,7 @@ export class WorkspaceWindow {
 /** The small window for choosing a workspace (also shown when nothing is open). */
 export function createPickerWindow(session) {
   const window = new BrowserWindow({ width: 760, height: 660, minWidth: 480, minHeight: 420, show: false, title: displayName, backgroundColor: '#ffffff', webPreferences: secureWebPreferences({ session }) });
-  window.once('ready-to-show', () => window.show());
+  showHidden(window);
   return window;
 }
 
@@ -163,6 +184,6 @@ export function createPickerWindow(session) {
 export function createShellWindow(session, { width = 640, height = 560, title = displayName, parent } = {}) {
   const window = new BrowserWindow({ width, height, minWidth: 420, minHeight: 300, show: false, title, backgroundColor: '#ffffff', parent: parent && !parent.isDestroyed() ? parent : undefined, webPreferences: secureWebPreferences({ session }) });
   window.setMenuBarVisibility(false);
-  window.once('ready-to-show', () => window.show());
+  showHidden(window);
   return window;
 }

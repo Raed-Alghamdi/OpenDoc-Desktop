@@ -28,7 +28,7 @@ import { cleanPartials, deleteBackup, humanBytes, journalName, listBackups, reco
 import { prepareWorkspace } from './workspace/prepare.mjs';
 import { removeCreatedOpendocFolders, snapshotOpendocFolders } from './workspace/created-folders.mjs';
 import { readOnlySupported, readRuntimeInfo } from './workspace/runtime-info.mjs';
-import { WorkspaceWindow, createPickerWindow, createShellWindow, guardAllContents } from './windows.mjs';
+import { WorkspaceWindow, createPickerWindow, createShellWindow, guardAllContents, whenShown } from './windows.mjs';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
 // Electron's dialogs take the parent window first, or no window at all.
@@ -293,6 +293,8 @@ export class DesktopShell {
       // A pack that waits goes to the page each time the workspace page has loaded (also after a reload).
       current.window.window.webContents.on('did-finish-load', () => this.#deliverPack());
       await this.#load(current);
+      // The offer of the AI apps, the notes and the updater's dialogs below belong to this window: it is on screen first.
+      await whenShown(current.window.window);
       this.#deliverPack();
       await lock.release();
       lock = null;
@@ -528,6 +530,7 @@ export class DesktopShell {
       window.on('closed', () => { this.picker = null; if (!this.current && !this.keepAlive) app.quit(); });
       const query = failure && !failure.ok && !failure.canceled ? { error: failure.message, code: failure.code ?? '', path: failure.path ?? '' } : {};
       await window.loadURL(shellPageUrl('picker.html', query));
+      await whenShown(window); // What start() opens next (an update notice) belongs to this window.
       await this.#refreshMenu();
     } finally { this.switching = false; }
   }

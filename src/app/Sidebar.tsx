@@ -38,6 +38,7 @@ function SidebarContent({ view, projectId, projects, documents, loaded, connecte
         { id: 'assets', label: 'Media & Assets', icon: 'image' },
         { id: 'templates', label: 'Templates', icon: 'layout' },
         { id: 'themes', label: 'Themes', icon: 'theme' },
+        { id: 'trash', label: 'Trash', icon: 'trash' },
       ].map(item => <a key={item.id} href={`#${item.id}`} aria-label={item.label} onClick={onNavigate} className={view === item.id ? 'active' : ''} aria-current={view === item.id ? 'page' : undefined}>
         <Icon name={item.icon} size={18} /><span>{item.label}</span>{['library', 'presentations'].includes(item.id) && loaded && <span className="nav-count" aria-hidden="true">{documents.filter(document => documentFormat(document) === (item.id === 'presentations' ? 'presentation' : 'document')).length}</span>}
       </a>)}

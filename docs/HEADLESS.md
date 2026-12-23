@@ -325,7 +325,7 @@ A workspace made by an older minor version than the app is the app's to upgrade.
 | `documents duplicate <id>` | Copy a document into a new one with its own history. |
 | `documents delete <id>` | Move a document to Trash and print its restore command. |
 | `documents trash` | List deleted documents, most recent first. |
-| `documents restore <restore-id>` | Restore a document from Trash. |
+| `documents restore <restore-id>` | Restore a document from Trash; `--project <id\|none>` and `--new-id` when it cannot go back as it was. |
 | `templates list` | List templates. |
 | `templates inspect <id>` | Show a template's descriptor, paths and guide. |
 | `templates check <id>` | Render a template's preview and report issues. |

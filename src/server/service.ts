@@ -12,7 +12,8 @@ import { watch, type FSWatcher } from 'chokidar';
 import { GuideError, readGuide } from './guides';
 import { Workspace } from './workspace';
 import { addComment, changeComment, editComment, deleteComment, restoreComment, readComments, recentlyDeletedComments, Conflict, withCommentLock } from './comments';
-import { renameDocument, duplicateDocument, deleteDocument, restoreDocument } from './documents';
+import { renameDocument, duplicateDocument, deleteDocument } from './documents';
+import { handleTrashRequest } from './trash-http';
 import { validId } from './render';
 import { createDocument, listStarters, CreateDocumentError } from './create';
 import { publishFile, ExportChangedError } from './export-file';
@@ -231,7 +232,7 @@ export async function prepareOpenDocService(options: { root: string; production:
       }
       if (documentRoute && req.method === 'DELETE') {
         const id = documentRoute[1];
-        const removed = await edits.withDocument(id, () => withCommentLock(root, id, () => deleteDocument(root, id)));
+        const removed = await edits.withDocument(id, () => withCommentLock(root, id, () => deleteDocument(root, id, workspace.states.get(id)?.artifact?.meta.title)));
         await workspace.refreshProjects(); json(res, removed); return;
       }
       const duplicateRoute = url.pathname.match(/^\/api\/documents\/([a-z0-9-]+)\/duplicate$/);
@@ -240,11 +241,7 @@ export async function prepareOpenDocService(options: { root: string; production:
         const copied = await edits.withDocument(id, () => withCommentLock(root, id, () => duplicateDocument(root, id, workspace.states.get(id)?.artifact?.meta.title ?? id)));
         await workspace.refreshProjects(); workspace.invalidate(copied.id); json(res, copied, 201); return;
       }
-      const restoreRoute = url.pathname.match(/^\/api\/document-trash\/([a-f0-9-]+)\/restore$/);
-      if (restoreRoute && req.method === 'POST') {
-        const restored = await restoreDocument(root, restoreRoute[1]);
-        await workspace.refreshProjects(); workspace.invalidate(restored.id); json(res, restored); return;
-      }
+      if (await handleTrashRequest(root, req, res, url, json, body, async id => { await workspace.refreshProjects(); workspace.invalidate(id); })) return;
       if (req.method === 'POST' && url.pathname === '/api/projects') {
         const project = await createProject(root, await body(req));
         await workspace.refreshProjects(); json(res, project, 201); return;

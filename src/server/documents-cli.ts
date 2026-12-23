@@ -15,7 +15,7 @@ const usage = `Usage: npx opendoc documents list
        npx opendoc documents duplicate <id> [--id <new-id>] [--title "Title"] [--project <project-id>]
        npx opendoc documents delete <id>
        npx opendoc documents trash [list]
-       npx opendoc documents restore <restore-id|id>
+       npx opendoc documents restore <restore-id|id> [--project <project-id|none>] [--new-id]
        Add --json for structured results.
 
 list and show read the saved files and never render: the title is the name given in OpenDoc, else the title the source
@@ -25,7 +25,9 @@ rename changes the name shown in OpenDoc; the ID, source, and PDF title stay the
 duplicate copies the saved source, data, media, comments, and tags into a new document with its own
 history and no status, in the original's project unless --project chooses another.
 delete moves the document, with its history, comments, tags, and status, to Trash and prints its restore command.
-restore accepts the restore ID from delete or trash, or the document ID when one copy is in Trash.`;
+restore accepts the restore ID from delete or trash, or the document ID when one copy is in Trash. It goes back to its
+project under its ID. --project puts it in another project, or in none, which is needed when its project has been deleted.
+--new-id lets it take a free ID when another document now uses its own.`;
 
 const time = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const day = (iso?: string) => iso ? iso.slice(0, 16).replace('T', ' ') : '-';
@@ -45,7 +47,7 @@ const shownText = (entry: DocumentDetails) => [
   'Files:', ...entry.files.map(file => `  ${file.path}  ${file.size} bytes`),
   ...(entry.media.length ? ['Media:', ...entry.media.map(item => `  ${item.id}  ${item.title ?? item.error ?? ''}`.trimEnd())] : []),
 ].join('\n');
-const describe = (entry: TrashEntry) => `${entry.restoreId}  ${entry.id.padEnd(24)}  ${time.format(new Date(entry.deletedAt)).padEnd(22)}  ${entry.name ?? ''}`.trimEnd();
+const describe = (entry: TrashEntry) => `${entry.restoreId}  ${(entry.id || '-').padEnd(24)}  ${time.format(new Date(entry.deletedAt)).padEnd(22)}  ${entry.name ?? entry.title ?? ''}${entry.problem ? `  (${entry.problem})` : ''}`.trimEnd();
 
 /** The name a copy is based on when the original has no saved name: its authored title. */
 async function authoredTitle(root: string, id: string) {
@@ -69,13 +71,14 @@ async function trashTarget(root: string, target: string) {
 
 export async function runDocumentsCli(args: string[], root = process.cwd()): Promise<void> {
   const { values, positionals } = parseArgs({ args: args[0] === '--' ? args.slice(1) : args, allowPositionals: true, options: {
-    id: { type: 'string' }, title: { type: 'string' }, project: { type: 'string' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
+    id: { type: 'string' }, title: { type: 'string' }, project: { type: 'string' }, 'new-id': { type: 'boolean' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
   } });
   if (values.help) { console.log(values.json ? JSON.stringify({ usage }, null, 2) : usage); return; }
   const print = (value: unknown, text: string) => console.log(values.json ? JSON.stringify(value, null, 2) : text);
   const [action, id, ...words] = positionals;
-  const options = values.id !== undefined || values.title !== undefined || values.project !== undefined;
-  if (options && action !== 'duplicate') throw new Error(`--id, --title, and --project apply to duplicate only.\n${usage}`);
+  const options = values.id !== undefined || values.title !== undefined || (values.project !== undefined && action !== 'restore');
+  if (options && action !== 'duplicate') throw new Error(`--id, --title, and --project apply to duplicate only, and --project also to restore.\n${usage}`);
+  if (values['new-id'] && action !== 'restore') throw new Error(`--new-id applies to restore only.\n${usage}`);
   if (action === 'list') {
     if (id) throw new Error(`Unknown documents command or missing arguments.\n${usage}`);
     const documents = await listDocuments(root);
@@ -94,7 +97,10 @@ export async function runDocumentsCli(args: string[], root = process.cwd()): Pro
   }
   if (!action || !id) throw new Error(usage);
   if (action === 'restore' && !words.length) {
-    const restored = await restoreDocument(root, await trashTarget(root, id));
+    const target = await trashTarget(root, id);
+    // “none” means no project, unless a project really has that ID.
+    const projectId = values.project === 'none' && !(await readProjects(root)).projects.some(project => project.id === 'none') ? null : values.project;
+    const restored = await restoreDocument(root, target, { projectId, newId: values['new-id'] });
     await recordAgentChanges(root, [restored.id]);
     print(restored, `Restored ${restored.id}${restored.projectId ? ` to project ${restored.projectId}` : ''}\nEntry: documents/${restored.id}/index.tsx`);
     return;

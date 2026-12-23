@@ -83,7 +83,10 @@ export const commandRegistry: Entry[] = [
   ] },
   { path: ['documents', 'delete'], summary: 'Move a document to Trash and print its restore command.', args: ['<id>'] },
   { path: ['documents', 'trash'], summary: 'List deleted documents, most recent first.' },
-  { path: ['documents', 'restore'], summary: 'Restore a document from Trash.', args: ['<restore-id>'] },
+  { path: ['documents', 'restore'], summary: 'Restore a document from Trash.', args: ['<restore-id>'], options: [
+    text('project', 'Restore into this project, or none. Without it the document goes back where it was.'),
+    flag('new-id', 'Take a free ID if another document now uses this one.'),
+  ] },
   { path: ['templates', 'list'], summary: 'List templates.', options: [
     text('type', 'Only templates of this type.'),
     text('language', 'english, arabic, or bilingual.'),

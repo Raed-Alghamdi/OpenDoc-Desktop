@@ -73,6 +73,8 @@ Both editions use the same [agent guide](../AGENTS.md) and skills. In Headless, 
 
 **Skills** in the sidebar footer, and **Agent skills** in the reader's **Skills and appearance** menu, open a quick index of the shipped `opendoc-` skills with each skill's name and purpose. The root [AGENTS.md](../AGENTS.md) routes ordinary requests to the matching workflow; naming a skill is optional. The app does not run the agent itself.
 
+**Keyboard shortcuts** lists the keys that work here, grouped by where they work. Open it with the keyboard button beside **Skills**, from the reader's **Skills and appearance** menu, or with Ctrl+/ (⌘/ on a Mac). In the desktop app it is also **Help > Keyboard Shortcuts**, and lists the menu's keys too. A key for something the current page cannot do is left out.
+
 ### Create in the app
 
 OpenDoc has no built-in AI: your coding agent writes every document, and the app prepares the request and shows the result. **Create document**, **Create presentation**, a project's **Create** menu, **Use this template**, and **Create with this theme** all open **Create with your agent**. On the Documents, Presentations, and project pages, Alt+N (Option+N on a Mac) opens it too, unless you are typing in a field or a menu or dialog is open. It works in three steps:

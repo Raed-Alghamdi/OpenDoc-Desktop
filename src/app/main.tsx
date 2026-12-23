@@ -27,6 +27,7 @@ import { ProjectDialog, MoveDocumentDialog } from "./ProjectDialogs";
 import { ProjectDocuments, DocumentsBrowser } from "./DocumentsBrowser";
 import { Sidebar } from "./Sidebar";
 import { AppMenu } from "./AppMenu";
+import { ShortcutsDialog } from "./ShortcutsDialog";
 import { DocumentActionDialog, DocumentMenuItems, type DocumentActionHandler } from "./DocumentActions";
 import { useAppearance } from "./appearance";
 import { useDocumentView } from "./DocumentViewControl";
@@ -362,6 +363,7 @@ function App() {
       go(`project/${saved.id}`); void refresh();
     }} onDeleted={() => { setManifest(previous => ({ ...previous, projects: previous.projects.filter(project => project.id !== projectDialog?.project?.id) })); go("library"); void refresh(); }} />
     <DetailsDialog target={tagTarget} manifest={tagState.manifest} connected={connected} onClose={() => setTagTarget(null)} onChange={next => { setTagState({ manifest: next }); void refresh(); }} />
+    <ShortcutsDialog />
     <ExportHistoryDialog document={exportDocument} connected={connected} onClose={() => setExportDocument(null)} />
     {/* One Import dialog for every view: a pack opened from Documents, dropped on the window or delivered by the desktop app. */}
     <LoadBoundary compact connected={connected}><Suspense fallback={null}><PackImportHost connected={connected} /></Suspense></LoadBoundary>

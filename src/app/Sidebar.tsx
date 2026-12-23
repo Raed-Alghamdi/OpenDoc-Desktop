@@ -7,6 +7,7 @@ import { Button, Dialog, IconButton } from './ui';
 import { Icon } from './ui/Icon';
 import { AppearanceControl } from './AppearanceControl';
 import { SkillIndex } from './SkillIndex';
+import { openShortcuts } from './ShortcutsDialog';
 import type { Appearance } from './appearance';
 import './sidebar.css';
 
@@ -61,6 +62,12 @@ function SidebarContent({ view, projectId, projects, documents, loaded, connecte
       </div>
       <div className="sidebar-footer-actions">
         <SkillIndex />
+        <IconButton label="Keyboard shortcuts" onClick={event => {
+          const button = event.currentTarget;
+          onNavigate?.(); // the drawer closes first, so the list is not opened over it
+          // In the drawer the button goes away with it: focus returns to what opened the drawer.
+          openShortcuts(() => button.isConnected && !onNavigate ? button : document.querySelector<HTMLElement>('[aria-label="Open sidebar"]'));
+        }}><Icon name="keyboard" size={18} /></IconButton>
         <AppearanceControl value={appearance} onChange={onAppearanceChange} />
       </div>
     </div>

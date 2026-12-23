@@ -569,6 +569,8 @@ The AI apps screen has three test files:
 
 Every one of those runs keeps the module away from the real home, config folders and login shell (`support/integrations.mjs`); the tests' own `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are scratch folders too.
 
+Help > Keyboard Shortcuts has `shortcuts.spec.mjs` (the app and the browser edition) and `unit/shortcut-list.test.mjs`, which holds the list (`src/app/shortcuts.ts`) and the menu's accelerators equal: a new accelerator needs an entry there.
+
 Close Workspace has `close-workspace.spec.mjs`: the picker without quitting, the service, `desktop.json` and the lock gone, what the next launch opens, another workspace from there, a second launch while the picker is up, and Stay and Leave with an unsaved edit.
 
 Opening a pack has two test files:

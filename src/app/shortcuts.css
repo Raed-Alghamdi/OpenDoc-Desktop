@@ -1,0 +1,18 @@
+.help-dialog.shortcuts-dialog { width: min(760px, calc(100vw - 32px)); max-width: 760px; padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.shortcuts-heading { padding: 20px 24px 14px; border-bottom: 1px solid var(--line); flex: none; }
+.help-dialog .shortcuts-heading h2 { margin: 0; line-height: var(--title-leading); }
+.shortcuts-body { overflow-y: auto; min-height: 0; padding: 16px 24px 24px; columns: 2 280px; column-gap: 32px; font-size: var(--body-size); line-height: var(--body-leading); }
+.shortcuts-body section { margin-bottom: 20px; break-inside: avoid; }
+/* The list takes the focus so the arrow keys scroll it. A ring round the whole dialog body reads as a selection:
+   the line under the heading says where the keys go instead. */
+.shortcuts-body:focus-visible { outline: none; }
+.shortcuts-dialog:has(.shortcuts-body:focus-visible) .shortcuts-heading { border-color: var(--focus-ring); box-shadow: 0 1px 0 var(--focus-ring); }
+.shortcuts-body h3 { margin: 0 0 4px; font-size: var(--label-size); line-height: var(--label-leading); font-weight: 600; break-after: avoid; }
+.shortcuts-body dl { margin: 0; }
+.shortcuts-body dl > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--line); break-inside: avoid; }
+.shortcuts-body dt { min-width: 0; color: var(--muted); }
+.shortcuts-body dd { margin: 0; flex: none; max-width: 60%; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 2px 6px; }
+.shortcut-or { font-size: var(--tag-size); color: var(--muted); }
+/* These keys are the content here, so touch screens keep them (style.css hides key hints there). */
+.shortcuts-body kbd { display: inline-flex; align-items: center; gap: 2px; font: inherit; font-size: var(--tag-size); line-height: var(--tag-leading); }
+.shortcuts-body kbd kbd { justify-content: center; min-width: 20px; padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface-raised); white-space: nowrap; }

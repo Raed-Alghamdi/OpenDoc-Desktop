@@ -197,7 +197,7 @@ What the app does next depends on how it was installed:
 | Install | What you do | What happens |
 |---|---|---|
 | AUR package | Nothing in the app. Update the system as usual (`yay -Syu`). | The package carries an empty file `resources/update-disabled`, so the in-app updater does not exist and the app makes no update requests. |
-| AppImage | Nothing. | The new file is downloaded in the background (only the changed blocks, when the server allows it) and replaces the AppImage when you quit. The next start is the new build, with no password. The `opendoc` command keeps working. |
+| AppImage | Nothing. | The new file is downloaded in the background (only the changed blocks, when the server allows it) and replaces the AppImage when you quit. The next start is the new build, with no password. The `opendoc` command keeps working. If the app is killed while it replaces itself, the old AppImage stays, and the next check removes the unfinished copy beside it. |
 | deb, rpm, or a pacman file installed by hand | Click **Restart to Update** (a dialog, and a menu item that stays until used), then type your system password. | The package is downloaded in the background, together with the release's signature for it (`<package>.sig`). As root, the installer checks the package against its SHA-512 and its signature against the release key, and installs it only if both hold. |
 | macOS | Click **Restart to Update**. | The app downloads the new build, checks it, replaces itself and restarts. |
 

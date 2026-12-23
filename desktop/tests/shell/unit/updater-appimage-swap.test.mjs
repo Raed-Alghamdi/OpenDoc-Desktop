@@ -2,11 +2,12 @@
 // place, any failure leaves it untouched with no temporary file behind, and the new AppImage is never run.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, statSync, writeFileSync } from 'node:fs';
 import { chmod, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { destinationFor, enoughSpace, hashFileSync, spaceSlack, swapAppImage } from '../../../src/main/updater/appimage-swap.mjs';
+import { destinationFor, enoughSpace, hashFileSync, removeStaleStaged, spaceSlack, swapAppImage } from '../../../src/main/updater/appimage-swap.mjs';
 import { scratch } from '../support/updater.mjs';
 
 const sha = text => createHash('sha512').update(text).digest('base64');
@@ -101,4 +102,27 @@ test('a path that is not absolute is refused, and the hash of a file is the base
   const bytes = Buffer.alloc(3 * 1024 * 1024 + 17, 7);
   await writeFile(big, bytes);
   assert.equal(hashFileSync(big), createHash('sha512').update(bytes).digest('base64'));
+});
+
+test('a copy left by a swap that was killed is removed by the next one, and one a running process is writing is not', async () => {
+  const setup = await layout();
+  const dead = spawnSync(process.execPath, ['-e', '']).pid;
+  const beside = name => join(setup.apps, name);
+  const left = `.opendoc-desktop-x86_64.AppImage.update-${dead}`;
+  const busy = `.opendoc-desktop-x86_64.AppImage.update-${process.ppid}`;
+  const others = [busy, `.other.AppImage.update-${dead}`, '.opendoc-desktop-x86_64.AppImage.update-note'];
+  for (const name of [left, ...others]) await writeFile(beside(name), 'copy');
+  swapAppImage(setup);
+  assert.deepEqual((await readdir(setup.apps)).sort(), ['opendoc-desktop-x86_64.AppImage', ...others].sort());
+});
+
+test('a check removes the leftover without a swap, a leftover with our own pid included', async () => {
+  const setup = await layout();
+  const own = `.opendoc-desktop-x86_64.AppImage.update-${process.pid}`;
+  await writeFile(join(setup.apps, own), 'copy');
+  const lines = [];
+  removeStaleStaged(setup.appImage, { log: line => lines.push(line) });
+  assert.deepEqual(await readdir(setup.apps), ['opendoc-desktop-x86_64.AppImage']);
+  assert.equal(await readFile(setup.appImage, 'utf8'), 'old app');
+  assert.match(lines.join(), /interrupted update/);
 });

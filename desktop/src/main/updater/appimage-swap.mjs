@@ -5,7 +5,7 @@
 // synced, and only then renamed over the AppImage (atomic, same folder). Any failure removes the temporary file and leaves the old
 // AppImage untouched. The new AppImage is never run. No Electron import.
 import { createHash } from 'node:crypto';
-import { chmodSync, closeSync, constants, copyFileSync, fsyncSync, openSync, readSync, renameSync, rmSync, statSync, statfsSync, unlinkSync } from 'node:fs';
+import { chmodSync, closeSync, constants, copyFileSync, fsyncSync, openSync, readdirSync, readSync, renameSync, rmSync, statSync, statfsSync, unlinkSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 
 /** Room to keep free in the AppImage's folder beyond the file itself. */
@@ -34,6 +34,33 @@ export function destinationFor(appImage, installerPath) {
   const existing = basename(appImage);
   if (basename(installerPath) === existing || !/\d+\.\d+\.\d+/.test(existing)) return appImage;
   return join(dirname(appImage), basename(installerPath));
+}
+
+/** The name of the copy a swap stages beside `destination`: hidden, and it carries the pid of the process that makes it. */
+const stagedPrefix = destination => `.${basename(destination)}.update-`;
+
+function running(pid) {
+  try { process.kill(pid, 0); return true; } catch (error) { return error.code !== 'ESRCH'; }
+}
+
+/**
+ * Remove the staged copies of swaps that were killed before the rename (a power cut, a logout that could not wait): each is as
+ * big as the app, and nothing else looks at them. A copy whose process still runs is left; one with our own pid cannot be in
+ * use when this is called, and would make the next copy fail.
+ */
+export function removeStaleStaged(destination, { log = () => {} } = {}) {
+  const folder = dirname(destination);
+  const prefix = stagedPrefix(destination);
+  let names;
+  try { names = readdirSync(folder); } catch { return; }
+  for (const name of names) {
+    const pid = name.startsWith(prefix) ? name.slice(prefix.length) : '';
+    if (!/^[1-9]\d*$/.test(pid) || (Number(pid) !== process.pid && running(Number(pid)))) continue;
+    try {
+      rmSync(join(folder, name), { force: true });
+      log(`removed the copy an interrupted update left: ${name}`);
+    } catch (error) { log(`the copy an interrupted update left could not be removed (${name}): ${error.message}`); }
+  }
 }
 
 /** Base64 SHA-512 of a file, read in pieces. */
@@ -66,10 +93,11 @@ export function swapAppImage({ appImage, installerPath, sha512, ops = {}, log = 
   if (typeof sha512 !== 'string' || !sha512) throw new Error('The downloaded update has no checksum to verify it against.');
   const destination = destinationFor(appImage, installerPath);
   const folder = dirname(destination);
+  removeStaleStaged(destination, { log }); // before the room is counted
   const size = statSync(installerPath).size;
   const space = enoughSpace(folder, size, statfs);
   if (!space.ok) throw new Error(space.message);
-  const staged = join(folder, `.${basename(destination)}.update-${process.pid}`);
+  const staged = join(folder, `${stagedPrefix(destination)}${process.pid}`);
   try {
     copyFile(installerPath, staged, constants.COPYFILE_EXCL);
     if (hashFileSync(staged) !== sha512) throw new Error('The copy of the update next to OpenDoc Desktop does not match its checksum, so it was not installed.');

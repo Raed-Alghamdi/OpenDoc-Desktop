@@ -6,7 +6,7 @@ import { constants } from 'node:fs';
 import { access, rename, stat, writeFile } from 'node:fs/promises';
 import { statSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { enoughSpace, swapAppImage } from './appimage-swap.mjs';
+import { enoughSpace, removeStaleStaged, swapAppImage } from './appimage-swap.mjs';
 import { parseBuild, withBuildCompare } from './build-compare.mjs';
 import { installMacUpdate, macBundleState, decideMacInstall } from './mac-install.mjs';
 import { packageTypes } from './install-type.mjs';
@@ -98,6 +98,7 @@ export function createUpdaterClass(type, { getBuild, getFeedBase = () => null, i
         if (!file) return { ok: false, reason: 'no-appimage', message: 'The APPIMAGE variable is not set.' };
         const folder = dirname(file);
         if (!(await writable(folder))) return { ok: false, reason: 'not-writable', folder, message: `OpenDoc Desktop is an AppImage in ${folder}, a folder you cannot write to, so it cannot replace itself there. Move the AppImage to a folder of yours (for example ~/Applications) and start it from there, or update it by hand.` };
+        removeStaleStaged(file, { log: message => this._logger.info(message) }); // at every check, so a killed swap does not stay until the next release
         let size = 0;
         try { size = statSync(file).size; } catch { /* the file is gone: the swap will say so */ }
         const space = enoughSpace(folder, size, seams.statfs);

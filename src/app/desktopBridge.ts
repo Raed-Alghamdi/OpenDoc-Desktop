@@ -4,6 +4,10 @@ export type HostState = 'restarting' | 'running' | 'failed';
 export interface DesktopBridge {
   onChange(listener: () => void): () => void;
   onHostState?(listener: (event: { state: HostState }) => void): () => void;
+  /** A command from the app's menu. */
+  onCommand?(listener: (event: { command: string }) => void): () => void;
+  /** Tells the app's menu which commands the page can carry out now. */
+  setCommands?(names: string[]): Promise<void>;
 }
 
 export function desktopBridge(scope: object = window): DesktopBridge | undefined {

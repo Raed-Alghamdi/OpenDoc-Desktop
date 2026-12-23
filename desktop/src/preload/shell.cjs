@@ -1,8 +1,8 @@
 // Preload for every app window. It gives the app's own pages (app://shell) a small set of calls to the main
-// process, and gives the OpenDoc workspace page (app://opendoc, its top frame only) three ways to hear from the
-// shell: the service's changes, the service host's state and a design pack the user opened outside the page; plus one
-// call, showInFolder, for a pack the page saved. The main process checks the caller's address again on every call, and
-// sends the events to that frame only while it is at app://opendoc.
+// process, and gives the OpenDoc workspace page (app://opendoc, its top frame only) ways to hear from the shell (the
+// service's changes, the service host's state, a design pack the user opened outside the page, a command from the menu)
+// and a few calls: the commands the page offers, and showInFolder for a pack it saved. The main process checks the
+// caller's address again on every call, and sends the events to that frame only while it is at app://opendoc.
 const { contextBridge, ipcRenderer } = require('electron');
 
 if (location.protocol === 'app:' && location.host === 'shell') {
@@ -69,10 +69,15 @@ if (location.protocol === 'app:' && location.host === 'opendoc' && window.top ==
   // The main process refuses any path that is not a file inside the open workspace's output/packs. A refusal is not an error for the page.
   const showInFolder = path => ipcRenderer.invoke('opendoc:show-in-folder', String(path)).then(() => undefined, () => undefined);
 
+  // The menu shows a command as available while the page offers it (src/app/pageCommands.ts).
+  const setCommands = names => ipcRenderer.invoke('opendoc:commands', Array.isArray(names) ? names.map(String) : []).then(() => undefined, () => undefined);
+
   contextBridge.exposeInMainWorld('opendocDesktop', {
     onChange: subscribe('opendoc:changed', listener => listener()),
+    onCommand: subscribe('opendoc:command', (listener, command) => listener({ command: String(command) })),
     onHostState: subscribe('opendoc:host-state', (listener, state) => listener({ state: String(state) })),
     onImportPack,
+    setCommands,
     showInFolder,
   });
 }

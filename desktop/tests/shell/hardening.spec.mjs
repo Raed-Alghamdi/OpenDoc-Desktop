@@ -30,10 +30,17 @@ test.describe.serial('hardening', () => {
   });
 
   test('the workspace page gets the bridge functions, and nothing else of the shell', async () => {
-    const bridge = await page.evaluate(() => ({ keys: Object.keys(window.opendocDesktop ?? {}).sort(), types: Object.values(window.opendocDesktop ?? {}).map(item => typeof item) }));
-    expect(bridge).toEqual({ keys: ['onChange', 'onHostState', 'onImportPack', 'showInFolder'], types: ['function', 'function', 'function', 'function'] });
+    const bridge = await page.evaluate(() => Object.fromEntries(Object.entries(window.opendocDesktop ?? {}).map(([name, value]) => [name, typeof value])));
+    expect(bridge).toEqual({
+      onChange: 'function',
+      onCommand: 'function',
+      onHostState: 'function',
+      onImportPack: 'function',
+      setCommands: 'function',
+      showInFolder: 'function',
+    });
     // Each subscription returns the function that stops it.
-    expect(await page.evaluate(() => [window.opendocDesktop.onChange(() => {}), window.opendocDesktop.onHostState(() => {}), window.opendocDesktop.onImportPack(() => {})].map(item => typeof item))).toEqual(['function', 'function', 'function']);
+    expect(await page.evaluate(() => ['onChange', 'onCommand', 'onHostState', 'onImportPack'].map(name => typeof window.opendocDesktop[name](() => {})))).toEqual(['function', 'function', 'function', 'function']);
     // A page that is not the workspace (a window the page opens, an iframe, the app's own pages) has no bridge.
     const frame = await page.evaluate(async () => {
       const element = document.createElement('iframe');

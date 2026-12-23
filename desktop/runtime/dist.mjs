@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { addBuildFields } from './release-metadata.mjs';
 import { testBuildArguments, testBuildField, testBuildVariable } from './test-build.mjs';
 import { builderEnvironment } from './builder-environment.mjs';
+import { macNameArguments, outputFolder } from './mac-name.mjs';
 
 const desktop = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const runtime = path.join(desktop, 'build', 'runtime', `${process.platform}-${process.arch}`);
@@ -36,6 +37,9 @@ if (testBuild.length) {
   console.log(`${testBuildVariable}=1: making a TEST BUILD (${testBuildField}: true in the app's package.json). Do not publish it.`);
 }
 
+// A Mac build is named "OpenDoc Desktop" (mac-name.mjs).
+forwarded.push(...macNameArguments(process.platform, forwarded));
+
 // The build number goes in as text: electron-builder's fpm step splits it as a string.
 const build = String(info.build);
 const result = spawnSync('pnpm', [
@@ -44,7 +48,7 @@ const result = spawnSync('pnpm', [
 ], { cwd: desktop, stdio: 'inherit', env: builderEnvironment(process.env, process.platform) });
 if (result.status !== 0) process.exit(result.status ?? 1);
 
-const dist = path.join(desktop, 'dist');
+const dist = path.resolve(desktop, outputFolder(forwarded));
 for (const name of readdirSync(dist).filter((file) => /^latest.*\.yml$/.test(file))) {
   const file = path.join(dist, name);
   writeFileSync(file, addBuildFields(readFileSync(file, 'utf8'), build, info.commit));

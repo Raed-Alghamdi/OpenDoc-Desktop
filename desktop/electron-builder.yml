@@ -1,6 +1,7 @@
 # One config for every installer. Build it with `node runtime/dist.mjs`, which passes the build number from the runtime's
 # build-info.json and adds `build:` and `commit:` to the update metadata afterwards.
 appId: io.github.ryanyahya.OpenDocDesktop
+# A Mac build is named "OpenDoc Desktop" instead (runtime/dist.mjs, runtime/mac-name.mjs).
 productName: opendoc-desktop
 executableName: opendoc-desktop
 copyright: opendoc-desktop contributors. Built on OpenDoc, https://github.com/RyanYahya/OpenDoc
@@ -153,6 +154,9 @@ mac:
   gatekeeperAssess: false
   # runtime/dist.mjs sets the real value from the runtime's build-info.json.
   bundleVersion: "1"
-  artifactName: ${productName}-${version}-${buildNumber}-${arch}.${ext}
+  # Written out: the product name has a space on a Mac, and the updater knows these file names.
+  artifactName: opendoc-desktop-${version}-${buildNumber}-${arch}.${ext}
 dmg:
   sign: false
+  # The name of the mounted disk image.
+  title: ${productName} ${version}

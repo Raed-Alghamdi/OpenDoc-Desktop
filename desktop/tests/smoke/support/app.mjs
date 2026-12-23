@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
+import { readPlist } from '../../packaging/builder-support.mjs';
 
 export const desktop = path.resolve(fileURLToPath(new URL('../../..', import.meta.url)));
 export const virtualDisplayMarker = 'OPENDOC_E10_XVFB';
@@ -15,21 +16,27 @@ export const isMac = process.platform === 'darwin';
 const strippedVariables = ['ELECTRON_FORCE_IS_PACKAGED', 'ELECTRON_RUN_AS_NODE', 'ELECTRON_OZONE_PLATFORM_HINT', 'ELECTRON_PA_APP_NAME', 'WAYLAND_DISPLAY', 'OZONE_PLATFORM',
   'XDG_BACKEND', 'HYPRLAND_INSTANCE_SIGNATURE', 'XDG_CURRENT_DESKTOP', 'GDK_SCALE', 'GDK_DPI_SCALE', 'QT_SCALE_FACTOR', 'APPIMAGE', 'APPDIR', 'ARGV0', 'OWD', 'NODE_OPTIONS'];
 
+/** The .app in a dist folder's mac* folder, whatever the build named it. */
+export function findMacApp(dist) {
+  for (const folder of existsSync(dist) ? readdirSync(dist).filter((name) => /^mac/.test(name)) : []) {
+    const name = readdirSync(path.join(dist, folder)).find((entry) => entry.endsWith('.app'));
+    if (name) return path.join(dist, folder, name);
+  }
+}
+
 /** `{ root, executable, resources }` of the packaged app: $OPENDOC_E10_APP (the linux-unpacked folder or the .app bundle), else desktop/dist. */
-export function locateApp(env = process.env) {
+export function locateApp(env = process.env, mac = isMac) {
   let root = env.OPENDOC_E10_APP;
   if (!root) {
     const dist = path.join(desktop, 'dist');
-    if (isMac) {
-      const folder = existsSync(dist) ? readdirSync(dist).find((name) => /^mac/.test(name) && existsSync(path.join(dist, name, 'opendoc-desktop.app'))) : undefined;
-      root = folder && path.join(dist, folder, 'opendoc-desktop.app');
-    } else root = path.join(dist, 'linux-unpacked');
+    root = mac ? findMacApp(dist) : path.join(dist, 'linux-unpacked');
   }
-  if (!root || !existsSync(root)) throw new Error(`No packaged app found (${root ?? 'desktop/dist/mac*/opendoc-desktop.app'}). Build one with node desktop/runtime/dist.mjs, or set OPENDOC_E10_APP.`);
+  if (!root || !existsSync(root)) throw new Error(`No packaged app found (${root ?? 'desktop/dist/mac*/*.app'}). Build one with node desktop/runtime/dist.mjs, or set OPENDOC_E10_APP.`);
   root = path.resolve(root);
-  return isMac
-    ? { root, executable: path.join(root, 'Contents', 'MacOS', 'opendoc-desktop'), resources: path.join(root, 'Contents', 'Resources') }
-    : { root, executable: path.join(root, 'opendoc-desktop'), resources: path.join(root, 'resources') };
+  if (!mac) return { root, executable: path.join(root, 'opendoc-desktop'), resources: path.join(root, 'resources') };
+  // The executable's name is what the bundle says it is.
+  const { CFBundleExecutable } = readPlist(path.join(root, 'Contents', 'Info.plist'));
+  return { root, executable: path.join(root, 'Contents', 'MacOS', CFBundleExecutable), resources: path.join(root, 'Contents', 'Resources') };
 }
 
 /** The fuses of the binary as `{ RunAsNode: true, ... }`, read from the file (never by running it). */

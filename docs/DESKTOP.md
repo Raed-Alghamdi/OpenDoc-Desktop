@@ -128,6 +128,8 @@ The app needs a Mac with Apple Silicon (M1 or newer).
 1. Open the `.dmg` and drag opendoc-desktop to the Applications folder (or unzip the `.zip` and move the app there).
 2. Open the app from Applications. The first launch is blocked: see below.
 
+The menu bar calls the app OpenDoc Desktop. The file is `opendoc-desktop.app`, and that is the name Finder and macOS's messages about the app use. An update keeps the file's name and place.
+
 Do not run it from the disk image or from the Downloads folder: macOS then runs it from a temporary read-only copy, which cannot update itself and cannot install the `opendoc` command.
 
 #### Open it the first time

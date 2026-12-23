@@ -180,7 +180,8 @@ The shell tests open real Electron windows, so they run only on a virtual displa
 
 ```sh
 node desktop/tests/shell/run.mjs --unit          # unit tests, no Electron, about half a minute
-node desktop/tests/shell/run.mjs                 # the Playwright specs (Electron under Xvfb)
+node desktop/tests/shell/run.mjs                 # the Playwright specs (Electron under Xvfb), about 8 minutes
+node desktop/tests/shell/run.mjs --parts 4       # the same in four parts at the same time, about 3 minutes
 node desktop/tests/shell/run.mjs --grep NAME     # one spec or test
 ```
 

@@ -73,6 +73,14 @@ test.describe.serial('the service is supervised', () => {
     const [logPath] = (await nativeCalls(app)).folders;
     expect(logPath).toMatch(/workspace-[0-9a-f]{8}\.log$/);
     expect(await readFile(logPath, 'utf8')).toContain('[app] host started');
+    // "Report this problem" asks the same question as the Help menu, and the report says the kind of stop, not its text.
+    await page.getByRole('button', { name: 'Report this problem…' }).click();
+    await waitFor(async () => (await nativeCalls(app)).external.length > 0, { what: 'the report' });
+    const report = new URL((await nativeCalls(app)).external[0]);
+    expect((await nativeCalls(app)).messages.at(-1).title).toBe('Report a Problem');
+    expect(report.searchParams.get('title')).toBe('OpenDoc stopped: the service kept exiting');
+    expect(report.searchParams.get('body')).toContain('- Stopped: the service kept exiting');
+    expect(report.href).not.toContain('supervised');
     await page.getByRole('button', { name: 'Try again' }).click();
     await libraryReady(page);
     expect(isWorkspaceUrl(page.url())).toBe(true);

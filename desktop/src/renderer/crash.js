@@ -16,4 +16,5 @@ async function run(action) {
 
 document.getElementById('retry').addEventListener('click', () => run(() => window.opendocShell.retry()));
 document.getElementById('log').addEventListener('click', () => run(() => window.opendocShell.showLog()));
+document.getElementById('report').addEventListener('click', () => run(() => window.opendocShell.reportProblem()));
 document.getElementById('other').addEventListener('click', () => run(() => window.opendocShell.picker()));

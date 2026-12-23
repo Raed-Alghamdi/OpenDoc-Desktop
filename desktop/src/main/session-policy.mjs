@@ -7,9 +7,10 @@ import { contentSecurityPolicy, crossOriginMutation, inlineScriptHashes, isIndex
 import { serveShell } from './shell-pages.mjs';
 import { shellHost, shellScheme } from './identity.mjs';
 
+/** Resolves true when the system took the link; a caller with something to say when it did not can ask. */
 export function openExternal(url) {
-  if (!isWebLink(url)) return;
-  shell.openExternal(url).catch(error => console.error('Could not open a link:', error.message));
+  if (!isWebLink(url)) return Promise.resolve(false);
+  return shell.openExternal(url).then(() => true, error => { console.error('Could not open a link:', error.message); return false; });
 }
 
 /** A file name from the server is a name, never a path. */

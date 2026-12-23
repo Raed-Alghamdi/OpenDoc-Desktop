@@ -17,3 +17,15 @@ test('Close Workspace follows Open Recent, needs an open workspace, and says whe
   }
   assert.deepEqual(calls[0], ['a window', { triggeredByAccelerator: true }]);
 });
+
+test('Report a Problem and Show Log are in Help, with or without a workspace, and File has no log item', () => {
+  const calls = [];
+  for (const platform of ['linux', 'darwin']) {
+    const help = menu('help', { platform, workspaceOpen: false, actions: { reportProblem: () => calls.push('report'), showLog: () => calls.push('log') } });
+    const at = help.findIndex(item => item.label === 'Report a Problem…');
+    assert.equal(help[at + 1].label, 'Show Log');
+    for (const item of [help[at], help[at + 1]]) { assert.notEqual(item.enabled, false); item.click(); }
+    assert.ok(!menu('File', { platform }).some(item => item.label === 'Show Log'));
+  }
+  assert.deepEqual(calls, ['report', 'log', 'report', 'log']);
+});

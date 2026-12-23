@@ -3,7 +3,7 @@
 import { BrowserWindow, app, dialog, screen } from 'electron';
 import { fileURLToPath } from 'node:url';
 import { displayName } from './identity.mjs';
-import { classifyNavigation, classifyWindowOpen, originOf } from './policy.mjs';
+import { classifyNavigation, classifyWindowOpen, isPdfViewerFrame, originOf } from './policy.mjs';
 import { openExternal } from './session-policy.mjs';
 import { showWhenReady } from './window-show.mjs';
 import { defaultSize, loadWindowState, minimumSize, restoreBounds, saveWindowState } from './window-state.mjs';
@@ -62,7 +62,7 @@ export function guardAllContents(allowedOrigins) {
       if (verdict === 'external') openExternal(url);
     };
     // will-frame-navigate covers every frame, the main one included (will-navigate would repeat it for the main frame).
-    contents.on('will-frame-navigate', event => navigation(event, event.url));
+    contents.on('will-frame-navigate', event => { if (!isPdfViewerFrame(event.url, event.isMainFrame)) navigation(event, event.url); });
     contents.on('will-redirect', navigation);
 
     contents.setWindowOpenHandler(({ url }) => {

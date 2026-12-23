@@ -70,6 +70,9 @@ export function isWebLink(value) {
   return Boolean(url && webSchemes.has(url.protocol));
 }
 
+/** Chromium's viewer loads itself into a frame of the window that shows a PDF; for a local file that is a navigation. */
+export const isPdfViewerFrame = (value, isMainFrame) => !isMainFrame && String(value).startsWith('chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/');
+
 /**
  * A navigation a page starts inside a window (the main process's own loadURL never comes here): `allow` for the
  * workspace's own address, and for the app's own pages only when the page is itself one of them (so a link in the
@@ -114,6 +117,8 @@ export function requestAllowed(value, origins) {
   const url = parseUrl(value);
   if (!url) return false;
   if (['data:', 'blob:', 'devtools:', 'chrome-extension:'].includes(url.protocol)) return true;
+  // The scripts and styles of Chromium's own PDF viewer, which come with the app. Without them its window stays blank.
+  if (url.protocol === 'chrome:') return url.host === 'resources';
   if (url.protocol === `${shellScheme}:`) return url.host === shellHost || origins.includes(originOf(value));
   return false;
 }

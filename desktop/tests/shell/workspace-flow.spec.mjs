@@ -155,6 +155,11 @@ test.describe.serial('workspace flow', () => {
     const [child] = await Promise.all([app.waitForEvent('window', { timeout: 30_000 }), page.getByRole('link', { name: /\.pdf$/ }).first().click()]);
     await child.waitForLoadState('domcontentloaded');
     expect(child.url()).toMatch(/\/api\/exports\/[a-f0-9-]+\/open$/);
+    // The viewer really shows the document: it once stayed blank, with its own scripts refused.
+    await expect.poll(() => app.evaluate(async ({ BrowserWindow }) => {
+      const viewer = BrowserWindow.getAllWindows().find(window => window.getParentWindow())?.webContents.mainFrame.framesInSubtree.find(frame => frame.url.startsWith('chrome-extension:'));
+      return viewer?.executeJavaScript("document.querySelector('pdf-viewer')?.loadState_").catch(() => null);
+    }), { timeout: 30_000 }).toBe('success');
     await child.close();
     await page.keyboard.press('Escape');
   });

@@ -17,3 +17,14 @@ export function electronEnvironment(extra = {}, base = process.env) {
   // The desktop's display scale (GDK_SCALE=2 on a HiDPI screen) must not halve the virtual screen's size.
   return { ...env, GDK_BACKEND: 'x11', XDG_SESSION_TYPE: 'x11', GDK_SCALE: '1', ...extra };
 }
+
+/**
+ * xvfb-run's choice of display. `-a` looks for a free number, and two runs that start together can pick the same one: give each
+ * run of a set its own with OPENDOC_TEST_DISPLAY (a whole number, such as 120).
+ */
+export function displayArguments(env = process.env) {
+  const number = env.OPENDOC_TEST_DISPLAY;
+  if (number === undefined || number === '') return ['-a'];
+  if (!/^[1-9]\d{0,4}$/.test(number)) throw new Error(`OPENDOC_TEST_DISPLAY must be a display number, such as 120. Got: ${number}`);
+  return ['-n', number];
+}

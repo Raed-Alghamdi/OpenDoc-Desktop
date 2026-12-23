@@ -22,7 +22,7 @@ import { chmod, copyFile, mkdir, readFile, readdir, readlink, rm, stat, writeFil
 import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { strippedVariables } from '../support/environment.mjs';
+import { displayArguments, strippedVariables } from '../support/environment.mjs';
 import { startFeed } from './support/feed.mjs';
 import { addBuildFields } from '../../../runtime/release-metadata.mjs';
 
@@ -113,7 +113,7 @@ function descendants(root) {
 /** Start the AppImage on a virtual display. The app is signalled to quit by quit(). */
 function launch(scratch, label) {
   const output = join(work, `${label}.out`);
-  const command = ['nice', '-n', '19', 'ionice', '-c', '3', 'timeout', '-s', 'KILL', '300', 'xvfb-run', '-a', '-s', '-screen 0 1600x1000x24 -nolisten tcp',
+  const command = ['nice', '-n', '19', 'ionice', '-c', '3', 'timeout', '-s', 'KILL', '300', 'xvfb-run', ...displayArguments(), '-s', '-screen 0 1600x1000x24 -nolisten tcp',
     'env', ...strippedVariables.flatMap(name => ['-u', name]), '-u', 'ELECTRON_RUN_AS_NODE', scratch.appImage, '--ozone-platform=x11'];
   const child = spawn(command[0], command.slice(1), { env: scratch.env, detached: true, stdio: ['ignore', 'ignore', 'ignore'] });
   const exited = new Promise(accept => child.once('exit', (code, signal) => accept({ code, signal })));

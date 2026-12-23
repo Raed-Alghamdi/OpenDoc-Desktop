@@ -5,12 +5,14 @@
 //   node desktop/tests/shell/run.mjs              the Playwright tests (Electron under Xvfb)
 //   node desktop/tests/shell/run.mjs --grep NAME  any Playwright argument goes through
 //   node desktop/tests/shell/run.mjs --unit       the unit tests (no Electron, no display)
+//
+// Several runs at the same time need a display number each: OPENDOC_TEST_DISPLAY=120 node desktop/tests/shell/run.mjs
 import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { desktopDir } from './support/paths.mjs';
 import { killElectronProcesses } from './support/processes.mjs';
-import { strippedVariables, virtualDisplayMarker } from './support/environment.mjs';
+import { displayArguments, strippedVariables, virtualDisplayMarker } from './support/environment.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -30,7 +32,7 @@ const unset = strippedVariables.flatMap(name => ['-u', name]);
 const command = [
   ...gentle,
   'timeout', '-s', 'KILL', limitSeconds,
-  'xvfb-run', '-a', '-s', '-screen 0 1600x1000x24 -nolisten tcp',
+  'xvfb-run', ...displayArguments(), '-s', '-screen 0 1600x1000x24 -nolisten tcp',
   'env', ...unset, `${virtualDisplayMarker}=1`,
   playwright, 'test', '-c', join(here, 'playwright.config.mjs'), ...args,
 ];

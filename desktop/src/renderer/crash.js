@@ -2,7 +2,7 @@ const message = document.getElementById('message');
 const buttons = document.querySelectorAll('button');
 
 void window.opendocShell.crashInfo().then(info => {
-  if (info.workspace) document.getElementById('workspace').textContent = info.workspace;
+  if (info.workspace) pathText(document.getElementById('workspace'), info.workspace);
   if (info.reason) document.getElementById('summary').textContent = info.reason;
 });
 

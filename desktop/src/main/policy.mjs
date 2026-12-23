@@ -58,7 +58,7 @@ export function contentSecurityPolicy({ scriptHashes = [] } = {}) {
 }
 
 /** The policy for the app's own pages (workspace picker, crash screen). */
-export const shellContentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; worker-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+export const shellContentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; worker-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 export function isShellUrl(value) {
   const url = parseUrl(value);

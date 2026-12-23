@@ -92,10 +92,13 @@ export function appEnvironment(extra = {}) {
   });
 }
 
-/** Start the app with Playwright and wait for its first window. */
-export async function launchApp({ profile, env, args, appArgs } = {}) {
+/**
+ * Start the app with Playwright and wait for its first window. Playwright makes every page prefer light unless told not to:
+ * `{ colorScheme: null }` leaves the theme to the app.
+ */
+export async function launchApp({ profile, env, args, appArgs, colorScheme } = {}) {
   const environment = appEnvironment(env);
-  const app = await _electron.launch({ executablePath: electronExecutable, args: appArguments(profile, args, appArgs), env: environment, timeout: 90_000 });
+  const app = await _electron.launch({ executablePath: electronExecutable, args: appArguments(profile, args, appArgs), env: environment, timeout: 90_000, ...(colorScheme === undefined ? {} : { colorScheme }) });
   app.home = environment.HOME;
   app.profile = profile;
   app.dataFolder = dataFolder(environment.HOME);

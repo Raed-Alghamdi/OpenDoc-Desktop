@@ -161,7 +161,7 @@ async function checkApp({ fresh }) {
 function whereView() {
   const nodes = [];
   if (row.installed) {
-    nodes.push(make('p', {}, row.executable ? 'Installed at ' : '', ...(row.executable ? [make('span', { className: 'mono', textContent: row.executable }), '.'] : [row.reason])));
+    nodes.push(make('p', {}, row.executable ? 'Installed at ' : '', ...(row.executable ? [pathText(make('span', { className: 'mono' }), row.executable), '.'] : [row.reason])));
     if (row.installer) nodes.push(make('p', { className: 'hint', textContent: `Installed with ${row.installer}.` }));
   } else {
     nodes.push(make('p', { textContent: `${row.name} is not installed on this computer.` }));
@@ -183,8 +183,8 @@ function targetRow(target) {
     const box = make('input', { type: 'checkbox', id: `tick-${noteId}`, checked: selected.has(target.id) });
     box.setAttribute('aria-describedby', noteId);
     box.addEventListener('change', () => { if (box.checked) selected.add(target.id); else selected.delete(target.id); syncButtons(); });
-    line.append(box, make('label', { htmlFor: box.id, className: 'name mono', textContent: target.label }));
-  } else line.append(make('span', { className: 'name mono', textContent: target.label }));
+    line.append(box, pathText(make('label', { htmlFor: box.id, className: 'name mono' }), target.label));
+  } else line.append(pathText(make('span', { className: 'name mono' }), target.label));
   line.append(badge(target.state, stateText[target.state]));
   if (target.stale && target.state === 'connected') line.append(badge('stale', 'Update available'));
   const where = multiple ? ` in ${target.label}` : '';
@@ -218,13 +218,12 @@ function renderPage() {
 
 function renderOther() {
   const { skillFolder, skillFolderExists, command } = overview.other;
-  get('other-skill').textContent = skillFolder;
+  pathText(get('other-skill'), skillFolder, skillFolderExists ? '' : ' (not found)');
   get('copy-skill').disabled = !skillFolderExists;
   get('other-command-text').textContent = command ? 'The command your agent runs. It is on this computer at:' : 'The opendoc command was not found on this computer\'s search path. Your agent needs it: see the opendoc command in the OpenDoc desktop guide.';
   get('other-command').hidden = !command;
-  get('other-command').textContent = command ?? '';
+  pathText(get('other-command'), command ?? '');
   get('copy-command').hidden = !command;
-  if (!skillFolderExists) get('other-skill').textContent = `${skillFolder} (not found)`;
 }
 
 // ---- results ----
@@ -234,7 +233,7 @@ function stepView(step) {
   const view = make('div', { className: `step ${status}` });
   view.append(make('strong', { textContent: step.label }), make('span', { className: 'step-status', textContent: step.skipped ? ' (nothing to run)' : step.ok ? ' (worked)' : ' (failed)' }));
   if (step.command) view.append(make('div', { className: 'mono command', textContent: step.command }));
-  if (step.output) view.append(make('pre', { textContent: step.output }));
+  if (step.output) view.append(make('pre', { dir: 'auto', textContent: step.output }));
   return view;
 }
 

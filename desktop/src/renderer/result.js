@@ -17,10 +17,10 @@ void window.opendocShell.resultInfo().then(info => {
   const list = document.getElementById('failures');
   for (const failure of info.failures) {
     const item = document.createElement('li');
-    item.append(Object.assign(document.createElement('strong'), { textContent: failure.label }), Object.assign(document.createElement('pre'), { textContent: failure.message }));
+    item.append(userText(document.createElement('strong'), failure.label), userText(document.createElement('pre'), failure.message));
     list.append(item);
   }
-  if (info.backup) document.getElementById('backup').textContent = info.backup.directory;
+  if (info.backup) pathText(document.getElementById('backup'), info.backup.directory);
   document.getElementById('open').hidden = !info.canOpen;
 });
 

@@ -43,11 +43,16 @@ async function load() {
   for (const item of items) {
     const row = document.createElement('li');
     const open = Object.assign(document.createElement('button'), { type: 'button', className: 'open' });
-    open.append(Object.assign(document.createElement('span'), { className: 'name', textContent: item.name }), Object.assign(document.createElement('span'), { className: 'path', textContent: item.exists ? item.path : `${item.path} (not found)` }));
+    open.append(userText(Object.assign(document.createElement('span'), { className: 'name' }), item.name), pathText(Object.assign(document.createElement('span'), { className: 'path' }), item.path, item.exists ? '' : ' (not found)'));
     open.addEventListener('click', () => act(() => window.opendocShell.open(item.path), item.path));
     const forget = Object.assign(document.createElement('button'), { type: 'button', className: 'forget', textContent: 'Remove' });
     forget.setAttribute('aria-label', `Remove ${item.name} from the list`);
-    forget.addEventListener('click', () => act(() => window.opendocShell.forget(item.path)));
+    forget.addEventListener('click', async () => {
+      const index = [...list.children].indexOf(row);
+      await act(() => window.opendocShell.forget(item.path));
+      // The list was drawn again: the keyboard goes to the row that took this one's place.
+      (recent.querySelectorAll('.forget')[index] ?? recent.querySelector('li:last-child .forget') ?? buttons[0]).focus();
+    });
     row.append(open, forget);
     list.append(row);
   }

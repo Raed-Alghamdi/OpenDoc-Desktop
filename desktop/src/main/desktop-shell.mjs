@@ -1,10 +1,11 @@
 // The shell: which workspace is open, its service, its window and the picker. One workspace at a time.
-import { app, clipboard, dialog, ipcMain, screen, session, shell } from 'electron';
+import { app, clipboard, dialog, ipcMain, nativeTheme, screen, session, shell } from 'electron';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { showAbout } from './about.mjs';
+import { createAppearance } from './appearance.mjs';
 import { installAppImageShim } from './cli-shim.mjs';
 import { AiApps, integrationOptions, refreshProblem } from './ai-apps.mjs';
 import { CommandLineTool } from './command-line-tool.mjs';
@@ -29,7 +30,7 @@ import { cleanPartials, deleteBackup, humanBytes, journalName, listBackups, reco
 import { prepareWorkspace } from './workspace/prepare.mjs';
 import { removeCreatedOpendocFolders, snapshotOpendocFolders } from './workspace/created-folders.mjs';
 import { readOnlySupported, readRuntimeInfo } from './workspace/runtime-info.mjs';
-import { WorkspaceWindow, createPickerWindow, createShellWindow, guardAllContents, whenShown } from './windows.mjs';
+import { WorkspaceWindow, createPickerWindow, createShellWindow, followTheme, guardAllContents, whenShown } from './windows.mjs';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
 // Electron's dialogs take the parent window first, or no window at all.
@@ -61,6 +62,7 @@ export class DesktopShell {
     this.result = null;
     this.fallbackRoot = fallbackRoot; // Development: the repository, when the runtime folder has no service
     this.config = createConfig(join(userData, 'config.json'));
+    this.appearance = createAppearance({ config: this.config, theme: nativeTheme });
     this.commandLine = new CommandLineTool({ config: this.config, runtime, templatePath, home: app.getPath('home'), parent: () => this.#parent() });
     this.updates = createUpdates({
       config: this.config,
@@ -88,6 +90,8 @@ export class DesktopShell {
   // ---------- start and stop ----------
 
   async start() {
+    await this.appearance.load(); // Before the first window, so none starts in the other theme.
+    followTheme();
     await this.#prepareRuntime();
     this.build = await readBuildInfo(this.runtime);
     this.version = await appVersion();
@@ -354,6 +358,13 @@ export class DesktopShell {
       this.#focus();
     }
     this.#toPage(this.current, 'opendoc:command', name);
+  }
+
+  /** The app-wide light, dark or system choice, for a window of the app's own (Settings). The workspace page is told. */
+  async setAppearance(value) {
+    if (!(await this.appearance.set(value))) return false;
+    if (this.current) this.#toPage(this.current, 'opendoc:appearance', this.appearance.value);
+    return true;
   }
 
   /** 'restarting', 'running' or 'failed': the host's state, for the page's short message. */
@@ -795,6 +806,14 @@ export class DesktopShell {
       const frame = event.senderFrame;
       if (!current || !window || window.isDestroyed() || event.sender !== window.webContents || !frame || frame !== event.sender.mainFrame || originOf(frame.url) !== serviceOrigin) throw new Error('Not allowed.');
       return run(current, ...args);
+    });
+    handlePage('appearance', (_current, value) => this.appearance.set(value)); // The page changed it itself: nothing to tell it.
+    // Asked by the preload script before the page's first script, so it answers at once (sendSync) and by the same check.
+    ipcMain.on('opendoc:appearance-start', (event, stored) => {
+      const window = this.current?.window?.window;
+      const frame = event.senderFrame;
+      event.returnValue = window && !window.isDestroyed() && event.sender === window.webContents && frame && frame === event.sender.mainFrame && originOf(frame.url) === serviceOrigin
+        ? this.appearance.pageStarts(stored) : null;
     });
     handlePage('commands', (current, names) => { this.#setCommands(current, names); });
     handlePage('show-in-folder', async (current, path) => {

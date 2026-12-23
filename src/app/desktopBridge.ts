@@ -8,6 +8,9 @@ export interface DesktopBridge {
   onCommand?(listener: (event: { command: string }) => void): () => void;
   /** Tells the app's menu which commands the page can carry out now. */
   setCommands?(names: string[]): Promise<void>;
+  /** The app-wide light, dark or system choice: the page's change, and one made elsewhere in the app. */
+  setAppearance?(value: 'system' | 'light' | 'dark'): Promise<void>;
+  onAppearance?(listener: (event: { value: string }) => void): () => void;
 }
 
 export function desktopBridge(scope: object = window): DesktopBridge | undefined {

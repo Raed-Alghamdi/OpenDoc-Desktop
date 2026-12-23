@@ -37,6 +37,8 @@ export interface CommentDockProps {
   filtered?: boolean;
   /** Open comments across the document, which the agent prompt asks to apply. */
   openCount?: number;
+  /** The prompt was copied or sent: those comments are now with the agent. */
+  onHandedOver?: () => void;
   agentPrompt?: string;
   heading: string;
   items: CommentDockItem[];
@@ -68,7 +70,7 @@ function commentName(text: string) {
 /** The Comments tab of the side panel. The reader owns selection, drafts, and writes; this list only presents them. */
 export function CommentDock({
   pageLabel = 'Page',
-  filtered = false, openCount = 0, agentPrompt,
+  filtered = false, openCount = 0, agentPrompt, onHandedOver,
   heading, items, error, connected, changing, editing,
   onEdit, onEditText, onSaveEdit, onCancelEdit, onDelete, onJump, onShowAll, onClose,
   footer,
@@ -152,6 +154,6 @@ export function CommentDock({
       </div>}
       {footer}
     </div>
-    {openCount > 0 && agentPrompt && <CommentHandoff openCount={openCount} prompt={agentPrompt} connected={connected} />}
+    {openCount > 0 && agentPrompt && <CommentHandoff openCount={openCount} prompt={agentPrompt} connected={connected} onHandedOver={onHandedOver} />}
   </section>;
 }

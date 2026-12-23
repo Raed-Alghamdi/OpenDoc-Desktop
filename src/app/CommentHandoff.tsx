@@ -6,7 +6,7 @@ import { Button, useNotifications } from './ui';
 import { Icon } from './ui/Icon';
 
 /** Comments are applied by the user's own agent; this footer starts it with a ready prompt, or hands the prompt over. */
-export function CommentHandoff({ openCount, prompt, connected = true }: { openCount: number; prompt: string; connected?: boolean }) {
+export function CommentHandoff({ openCount, prompt, connected = true, onHandedOver }: { openCount: number; prompt: string; connected?: boolean; onHandedOver?: () => void }) {
   const [copied, setCopied] = useState(false);
   const [sentTo, setSentTo] = useState('');
   const [manual, setManual] = useState(false);
@@ -28,13 +28,14 @@ export function CommentHandoff({ openCount, prompt, connected = true }: { openCo
 
   async function copy() {
     clear(); setSentTo('');
-    try { await navigator.clipboard.writeText(text); setCopied(true); setManual(false); }
+    try { await navigator.clipboard.writeText(text); setCopied(true); setManual(false); onHandedOver?.(); }
     catch { setManual(true); }
   }
   async function sendTo(agent: AgentApp) {
     setCopied(false);
     if (!await send(agent, text)) return;
     chosen(agent.id);
+    onHandedOver?.();
     setSentTo(agent.name); setManual(false);
     notifications.success(`Sent ${openCount === 1 ? 'the comment' : `${openCount} comments`} to ${agent.name}. Follow along in your terminal.`);
   }
@@ -55,7 +56,7 @@ export function CommentHandoff({ openCount, prompt, connected = true }: { openCo
     {error && <p className="comment-error" role="alert">{error}</p>}
     {manual && <>
       <p className="comment-error" role="alert">Copying isn’t available here. Select the prompt and copy it manually.</p>
-      <textarea ref={field} className="prompt-example comment-handoff-prompt" aria-label="Prompt for your agent" readOnly rows={text.split('\n').length + 1} value={text} />
+      <textarea ref={field} className="prompt-example comment-handoff-prompt" aria-label="Prompt for your agent" onCopy={onHandedOver} readOnly rows={text.split('\n').length + 1} value={text} />
     </>}
   </div>;
 }

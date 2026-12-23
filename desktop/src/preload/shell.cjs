@@ -79,6 +79,9 @@ if (location.protocol === 'app:' && location.host === 'opendoc' && window.top ==
     ? ipcRenderer.invoke('opendoc:send-to-agent', { app: String(request?.app), prompt: typeof request?.prompt === 'string' ? request.prompt : '' })
     : Promise.resolve({ ok: false, message: 'Press the button again to send.' }));
 
+  // What the page has to say while nobody is looking; the main process decides whether it is shown.
+  const notify = notice => ipcRenderer.invoke('opendoc:notify', { title: notice?.title, body: notice?.body, documentId: notice?.documentId }).then(() => undefined, () => undefined);
+
   contextBridge.exposeInMainWorld('opendocDesktop', {
     onChange: subscribe('opendoc:changed', listener => listener()),
     onCommand: subscribe('opendoc:command', (listener, command) => listener({ command: String(command) })),
@@ -89,5 +92,7 @@ if (location.protocol === 'app:' && location.host === 'opendoc' && window.top ==
     agentApps,
     sendToAgent,
     connectAiApps,
+    notify,
+    onOpenDocument: subscribe('opendoc:open-document', (listener, documentId) => listener({ documentId: String(documentId) })),
   });
 }

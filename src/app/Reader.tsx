@@ -12,6 +12,7 @@ import { closePanel, isShowing, loadPanelPreference, panelFromPreference, savePa
 import { saveBarStatus, saveBarVisible } from "./saveBar";
 import { unionBox, useAnchoredPanel } from "./anchoredPanel";
 import { applyCommentsPrompt } from "./agentPrompts";
+import { recordRound } from "./commentRounds";
 import { api, ApiError, failureMessage } from "./api";
 import { ExportMenu } from "./ExportMenu";
 import { getBlock, documentFormat, documentName, type Comment, type CommentTarget, type DocumentState } from "../shared/types";
@@ -990,7 +991,7 @@ export function Reader({
         {panel.open && <ReaderPanel tab={panel.tab} commentCount={unresolvedComments.length} sheet={sheetLayout}
           onTabChange={tab => changePanel(selectTab(panel, tab))} onClose={closeReaderPanel}
           comments={<CommentDock pageLabel={pageLabel} heading={commentFilter ? `${(getBlock(artifact, commentFilter)?.kind ?? 'component').replace(/^./, letter => letter.toUpperCase())} comments` : 'All comments'}
-            filtered={!!commentFilter} openCount={unresolvedComments.length} agentPrompt={applyCommentsPrompt({ id, name: documentName(state), format: documentFormat(state) })}
+            filtered={!!commentFilter} openCount={unresolvedComments.length} onHandedOver={() => recordRound(id, unresolvedComments.map(comment => comment.id))} agentPrompt={applyCommentsPrompt({ id, name: documentName(state), format: documentFormat(state) })}
             items={comments.filter(comment => comment.status !== 'deleted' && (!commentFilter || commentBlockIds(comment).includes(commentFilter))).map(comment => {
               const anchor = resolveCommentAnchor(artifact, comment);
               const places = commentTargets(comment).length > 1 ? commentPlaces(artifact, comment).map(place => ({ target: place.target, page: place.selection?.page,

@@ -17,6 +17,10 @@ export interface DesktopBridge {
   sendToAgent?(request: { app: AgentApp['id']; prompt: string }): Promise<{ ok: true } | { ok: false; message: string }>;
   /** Opens the app's "Connect AI Apps" window. */
   connectAiApps?(): Promise<void>;
+  /** Shows a system notification, unless a window of the app has the focus or notifications are off. */
+  notify?(notice: { title: string; body: string; documentId?: string }): Promise<void>;
+  /** A notification was clicked. */
+  onOpenDocument?(listener: (event: { documentId: string }) => void): () => void;
 }
 
 export function desktopBridge(scope: object = window): DesktopBridge | undefined {

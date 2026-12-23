@@ -5,10 +5,12 @@
 //
 //   node desktop/tests/smoke/run.mjs                 the smoke test against desktop/dist (or $OPENDOC_E10_APP)
 //   node desktop/tests/smoke/run.mjs --grep NAME     any Playwright argument goes through
+// OPENDOC_TEST_DISPLAY=<number> gives the run its own virtual display (for several runs at once).
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { appProcesses, desktop, isMac, locateApp, virtualDisplayMarker } from './support/app.mjs';
+import { displayArguments } from '../shell/support/environment.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const limitSeconds = process.env.OPENDOC_E10_LIMIT ?? '1500';
@@ -19,7 +21,7 @@ const app = locateApp();
 const linuxCommand = [
   'nice', '-n', '19', 'ionice', '-c', '3',
   'timeout', '-s', 'KILL', limitSeconds,
-  'xvfb-run', '-a', '-s', '-screen 0 1600x1000x24 -nolisten tcp',
+  'xvfb-run', ...displayArguments(), '-s', '-screen 0 1600x1000x24 -nolisten tcp',
   'env', '-u', 'ELECTRON_FORCE_IS_PACKAGED', '-u', 'ELECTRON_RUN_AS_NODE', '-u', 'ELECTRON_OZONE_PLATFORM_HINT', '-u', 'WAYLAND_DISPLAY', `${virtualDisplayMarker}=1`,
   ...test,
 ];

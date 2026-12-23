@@ -241,14 +241,17 @@ export async function listTrash(root: string): Promise<TrashEntry[]> {
         continue;
       }
       const tags = Array.isArray(receipt.tags) ? receipt.tags.filter(tag => typeof tag === 'string') : [];
-      const problem = await damage(kept);
+      // Files that cannot be looked at are damage too: the entry stays listed.
+      const problem = await damage(kept).catch(() => 'Its files can’t be read.');
       listed.push({
         restoreId: entry.name, id: receipt.id, ...(typeof receipt.name === 'string' ? { name: receipt.name } : {}),
         ...(oneLine(receipt.title) ? { title: oneLine(receipt.title) } : {}),
         format: receipt.format === 'presentation' ? 'presentation' : 'document',
         projectId: typeof receipt.projectId === 'string' ? receipt.projectId : null,
         ...(oneLine(receipt.projectName) ? { projectName: oneLine(receipt.projectName) } : {}),
-        ...(tags.length ? { tags } : {}), ...(problem ? { problem } : {}), deletedAt: receipt.deletedAt,
+        ...(tags.length ? { tags } : {}), ...(problem ? { problem } : {}),
+        // A date that is not one would break whatever formats it: the folder's own stands in.
+        deletedAt: Number.isFinite(Date.parse(receipt.deletedAt)) ? receipt.deletedAt : (await stat(kept)).mtime.toISOString(),
       });
     } catch { continue; }
   }
@@ -282,7 +285,8 @@ export async function restoreDocument(root: string, restoreId: string, options: 
     if (receipt.format !== undefined && receipt.format !== 'document' && receipt.format !== 'presentation') throw new ProjectError('The deleted document format is invalid.', 409);
     if (receipt.name !== undefined) documentDisplayName(receipt.name);
     const chosen = options.projectId;
-    if (chosen !== undefined && chosen !== null && typeof chosen !== 'string') throw new ProjectError('Choose a project for the restored document.');
+    // An empty string is a mistake, such as an unset variable in a script: only null means no project.
+    if (chosen !== undefined && chosen !== null && (typeof chosen !== 'string' || !chosen)) throw new ProjectError('Choose a project for the restored document.');
     const projectId = chosen === undefined ? receipt.projectId : chosen;
     const projectMissing = Boolean(projectId) && !manifest.projects.some(project => project.id === projectId);
     const documents = await localDirectory(resolve(root, 'documents'));

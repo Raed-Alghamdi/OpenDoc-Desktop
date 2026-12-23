@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fixture, source, until } from './helpers';
 import { deleteDocument, listTrash, renameDocument, restoreDocument, RestoreBlocked } from '../src/server/documents';
@@ -60,6 +60,18 @@ test('a damaged entry is listed with its problem and the others still are', asyn
     assert.equal(of(good.restoreId).problem, undefined);
     assert.equal(of(broken.restoreId).problem, 'Its index.tsx file is missing.');
     assert.equal(of(unreadable).problem, 'Its deletion record can’t be read.');
+    const receipt = resolve(f.root, '.opendoc/trash', good.restoreId, 'receipt.json');
+    await writeFile(receipt, JSON.stringify({ ...JSON.parse(await readFile(receipt, 'utf8')), deletedAt: 'yesterday' }));
+    const dated = (await listTrash(f.root)).find(entry => entry.restoreId === good.restoreId)!;
+    assert.ok(Number.isFinite(Date.parse(dated.deletedAt)), 'The command line formats this date.');
+    // Windows and root read a folder whatever its mode says.
+    if (process.platform !== 'win32' && process.getuid?.() !== 0) {
+      const kept = resolve(f.root, '.opendoc/trash', good.restoreId, 'document');
+      await chmod(kept, 0);
+      const unread = (await listTrash(f.root)).find(entry => entry.restoreId === good.restoreId);
+      await chmod(kept, 0o755);
+      assert.equal(unread?.problem, 'Its files can’t be read.');
+    }
     await rm(resolve(f.root, '.opendoc/trash', broken.restoreId, 'document'), { recursive: true });
     assert.equal((await listTrash(f.root)).find(entry => entry.restoreId === broken.restoreId)!.problem, 'Its files are missing.');
   } finally { await f.cleanup(); }
@@ -78,6 +90,7 @@ test('a document whose project is gone goes to another project, or none', async 
     assert.equal(listed.idTaken, undefined);
     await assert.rejects(restoreDocument(f.root, removed.restoreId), (error: RestoreBlocked) => error.projectMissing && !error.idTaken && error.status === 404);
     await assert.rejects(restoreDocument(f.root, removed.restoreId, { projectId: 'also-gone' }), /Choose another project/);
+    await assert.rejects(restoreDocument(f.root, removed.restoreId, { projectId: '' }), /Choose a project/);
     assert.equal(await exists(f.root, 'documents/proof/index.tsx'), false);
     const restored = await restoreDocument(f.root, removed.restoreId, { projectId: null });
     assert.deepEqual([restored.id, restored.projectId], ['proof', null]);

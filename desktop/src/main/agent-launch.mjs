@@ -25,10 +25,12 @@ export const promptByteLimit = 120_000;
 
 /** The `{ app, prompt }` a page sent, checked, or `{ message }` saying why not. Anything else it sent is ignored. */
 export function readRequest(value) {
+  // An agent reads some arguments itself rather than as a request: an option ("-…"), a command of its own (`codex logout`,
+  // `claude update`), or a line that starts one of its modes ("!" runs a shell command, "/" a command, "#" a memory note).
   const agent = agents.find(item => item.id === value?.app);
   if (!agent) return { message: 'That is not an app OpenDoc can start.' };
   const { prompt } = value;
-  if (typeof prompt !== 'string' || !prompt.trim() || prompt.includes('\0') || prompt.startsWith('-')) return { message: 'There is no request OpenDoc can send.' };
+  if (typeof prompt !== 'string' || !prompt.trim() || prompt.includes('\0') || /^\s*[-!/#]/.test(prompt) || /^[\w-]{1,40}$/.test(prompt)) return { message: 'There is no request OpenDoc can send.' };
   if (prompt.length > promptLimit || Buffer.byteLength(prompt) > promptByteLimit) return { message: 'The request is too long to send. Copy the prompt and paste it instead.' };
   return { agent, prompt };
 }

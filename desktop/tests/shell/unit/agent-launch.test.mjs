@@ -39,6 +39,14 @@ test('only an app from the list and a plain prompt are taken from the page', () 
   for (const value of [null, undefined, 'claude', 5]) assert.ok(readRequest(value).message);
 });
 
+test('a prompt the agent would read as a command of its own is refused', () => {
+  // `codex logout`, `claude update`, and the input modes that start a line: none of them is a request.
+  for (const prompt of ['logout', 'update', 'mcp', 'setup-token', ' -p', '!rm -rf ~', '/permissions', '# remember this', '\n!id']) {
+    assert.match(readRequest({ app: 'codex', prompt }).message ?? '', /no request/, JSON.stringify(prompt));
+  }
+  for (const prompt of ['Write.', 'log out of nothing', '$opendoc-create a report', 'تقرير']) assert.equal(readRequest({ app: 'codex', prompt }).prompt, prompt);
+});
+
 test('the agent gets the prompt byte for byte, in the workspace folder, through the terminal, with no options of its own', async () => {
   const world = await setup();
   assert.deepEqual(await world.send(awkward), { ok: true });

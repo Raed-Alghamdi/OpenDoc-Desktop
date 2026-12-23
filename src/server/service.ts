@@ -14,6 +14,8 @@ import { Workspace } from './workspace';
 import { addComment, changeComment, editComment, deleteComment, restoreComment, readComments, recentlyDeletedComments, Conflict, withCommentLock } from './comments';
 import { renameDocument, duplicateDocument, deleteDocument } from './documents';
 import { handleTrashRequest } from './trash-http';
+import { handleSearchRequest } from './search-http';
+import { searchWarmer } from './search';
 import { validId } from './render';
 import { createDocument, listStarters, CreateDocumentError } from './create';
 import { publishFile, ExportChangedError } from './export-file';
@@ -119,6 +121,7 @@ export async function prepareOpenDocService(options: { root: string; production:
   const exports = new ExportStore(root);
   const assets = new AssetStore(root, () => workspace.list());
   workspace.manualEditSummary = id => edits.summary(id);
+  workspace.on('change', searchWarmer(() => workspace.states.values()));
   const historyStore = new HistoryStore(root);
   const history = new HistoryRecorder(historyStore, error => console.error('Could not record document history:', error));
   const templates = new TemplateCatalog(root);
@@ -241,6 +244,7 @@ export async function prepareOpenDocService(options: { root: string; production:
         const copied = await edits.withDocument(id, () => withCommentLock(root, id, () => duplicateDocument(root, id, workspace.states.get(id)?.artifact?.meta.title ?? id)));
         await workspace.refreshProjects(); workspace.invalidate(copied.id); json(res, copied, 201); return;
       }
+      if (handleSearchRequest(() => workspace.states.values(), req, res, url, json)) return;
       if (await handleTrashRequest(root, req, res, url, json, body, async id => { await workspace.refreshProjects(); workspace.invalidate(id); })) return;
       if (req.method === 'POST' && url.pathname === '/api/projects') {
         const project = await createProject(root, await body(req));

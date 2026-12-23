@@ -558,6 +558,8 @@ The app reveals a file only when it is a file inside the open workspace's `outpu
 
 The menu bar also has a Window menu.
 
+**Edit → Search All Documents…** goes to the library's search field, which also looks inside documents (see [Projects](PROJECTS.md#search)).
+
 **View → Trash** lists deleted documents and restores them (see [Projects](PROJECTS.md#in-the-app)).
 
 Where the install updates itself, the Help menu (the app menu on macOS) also has:

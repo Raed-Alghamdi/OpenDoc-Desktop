@@ -18,6 +18,12 @@ Opening a document hides the workspace sidebar and gives the reader the full win
 
 If files from an older workspace have no assignment, **Documents** keeps them accessible and offers **Choose a project** beneath each unassigned document. OpenDoc does not invent a replacement project or silently discard these files.
 
+## Search
+
+The search field on **Documents**, **Presentations** and a project's page filters by name, project and tag, and under those matches **Inside documents** lists what contains the words: the name, whether it is a document or a presentation, the line around the first match with the words marked, how many matches there are and the page or slide. Choosing one opens it there. Documents and Presentations search both formats across the workspace; a project searches its own. In the desktop app, **Edit → Search All Documents…** (`Ctrl+Shift+F`, `Cmd+Shift+F` on macOS) goes to the field from anywhere and selects what it holds.
+
+The search starts at two characters. Case, accents and Arabic vowel marks and letter forms do not matter. It reads each document's last good render, so a document that is still rendering, or has never rendered, is counted under the results instead. A match cannot run from one block into the next. At most 50 documents are listed, those with most matches first.
+
 ## Local files
 
 `projects.json` owns project names, optional default themes, document assignments, and optional library names:
@@ -67,9 +73,10 @@ npx opendoc documents rename proposal "Proposal for Acme"
 npx opendoc documents duplicate proposal --id proposal-2027 --title "Proposal 2027" --project client-work
 npx opendoc documents delete proposal
 npx opendoc documents trash
+npx opendoc documents search "quarterly budget"
 npx opendoc documents restore <restore-id>
 ```
 
-These use the same operations as the **…** menu. `rename` changes the library name only. `duplicate` copies the saved source, data, media, comments, and tags into a new document with its own history and no status; without options, the copy is `<id>-copy` named “Copy of …” in the original's project. `delete` moves the document, with its history and comments, to Trash, keeps its tags and status with it, and prints the `documents restore` command. `documents trash` lists deleted documents with their restore IDs, most recent first. `restore` also accepts a document ID when Trash holds one copy of it. It returns the document to its project under its ID; `--project <project-id|none>` chooses another project, which is needed when the original has been deleted, and `--new-id` lets it take a free ID when another document now uses its own. Never move folders in or out of `.opendoc/trash/` by hand.
+`documents search` looks for the words inside every document and presentation the way the app's search does (see [Search](#search)); it renders each one, so it takes longer than the others, and `--project` limits it. These use the same operations as the **…** menu. `rename` changes the library name only. `duplicate` copies the saved source, data, media, comments, and tags into a new document with its own history and no status; without options, the copy is `<id>-copy` named “Copy of …” in the original's project. `delete` moves the document, with its history and comments, to Trash, keeps its tags and status with it, and prints the `documents restore` command. `documents trash` lists deleted documents with their restore IDs, most recent first. `restore` also accepts a document ID when Trash holds one copy of it. It returns the document to its project under its ID; `--project <project-id|none>` chooses another project, which is needed when the original has been deleted, and `--new-id` lets it take a free ID when another document now uses its own. Never move folders in or out of `.opendoc/trash/` by hand.
 
 A missing or unknown project prevents creation before any document folder is written. Use the normal creation command for bespoke documents too, then replace its editable source. If importing existing document folders, assign each one using the project command. Preserve unrelated assignments and stable document IDs.

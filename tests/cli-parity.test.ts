@@ -400,6 +400,7 @@ export const covered: Record<string, string | string[]> = {
   'POST /api/templates/*/documents': 'create',
   'GET /api/documents': 'documents list',
   'GET /api/documents/*': 'documents show',
+  'GET /api/search': 'documents search',
   'PATCH /api/documents/*': 'documents rename',
   'POST /api/documents/*/duplicate': 'documents duplicate',
   'DELETE /api/documents/*': 'documents delete',

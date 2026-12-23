@@ -1,0 +1,17 @@
+.inside-search { margin-top: 36px; }
+.inside-search > h2 { margin: 0; font-size: var(--title-size); line-height: var(--title-leading); font-weight: 500; }
+.inside-status { margin: 4px 0 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: var(--caption-size); line-height: var(--caption-leading); overflow-wrap: anywhere; }
+.inside-list { margin: 0; padding: 0; list-style: none; }
+.inside-result { display: flex; align-items: flex-start; gap: 16px; padding: 12px 8px; border-bottom: 1px solid var(--line); transition: background-color 160ms ease; }
+.inside-result:hover { background: var(--surface-hover); }
+.document-grid:empty + .inside-search, .documents-list:empty + .inside-search { margin-top: 12px; }
+.inside-result:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.inside-icon { display: inline-flex; flex-shrink: 0; justify-content: center; width: 28px; padding-top: 2px; color: var(--muted); }
+.inside-about { display: block; flex: 1; min-width: 0; }
+.inside-name { display: block; overflow: hidden; font-size: var(--title-size); line-height: var(--title-leading); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.inside-name bdi { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: top; }
+.inside-about .card-meta { flex-wrap: wrap; row-gap: 2px; margin: 2px 0 0; }
+.inside-line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 6px; color: var(--ink); font-size: var(--body-size); line-height: var(--body-leading, 20px); overflow-wrap: anywhere; }
+.inside-line mark { background: var(--selection); color: inherit; font-weight: 600; border-radius: 2px; }
+.inside-note { margin: 12px 0 0; color: var(--muted); font-size: var(--caption-size); line-height: var(--caption-leading); }
+@media (forced-colors: active) { .inside-line mark { background: Mark; color: MarkText; } }

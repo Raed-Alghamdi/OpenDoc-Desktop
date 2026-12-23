@@ -15,6 +15,7 @@ import {
   compareNewest, compareText, detailsText, filtering, itemFacets, itemFilterKeys, matchesFilters, matchesSearch, readItemFilters, sortItems, statusRank, type SortOption,
 } from './libraryFilters';
 import { emptyTags, itemStatus, type TagsManifest } from '../shared/tags';
+import { InsideResults, searchedAgain, useInsideSearch } from './SearchInside';
 import { textLang } from '../shared/language';
 import './projects.css';
 
@@ -73,8 +74,10 @@ function useDocumentFilters() {
   };
 }
 
-export function DocumentsBrowser({ format = 'document', projects, documents, tags, loaded, view, onViewChange, onCreate, pending, onMove, onAction, disabled }: ViewProps & {
-  format?: DocumentFormat; projects: Project[]; documents: DocumentSummary[]; tags?: TagState; loaded: boolean; onCreate: () => void; onMove: (document: DocumentSummary) => void; onAction: DocumentActionHandler; disabled: boolean;
+export function DocumentsBrowser({ format = 'document', library, projects, documents, tags, loaded, view, onViewChange, onCreate, pending, onMove, onAction, disabled }: ViewProps & {
+  format?: DocumentFormat;
+  /** Documents and presentations alike: the search inside them covers both. */
+  library: DocumentSummary[]; projects: Project[]; documents: DocumentSummary[]; tags?: TagState; loaded: boolean; onCreate: () => void; onMove: (document: DocumentSummary) => void; onAction: DocumentActionHandler; disabled: boolean;
   /** Creation prompts still waiting for the user's agent, narrowed by this page's filters. */
   pending?: (filters: HandoffFilters) => ReactNode;
 }) {
@@ -88,6 +91,8 @@ export function DocumentsBrowser({ format = 'document', projects, documents, tag
   const hasFilters = Boolean(query) || filtering(filters);
   const visible = sortDocuments(documents.filter(document => matchesFilters(manifest, 'documents', document, filters)
     && matchesSearch(searchText(document, manifest, projectName(document)), query)), sort, manifest, projectName);
+  const inside = useInsideSearch(query, undefined, searchedAgain(library), disabled);
+  const insideIds = new Set(library.filter(document => matchesFilters(manifest, 'documents', document, filters)).map(document => document.id));
   useCreateShortcut(onCreate, loaded && !disabled);
   return <section className="library-content documents-content">
     <div className="library-heading"><h1>{plural}</h1><HintButton className="primary" data-create-trigger aria-label={`Create ${format}`} aria-keyshortcuts={createShortcutKeys} hint={shortcutHint} onClick={onCreate} disabled={!loaded || disabled}><Icon name="plus" size={17} /><span>Create {format}</span></HintButton></div>
@@ -104,7 +109,8 @@ export function DocumentsBrowser({ format = 'document', projects, documents, tag
           : <Button className="text-button document-move" onClick={() => onMove(document)} disabled={!projects.length}>Choose a project</Button>}
       </article>;
     })}</div>
-    {!visible.length && <div className="empty-state"><h2>{!loaded ? `Loading ${plural.toLowerCase()}…` : hasFilters ? `No matching ${plural.toLowerCase()}` : `Your ${plural.toLowerCase()} start here`}</h2><p>{!loaded ? 'Opening your local workspace.' : hasFilters ? filtering(filters) ? 'Try other filters, or another title or project name.' : 'Try a different title, project, or tag.' : projects.length ? format === 'presentation' ? 'Create a presentation with your agent and review every slide here.' : 'Create a document in a project, or choose a layout from Templates.' : 'Create your first project using the + beside Projects in the sidebar.'}</p>{loaded && hasFilters && <Button onClick={() => clearAll()}>Clear filters</Button>}</div>}
+    {!visible.length && !inside.found?.answer.results.some(result => insideIds.has(result.id)) && <div className="empty-state"><h2>{!loaded ? `Loading ${plural.toLowerCase()}…` : hasFilters ? `No matching ${plural.toLowerCase()}` : `Your ${plural.toLowerCase()} start here`}</h2><p>{!loaded ? 'Opening your local workspace.' : hasFilters ? filtering(filters) ? 'Try other filters, or another title or project name.' : 'Try a different title, project, or tag.' : projects.length ? format === 'presentation' ? 'Create a presentation with your agent and review every slide here.' : 'Create a document in a project, or choose a layout from Templates.' : 'Create your first project using the + beside Projects in the sidebar.'}</p>{loaded && hasFilters && <Button onClick={() => clearAll()}>Clear filters</Button>}</div>}
+    <InsideResults search={inside} keep={id => insideIds.has(id)} projects={projects} />
   </section>;
 }
 
@@ -126,6 +132,8 @@ export function ProjectDocuments({ project, documents, tags, loaded, view, onVie
   const formatCount = (value: DocumentFormat) => documents.filter(document => documentFormat(document) === value).length;
   // Formats are worth a choice only when the project holds both, or one is already chosen.
   const formats = format !== 'all' || (formatCount('document') > 0 && formatCount('presentation') > 0);
+  const inside = useInsideSearch(query, project.id, searchedAgain(documents), disabled);
+  const insideIds = new Set(inFormat.filter(document => matchesFilters(manifest, 'documents', document, filters)).map(document => document.id));
   // The shortcut opens Create with the format the page shows, as its menu's first choice does.
   useCreateShortcut(format === 'presentation' ? onCreatePresentation : onCreate, loaded && !disabled);
   return <section className="library-content project-documents">
@@ -149,6 +157,7 @@ export function ProjectDocuments({ project, documents, tags, loaded, view, onVie
     {loaded && documents.length > 0 && <p className="library-count" role="status">{visible.length} {format === 'all' ? visible.length === 1 ? 'item' : 'items' : visible.length === 1 ? format : `${format}s`}{hasFilters ? ' matching the filters' : ''}</p>}
     {pending?.({ format, narrowed: Boolean(query) || filtering(filters) })}
     <div className={view === 'list' ? 'documents-list' : 'document-grid'} role="list">{visible.map(document => <article className="project-document" key={document.id} role="listitem"><DocumentCard document={document} view={view} onAction={onAction} disabled={disabled} /></article>)}</div>
-    {!visible.length && <div className="empty-state"><h2>{!loaded ? 'Loading project…' : hasFilters ? 'No matching items' : 'Your project is ready'}</h2><p>{!loaded ? 'Opening your local workspace.' : hasFilters ? 'Try another search, format, or filter.' : 'Create a document or presentation with your agent.'}</p>{loaded && (hasFilters ? <Button onClick={() => clearAll(['format'])}>Clear filters</Button> : <a href="#templates" className="project-templates-link">Browse templates<Icon name="arrow" size={16} /></a>)}</div>}
+    {!visible.length && !inside.found?.answer.results.some(result => insideIds.has(result.id)) && <div className="empty-state"><h2>{!loaded ? 'Loading project…' : hasFilters ? 'No matching items' : 'Your project is ready'}</h2><p>{!loaded ? 'Opening your local workspace.' : hasFilters ? 'Try another search, format, or filter.' : 'Create a document or presentation with your agent.'}</p>{loaded && (hasFilters ? <Button onClick={() => clearAll(['format'])}>Clear filters</Button> : <a href="#templates" className="project-templates-link">Browse templates<Icon name="arrow" size={16} /></a>)}</div>}
+    <InsideResults search={inside} keep={id => insideIds.has(id)} />
   </section>;
 }

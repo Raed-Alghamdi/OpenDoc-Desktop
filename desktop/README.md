@@ -74,7 +74,7 @@ nice -n 19 ionice -c 3 node desktop/runtime/dist.mjs --linux pacman deb rpm AppI
 
 Everything after the script name goes to electron-builder, and `--publish never` is added if you leave `--publish` out. The config is `desktop/electron-builder.yml`, one file for every installer.
 
-**Test builds.** A packaged app ignores the environment switches that tests use (`OPENDOC_DESKTOP_RUNTIME`, `OPENDOC_DESKTOP_UPDATE_RESOURCES`, `OPENDOC_DESKTOP_HEALTH_MS`, `OPENDOC_DESKTOP_INTEGRATIONS_OPTIONS`, `OPENDOC_PACKAGE_TARBALL`) and refuses a plain-http `updateFeed`, so that a variable set for the next launch cannot choose the code or the update source of an installed app. A build that tests need to drive through those switches (for example a real AppImage updating from a feed on 127.0.0.1) is made as a test build, by writing `opendocTestBuild: true` into the `package.json` inside the app archive. `OPENDOC_DESKTOP_TEST_BUILD=1` makes `dist.mjs` pass that to electron-builder (as `-c.extraMetadata.opendocTestBuild=true`, which also works by hand) and print a TEST BUILD warning:
+**Test builds.** A packaged app ignores the environment switches that tests use (`OPENDOC_DESKTOP_RUNTIME`, `OPENDOC_DESKTOP_UPDATE_RESOURCES`, `OPENDOC_DESKTOP_UPDATE_RESTART`, `OPENDOC_DESKTOP_HEALTH_MS`, `OPENDOC_DESKTOP_INTEGRATIONS_OPTIONS`, `OPENDOC_PACKAGE_TARBALL`) and refuses a plain-http `updateFeed`, so that a variable set for the next launch cannot choose the code or the update source of an installed app. A build that tests need to drive through those switches (for example a real AppImage updating from a feed on 127.0.0.1) is made as a test build, by writing `opendocTestBuild: true` into the `package.json` inside the app archive. `OPENDOC_DESKTOP_TEST_BUILD=1` makes `dist.mjs` pass that to electron-builder (as `-c.extraMetadata.opendocTestBuild=true`, which also works by hand) and print a TEST BUILD warning:
 
 ```sh
 OPENDOC_DESKTOP_TEST_BUILD=1 nice -n 19 ionice -c 3 node desktop/runtime/dist.mjs --linux AppImage --publish never
@@ -145,7 +145,7 @@ It runs on a `desktop-v*` tag, on a pull request that touches `desktop/**`, `scr
   9. runs the packaged-app smoke test (`node desktop/tests/smoke/run.mjs`, under Xvfb);
   10. keeps the files as artifacts for 5 days.
 - **integrations** (`ubuntu-latest`): `node desktop/integrations/check.mjs`, which validates the plugin and skill files.
-- **mac** (`macos-latest`, Apple Silicon): builds the runtime, runs the same two test groups and the shell unit tests, builds zip and dmg, runs `check-packaged.mjs --require mac --release` and `check-release.mjs --skip-signatures desktop/dist`, runs the smoke test in the runner's own session, and keeps the files for 5 days.
+- **mac** (`macos-latest`, Apple Silicon): builds the runtime, runs the same two test groups and the shell unit tests, builds zip and dmg, runs `check-packaged.mjs --require mac --release` and `check-release.mjs --skip-signatures desktop/dist`, runs the smoke test in the runner's own session (there the `opendoc` command is the one the app's own installer writes into a scratch home, and the design pack is opened with `open -a`), keeps the files for 5 days, and then updates the app for real with `tests/shell/updater/mac-run.mjs` (below).
 - **release** (tags only; needs `linux` and `mac`): uses the Apple Silicon build's `latest-mac.yml` as it is (there is nothing to merge), runs `check-release.mjs --skip-signatures release` on every downloaded file (it fails if any is a test build), signs every installer (AppImage, deb, rpm, pacman, dmg, zip) with `desktop/release/sign.mjs` and the secret `DESKTOP_SIGNING_KEY` (see "Signing releases"), runs `check-release.mjs release` again (every installer must now have a `.sig` that verifies with `desktop/resources/updater/release-key.pem`), and creates the draft release with `gh release create --draft`, the `.sig` files included. A missing secret fails the job, so no release is ever drafted unsigned.
 
 ## Signing releases
@@ -197,7 +197,7 @@ node --test desktop/tests/smoke/runtime.test.mjs      # the runtime under Electr
 node desktop/integrations/check.mjs                   # the plugin and skill files
 ```
 
-`pnpm --filter ./desktop run test` runs the first two. The packaged-app smoke test (library, a document's PDF, a comment, an export, `opendoc --version`, quit, nothing left running) runs against `desktop/dist` after `dist.mjs`, under Xvfb on Linux:
+`pnpm --filter ./desktop run test` runs the first two. The packaged-app smoke test (library, a document's PDF, a comment, an export, `opendoc --version`, a design pack opened with the app, quit, nothing left running) runs against `desktop/dist` after `dist.mjs`, under Xvfb on Linux:
 
 ```sh
 node desktop/tests/smoke/run.mjs
@@ -214,7 +214,9 @@ Nothing here talks to GitHub: every test uses a feed on 127.0.0.1. The commands 
 - `scripts/update-feed-server.py <root> [port]` is the feed: `/generic/<file>` for an `updateFeed` of `http://127.0.0.1:<port>/generic/`, GitHub-shaped URLs for `http://127.0.0.1:<port>/github-like`, Range requests, and a JSON request log in `<root>/requests.log`. Start it by hand to try an update against a real build.
 - `node tests/shell/updater/appimage-run.mjs --first <build 1 output> --second <build 2 output> --work <empty scratch folder>` runs the real AppImage update, build 1 to build 2 (a corrupted build 2 that must be refused, and a staging failure at quit that must leave the old AppImage working), on a virtual display with a scratch `HOME`. It needs two AppImages built as test builds (see "Test builds" above: an installed-style build refuses the loopback feed) from electron-builder (a scratch config outside the repository is enough; the script writes the `build:` and `commit:` lines the release build adds to the metadata, replacing the ones `dist.mjs` wrote). It is run by hand, not by the test script. Besides the swap, it checks that `runtime/current` follows the update and that the relaunch empties the updater's `pending/` folder.
 
-Not covered: the macOS swap (only its decisions are unit-tested), a real `pkexec` prompt, a real GitHub release, and a `.sig` made by the real signing key in CI.
+- `node tests/shell/updater/mac-run.mjs` runs the real macOS update on a Mac, and CI's `mac` job runs it: two test builds from the built runtime (the first with the name Mac builds had before, the second one build later), the first installed in a scratch Applications folder and offered the second by a feed on 127.0.0.1. The app downloads it, `OPENDOC_DESKTOP_UPDATE_RESTART=1` chooses **Restart to Update**, and it swaps itself and starts again as the second. It uses the account's real settings folder, because `open` starts the new app without arguments, so it needs `CI=true` or `--real-profile` and refuses a folder that already holds settings. The builds go to `desktop/build/mac-update/`.
+
+Not covered: Gatekeeper’s first-launch block and the macOS dialogs, a real `pkexec` prompt, a real GitHub release, and a `.sig` made by the real signing key in CI.
 
 ## How the app works
 

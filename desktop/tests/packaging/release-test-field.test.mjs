@@ -2,7 +2,7 @@
 // artifact whose app.asar has the field. Real tools (ar, bsdtar) and real asar archives; the AppImage is a stand-in script.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -22,7 +22,15 @@ async function makeAsar(scratch, name, { mark }) {
   writeFileSync(path.join(source, 'src', 'main', 'index.mjs'), '// main\n');
   const file = path.join(scratch, `${name}.asar`);
   await asarModule().createPackage(source, file);
+  await written(file);
   return file;
+}
+
+/** createPackage answers before its last bytes are on disk (it does not wait for its stream to end), so a busy machine can read half an archive. */
+async function written(file) {
+  const bytes = (entry) => (entry.files ? Object.values(entry.files).reduce((sum, child) => sum + bytes(child), 0) : Number(entry.size ?? 0));
+  const { header, headerSize } = asarModule().getRawHeader(file);
+  while (statSync(file).size < 8 + headerSize + bytes(header)) await new Promise((resolve) => setTimeout(resolve, 5));
 }
 
 test('only the value 1 asks for a test build, and the argument is electron-builder\'s extraMetadata', () => {

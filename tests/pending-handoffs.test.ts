@@ -105,3 +105,8 @@ test('stored handoffs are validated and brief excerpts stay short', () => {
   assert.equal(briefExcerpt('a b c d e', 3), 'a b c…');
   assert.equal(briefExcerpt(''), '');
 });
+
+test('a card says who it was sent to and keeps that through storage; cards from an older version still load', () => {
+  const sent = handoff({ sentTo: 'codex', sentAt: start + 5 });
+  assert.deepEqual(parseHandoffs(JSON.stringify([sent, handoff({ id: 'old' })])), [sent, handoff({ id: 'old' })]);
+});

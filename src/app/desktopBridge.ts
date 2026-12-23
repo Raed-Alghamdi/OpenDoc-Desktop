@@ -1,5 +1,8 @@
 export type HostState = 'restarting' | 'running' | 'failed';
 
+/** An agent the app can start in a terminal; `connected` is whether the app has set OpenDoc up in it. */
+export interface AgentApp { id: 'claude' | 'codex'; name: string; connected: boolean }
+
 /** What the desktop app's preload script offers the page. It exists only inside the app; the browser edition has none. */
 export interface DesktopBridge {
   onChange(listener: () => void): () => void;
@@ -8,6 +11,12 @@ export interface DesktopBridge {
   onCommand?(listener: (event: { command: string }) => void): () => void;
   /** Tells the app's menu which commands the page can carry out now. */
   setCommands?(names: string[]): Promise<void>;
+  /** The agents that can be started in a terminal here; none in a read-only workspace. */
+  agentApps?(): Promise<AgentApp[]>;
+  /** Starts the agent on the prompt. Only answers to a real click or key press. */
+  sendToAgent?(request: { app: AgentApp['id']; prompt: string }): Promise<{ ok: true } | { ok: false; message: string }>;
+  /** Opens the app's "Connect AI Apps" window. */
+  connectAiApps?(): Promise<void>;
 }
 
 export function desktopBridge(scope: object = window): DesktopBridge | undefined {

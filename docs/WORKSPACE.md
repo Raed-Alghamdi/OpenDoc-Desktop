@@ -81,6 +81,8 @@ OpenDoc has no built-in AI: your coding agent writes every document, and the app
 2. **Copy the prompt.** The prompt beside the choices updates as you change them. Choose **Copy prompt** or press Ctrl+Enter (⌘+Enter on a Mac). If the browser blocks copying, select the prompt and copy it yourself.
 3. **Paste it into your agent** with your source material.
 
+In OpenDoc Desktop, when Claude Code or Codex can be started, the main button is **Send to Claude Code** (or **Send to Codex**) instead, and it takes Ctrl+Enter: the agent opens in your terminal with the prompt already sent, and the card says where it went. **Copy prompt** stays beside it, and the **Comments** tab offers the same pair. See [Send to Claude Code or Codex](DESKTOP.md#send-to-claude-code-or-codex).
+
 After you copy, the project page and the Documents or Presentations library show a **Waiting for your agent** card with the brief's opening words, the chosen format, theme, and template, and when it was copied. **Copy prompt again** copies the same prompt; the close button dismisses the card. When a new document or presentation appears in that project, the card turns to **Ready** with an **Open** button and a notification announces it; a ready card clears after 15 minutes, and a waiting one after 24 hours. Waiting cards live in this browser's storage only. They are not workspace content, so they are never synced with the workspace or read by the agent, and another browser does not show them.
 
 ### Ask your agent directly

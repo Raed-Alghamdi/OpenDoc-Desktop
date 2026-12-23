@@ -13,6 +13,7 @@ This page is the user guide. The app's package lives in [`desktop/`](../desktop/
 | Keep it up to date | [Updates](#updates) |
 | Know which workspaces it opens | [Which workspaces open](#which-workspaces-open) |
 | Let an agent use OpenDoc | [The `opendoc` command](#the-opendoc-command) and [AI apps](#ai-apps) |
+| Start an agent from the app | [Send to Claude Code or Codex](#send-to-claude-code-or-codex) |
 | Open a design pack | [Design packs](#design-packs) |
 | Find the menu items | [Menus](#menus) |
 | See what it writes on your disk | [Files the app writes](#files-the-app-writes) |
@@ -506,6 +507,18 @@ rm -rf ~/.local/share/opendoc-desktop/integrations ~/.local/share/opendoc-deskto
 ```
 
 Claude Code's `marketplace remove` also uninstalls its plugins, so the second line alone would do for it.
+
+## Send to Claude Code or Codex
+
+**Create with your agent** and the **Comments** tab can start your agent for you. When the `claude` or `codex` command is on your PATH and a terminal is found, their main button is **Send to Claude Code** or **Send to Codex**. With both agents, the button names the one you used last and the small button beside it offers the other. **Copy prompt** stays beside them. A read-only workspace offers no Send, and the browser edition has none.
+
+Sending opens the agent in your terminal, in the workspace folder, with the request already sent: it starts working at once. The app passes no permission or sandbox option, so the agent asks you what its own settings tell it to ask. The request is the prompt the dialog shows, which tells the agent to run `opendoc` where the workspace's guides say `npx opendoc`; you need no Node or npm.
+
+- **Which program.** The first `claude` or `codex` on your login shell's PATH, run as it is. A mise shim is never run; the program mise installed is.
+- **Which terminal (Linux).** `xdg-terminal-exec` when you have it, then `$TERMINAL`, then the first of ghostty, kitty, alacritty, foot, wezterm, gnome-terminal, kgx, konsole, xfce4-terminal and xterm.
+- **macOS.** Terminal takes no arguments, so the app writes a short script and the prompt to a private temporary folder and opens the script in Terminal. The script deletes both before it starts the agent. This has been tested with a stand-in shell only, not on a Mac.
+- **The `opendoc` command.** Before sending, the app checks that `opendoc` will be found. If it is not on your PATH, the app adds the folder of its own command for that one session; on a Mac without the command it offers **Install Command-Line Tool**. When neither works, it says so and you can copy the prompt.
+- **OpenDoc not connected.** Sending works without [connecting the agent](#ai-apps), because the prompt names the workspace's guides. One line under the buttons offers **Connect AI apps…**.
 
 ## Design packs
 

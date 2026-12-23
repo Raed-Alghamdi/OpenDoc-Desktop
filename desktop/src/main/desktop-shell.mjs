@@ -6,6 +6,7 @@ import { readFile, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { showAbout } from './about.mjs';
 import { installAppImageShim } from './cli-shim.mjs';
+import { registerAgentCalls } from './agent-launch.mjs';
 import { AiApps, integrationOptions, refreshProblem } from './ai-apps.mjs';
 import { CommandLineTool } from './command-line-tool.mjs';
 import { aiAppsOffered, createConfig, forgetWorkspace, markAiAppsOffered, rememberWorkspace, setUpgradeWithoutAsking, upgradesWithoutAsking } from './config.mjs';
@@ -797,6 +798,7 @@ export class DesktopShell {
       return run(current, ...args);
     });
     handlePage('commands', (current, names) => { this.#setCommands(current, names); });
+    registerAgentCalls(handlePage, { aiApps: this.aiApps, commandLine: this.commandLine, ask: options => ask('showMessageBox', this.#parent(), options), showAiApps: () => this.#showAiApps() });
     handlePage('show-in-folder', async (current, path) => {
       const real = await revealablePackPath(current.root, path);
       if (!real) { console.warn('[show-in-folder] refused a path that is not a file inside output/packs of the open workspace'); return { ok: false }; }

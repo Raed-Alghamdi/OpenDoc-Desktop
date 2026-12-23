@@ -547,6 +547,14 @@ After you export a pack, the result offers **Show in folder** (in the app only; 
 
 The app reveals a file only when it is a file inside the open workspace's `output/packs/` folder once every link in its path is resolved. Anything else (a path with `..`, a link that leads out, another folder or another workspace) is refused and logged, and nothing opens.
 
+## Printing
+
+**Print…**, in a document's **Export** menu and under **File > Print…** (Ctrl+P, or Cmd+P on macOS), saves a PDF export and prints it. When nothing has changed since the newest PDF export, that file is printed and no new copy is made. Like Export, it waits until text edits are saved.
+
+The app opens the PDF in its own window and brings up your system's print dialog over it; the window closes when you print or cancel. A document prints its pages as exported and a presentation one slide a page. If the dialog cannot open, the window stays and the Export menu asks you to use its print button.
+
+**File > Export…** (Ctrl+E, or Cmd+E) opens the same Export menu.
+
 ## Menus
 
 | Menu | Items |

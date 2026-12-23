@@ -9,14 +9,16 @@ import { basename } from 'node:path';
  */
 export function menuTemplate({ platform = process.platform, actions, state }) {
   const mac = platform === 'darwin';
+  // A label's & is written twice: a single one is read as "the next letter is the key to press" and is not shown.
+  const plain = text => text.replaceAll('&', '&&');
   const recent = state.recent.length
-    ? state.recent.map(path => ({ label: `${basename(path)}  (${path})`, click: () => actions.openRecent(path) }))
+    ? state.recent.map(path => ({ label: plain(`${basename(path)}  (${path})`), click: () => actions.openRecent(path) }))
     : [{ label: 'No recent workspaces', enabled: false }];
   const about = { label: `About ${displayName}`, click: () => actions.about() };
   const updates = updateItems({ actions, state: state.updates });
   const aiApps = { label: 'Connect AI Apps…', click: () => actions.connectAiApps() };
   // An item the workspace page carries out (src/app/pageCommands.ts). It is enabled while the page offers the command.
-  const page = (command, label, accelerator) => ({ id: menuCommandId(command), label, ...(accelerator ? { accelerator } : {}), enabled: state.commands?.has(command) ?? false, click: (_item, window, event) => actions.command(command, window, event) });
+  const page = (command, label, accelerator) => ({ id: menuCommandId(command), label: plain(label), ...(accelerator ? { accelerator } : {}), enabled: state.commands?.has(command) ?? false, click: (_item, window, event) => actions.command(command, window, event) });
   return [
     ...(mac ? [{ label: displayName, submenu: [about, ...updates, { type: 'separator' }, { label: 'Install Command-Line Tool…', click: () => actions.installCommand() }, aiApps, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] }] : []),
     {
@@ -30,18 +32,46 @@ export function menuTemplate({ platform = process.platform, actions, state }) {
         { label: 'Open Recent', submenu: recent },
         { type: 'separator' },
         { label: 'Import Design Pack…', enabled: state.workspaceOpen, click: () => actions.importPack() },
+        page('export', 'Export…', 'CmdOrCtrl+E'),
+        page('print', 'Print…', 'CmdOrCtrl+P'),
+        { type: 'separator' },
         { label: 'Reveal Workspace', enabled: state.workspaceOpen, click: () => actions.reveal() },
         { label: 'Workspace Backups…', click: () => actions.backups() },
         { label: 'Show Log', click: () => actions.showLog() },
         ...(mac ? [] : [{ type: 'separator' }, { role: 'quit' }]),
       ],
     },
-    { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
-    { label: 'View', submenu: [{ role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
+    {
+      label: 'Edit',
+      submenu: [
+        { role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' },
+        { type: 'separator' },
+        page('find', 'Find…', 'CmdOrCtrl+F'),
+        page('find-next', 'Find Next', 'CmdOrCtrl+G'),
+        page('find-previous', 'Find Previous', 'CmdOrCtrl+Shift+G'),
+        page('search', 'Search All Documents…', 'CmdOrCtrl+Shift+F'),
+      ],
+    },
+    {
+      label: 'View',
+      submenu: [
+        page('show-documents', 'Documents', 'CmdOrCtrl+1'),
+        page('show-presentations', 'Presentations', 'CmdOrCtrl+2'),
+        page('show-templates', 'Templates', 'CmdOrCtrl+3'),
+        page('show-themes', 'Themes', 'CmdOrCtrl+4'),
+        page('show-assets', 'Media & Assets', 'CmdOrCtrl+5'),
+        page('show-trash', 'Trash', 'CmdOrCtrl+6'),
+        { type: 'separator' },
+        page('present', 'Present', mac ? 'Cmd+Shift+Enter' : 'F5'),
+        { type: 'separator' },
+        { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' },
+      ],
+    },
     { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'close' }] },
     {
       role: 'help',
       submenu: [
+        page('shortcuts', 'Keyboard Shortcuts', 'CmdOrCtrl+/'),
         { label: `${originalProject.name} on GitHub`, click: () => actions.openExternal(originalProject.url) },
         ...(mac ? [] : [{ type: 'separator' }, about, ...updates, { type: 'separator' }, aiApps]),
       ],

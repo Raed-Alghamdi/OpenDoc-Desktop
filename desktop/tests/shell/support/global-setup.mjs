@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs';
 import { copyFile, chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { assertVirtualDisplay } from './environment.mjs';
-import { cache, cliResources, desktopDir, electronExecutable, goldenWorkspace, npmCache, npmGoldenWorkspace, repo, runtimeDir, unpackedDir, workDir } from './paths.mjs';
+import { cache, cliResources, electronExecutable, goldenWorkspace, installedElectron, npmCache, npmGoldenWorkspace, part, repo, runtimeDir, unpackedDir, workDir } from './paths.mjs';
 import { killElectronProcesses } from './processes.mjs';
 
 const gentle = ['nice', '-n', '19', 'ionice', '-c', '3'];
@@ -81,9 +81,8 @@ async function npmWorkspace(tarballFile) {
   await writeFile(lockFile, `${JSON.stringify(lock, null, 2)}\n`);
 }
 
-export default async function globalSetup() {
-  assertVirtualDisplay();
-  killElectronProcesses(); // Leftovers of an interrupted run.
+/** What every run and every part of a split run shares: the package, the runtime made from it and the two template workspaces. */
+export async function prepareShared() {
   await mkdir(cache, { recursive: true });
   const file = await tarball();
   const marker = join(runtimeDir, '.built-from');
@@ -97,15 +96,33 @@ export default async function globalSetup() {
     await writeFile(join(runtimeDir, 'build-info.json'), JSON.stringify({ build: 7, commit: '0123456789abcdef0123456789abcdef01234567', builtAt: '2026-01-01T00:00:00.000Z' }));
     await writeFile(marker, file);
   }
-  await unpackedApp(await readFile(marker, 'utf8'));
   if (!existsSync(join(goldenWorkspace, '.opendoc', 'workspace.json'))) {
     await rm(goldenWorkspace, { recursive: true, force: true });
     // From the runtime, as the app's "Create new workspace" does: no npm, node_modules is a link to the runtime, `managed: true`.
     run(process.execPath, [join(runtimeDir, 'node_modules', 'opendoc', 'bin', 'opendoc.mjs'), 'init', goldenWorkspace, '--no-start', '--json']);
   }
   if (!existsSync(join(npmGoldenWorkspace, 'package-lock.json'))) await npmWorkspace(file);
+  return file;
+}
+
+/** The part's own copy of Electron. */
+async function partElectron() {
+  const marker = `${electronExecutable}.copied-from`;
+  if (existsSync(marker) && await readFile(marker, 'utf8') === installedElectron) return;
+  await rm(dirname(electronExecutable), { recursive: true, force: true });
+  await mkdir(dirname(dirname(electronExecutable)), { recursive: true });
+  run('cp', ['-a', '--reflink=auto', dirname(installedElectron), dirname(electronExecutable)]);
+  await writeFile(marker, installedElectron);
+}
+
+export default async function globalSetup() {
+  assertVirtualDisplay();
+  killElectronProcesses(); // Leftovers of an interrupted run.
+  // A split run prepares the shared files once, before its parts start together.
+  const file = part ? (await readFile(join(runtimeDir, '.built-from'), 'utf8')) : await prepareShared();
+  if (part) await partElectron();
+  await unpackedApp(await readFile(join(runtimeDir, '.built-from'), 'utf8'));
   await rm(workDir, { recursive: true, force: true });
   await mkdir(workDir, { recursive: true });
   process.env.OPENDOC_SHELL_TEST_TARBALL = file;
-  void desktopDir;
 }

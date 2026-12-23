@@ -62,7 +62,7 @@ export class DesktopShell {
     this.result = null;
     this.fallbackRoot = fallbackRoot; // Development: the repository, when the runtime folder has no service
     this.config = createConfig(join(userData, 'config.json'));
-    this.commandLine = new CommandLineTool({ config: this.config, runtime, templatePath, home: app.getPath('home'), parent: () => this.#parent() });
+    this.commandLine = new CommandLineTool({ config: this.config, runtime, templatePath, home: app.getPath('home'), parent: () => this.#parent(), packaged: app.isPackaged });
     this.updates = createUpdates({
       config: this.config,
       getVersion: () => this.version,
@@ -104,7 +104,8 @@ export class DesktopShell {
       if (!result.ok) await this.showPicker(result);
     } else await this.showPicker();
     // The agent command (AppImage launcher, macOS refresh) is set up once a window is up, and never holds the app back.
-    void this.commandLine.launch();
+    // Then the user hears, once, if their shell runs another opendoc.
+    void this.commandLine.launch().then(launched => this.commandLine.warnIfHidden(launched));
     // The updater checks only while the app is open: at launch, then daily. It never holds the app back or throws.
     void this.updates.start();
     // Keeps what the user connected in step with this app's files; a no-op when nothing is connected.

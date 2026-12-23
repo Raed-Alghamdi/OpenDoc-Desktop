@@ -17,6 +17,8 @@ name: Upstream watch
 #            and a run that stopped is also red, so GitHub's failure mail reaches the same person.
 #   electron apart from the release: says in an issue when the Electron the app ships has fallen behind its line (desktop/release/electron-check.mjs).
 #            It runs on the daily and on real hand-started `auto` runs only, and its failure never turns the run red.
+#   keepalive, quiet   the daily schedule only: GitHub switches it off after 60 quiet days, so one job enables this workflow again and,
+#            past 50 days without a commit, the other opens an issue that says so (desktop/release/keepalive.mjs). Neither fails a run.
 #
 # Rehearsal: a run is a rehearsal when `target_branch` is not `roadmap` or `upstream_ref` names a branch of this repository that stands
 # in for upstream. A rehearsal mirrors to its own `watch-rehearsal/` branch, never writes `main`, tags and titles everything `dryrun-`
@@ -49,7 +51,7 @@ on:
         default: false
   # The daily check. GitHub runs schedules only from the default branch (roadmap), and a fork's scheduled workflows start disabled:
   # run `gh workflow enable upstream-watch.yml --repo <owner>/OpenDoc-Desktop` once. GitHub also pauses a schedule after 60 days without
-  # repository activity: re-enable it the same way. The odd minute is on purpose (the hour's start is busy and runs get dropped).
+  # repository activity (the keepalive and quiet jobs below): re-enable it the same way. The odd minute is on purpose (the hour's start is busy and runs get dropped).
   # Notifications go to whoever last changed the cron line.
   schedule:
     - cron: '17 3 * * *'
@@ -321,3 +323,61 @@ jobs:
           if [ -z "$existing" ]; then
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file "$RUNNER_TEMP/electron-issue.md"
           fi
+
+  # GitHub disables a scheduled workflow in a public repository after 60 days without activity. Enabling it through the API while it
+  # is still on may start that count again: GitHub does not document whether it does, so do not rely on it. The quiet job below is
+  # what tells a person.
+  keepalive:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      actions: write
+    steps:
+      - name: Enable this workflow again
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method PUT "repos/$GITHUB_REPOSITORY/actions/workflows/upstream-watch.yml/enable"
+
+  # The warning a person sees: one issue when the newest commit on the default branch is older than 50 days.
+  quiet:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      # A scheduled run checks out the default branch, whose newest commit is the one that counts.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - name: Look at the newest commit
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          gh issue list --repo "$GITHUB_REPOSITORY" --state all --limit 1000 --json number,title,state > "$RUNNER_TEMP/issues.json"
+          node desktop/release/keepalive.mjs --newest "$(git log -1 --format=%cI)" --issues "$RUNNER_TEMP/issues.json" \
+            --out "$RUNNER_TEMP/quiet-issue.md" --owner "$OWNER" --repository "$GITHUB_REPOSITORY" --branch "$BRANCH"
+          cat "$RUNNER_TEMP/quiet-issue.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Open, update or close the issue
+        if: steps.check.outputs.action != 'none'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTION: ${{ steps.check.outputs.action }}
+          TITLE: ${{ steps.check.outputs.title }}
+          NUMBERS: ${{ steps.check.outputs.numbers }}
+        run: |
+          set -euo pipefail
+          case "$ACTION" in
+            create) gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file "$RUNNER_TEMP/quiet-issue.md" ;;
+            update) gh issue edit "$NUMBERS" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/quiet-issue.md" ;;
+            close) for number in $NUMBERS; do gh issue close "$number" --repo "$GITHUB_REPOSITORY" --comment "A commit arrived, so the daily upstream check keeps running."; done ;;
+          esac

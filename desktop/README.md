@@ -168,7 +168,7 @@ Every installer in a release carries a detached signature, `<file>.sig`: the raw
 Two things the fork's owner has to do, because GitHub does not do them:
 
 1. A fork's scheduled workflows start disabled, so the daily schedule (the `schedule:` block in `upstream-watch.yml`) needs `gh workflow enable upstream-watch.yml --repo <owner>/OpenDoc-Desktop` once.
-2. GitHub switches a scheduled workflow off after 60 days without repository activity, so make sure something is committed at least every 60 days, or re-enable it with the same command.
+2. GitHub switches a scheduled workflow off after 60 days without repository activity, so make sure something is committed at least every 60 days, or re-enable it with the same command. The daily run helps with two small jobs: `keepalive` enables the workflow again through the API (GitHub does not document whether that restarts the 60 days, so it is not relied on), and `quiet` opens an issue that mentions the owner once the newest commit on the default branch is more than 50 days old (`desktop/release/keepalive.mjs`). The issue names the day the check stops and the one step that keeps it going, is kept up to date, closes by itself when a commit arrives, and is not opened again for the same quiet spell if you close it.
 
 `roadmap` is the repository's default branch, which is where GitHub runs schedules from, so the workflow file must be on it. The schedule uses an odd minute because the top of the hour is busy and runs get dropped. A run that stops (a conflict, or a red check) also fails, so GitHub's failure mail reaches the owner.
 

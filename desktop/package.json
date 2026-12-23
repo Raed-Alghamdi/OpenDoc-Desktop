@@ -24,7 +24,7 @@
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
-    "electron": "45.7.0",
+    "electron": "45.8.2",
     "electron-builder": "26.18.1"
   },
   "author": {

@@ -83,7 +83,7 @@ The package installs:
 - the `opendoc` command as `/usr/bin/opendoc`;
 - where AppArmor is on (Ubuntu 24.04 and later), `/etc/apparmor.d/opendoc-desktop`, which lets the app's sandbox work.
 
-It depends on `libgtk-3-0`, `libnotify4`, `libnss3`, `libxss1`, `libxtst6`, `xdg-utils`, `libatspi2.0-0`, `libuuid1` and `libsecret-1-0`, which `apt` installs for you.
+It depends on `libgtk-3-0`, `libnotify4`, `libnss3`, `libxss1`, `libxtst6`, `xdg-utils`, `libatspi2.0-0`, `libuuid1`, `libsecret-1-0`, `openssl`, the sound and GBM libraries (`libasound2t64` or `libasound2`, `libgbm1`) and `pkexec`, which `apt` installs for you.
 
 ### rpm (Fedora, openSUSE)
 

@@ -175,16 +175,18 @@ The packages carry no signature of their own that your package manager knows (no
    - **Create new workspace...** asks for a new or empty folder, and creates the workspace there with OpenDoc's own `init` command. It needs no network and no npm: the new folder's `node_modules` is a link to the app's runtime, and its marker file `.opendoc/workspace.json` says `"managed": true`.
    - **Open existing workspace...** opens a folder that already is one. [Which workspaces open](#which-workspaces-open) says what happens when its OpenDoc version differs from the app's.
 3. The workspace opens in the window: the library of documents, the editor, comments, export. Nothing listens on a network port; the window talks to OpenDoc inside the app.
-4. The folder you opened becomes the default workspace (`defaultWorkspace` in `config.json`). The next start opens it again, and the [AI apps' skill](#ai-apps) uses it. File > Open Recent switches workspace.
+4. The folder you opened becomes the default workspace (`defaultWorkspace` in `config.json`), which the [AI apps' skill](#ai-apps) uses. The next start opens it again. File > Open Recent switches workspace, and File > Close Workspace goes back to "Choose a workspace".
 
 If you open a folder synced from another device (it has a `package.json` pinning OpenDoc but no `.opendoc/workspace.json` yet), the app asks "Use this workspace on this device?" and adopts it when you say yes. A real `node_modules` folder in it is never deleted without asking.
 
 ### While a workspace is open
 
-- The app writes `.opendoc/desktop.json` in the workspace, so the `opendoc` command knows the app has it, and removes it when you quit.
+- The app writes `.opendoc/desktop.json` in the workspace, so the `opendoc` command knows the app has it, and removes it when you quit or close the workspace.
 - A workspace is open in only one place at a time. If a browser-edition `opendoc start` is running on the same folder, the app refuses and offers to run `opendoc stop`.
 - The File menu has Reveal Workspace, Workspace Backups... and Show Log. The log is the service's log, the first place to look when something goes wrong.
-- Closing the window (or quitting) while the page holds an unsaved text draft asks Leave or Stay. Stay keeps the window, the service and the draft.
+- **File > Close Workspace** (Ctrl+Shift+W, Cmd+Shift+W on macOS) closes the workspace and keeps the app open on "Choose a workspace", with the closed one selected, so Enter opens it again. The next start shows that screen too. Agents keep using the same default workspace.
+- Closing the window quits the app. The next start opens the workspace again.
+- Closing the workspace, closing the window or quitting while the page holds an unsaved text draft asks Leave or Stay. Stay keeps the window, the service and the draft.
 
 ## Updates
 
@@ -551,7 +553,7 @@ The app reveals a file only when it is a file inside the open workspace's `outpu
 
 | Menu | Items |
 |---|---|
-| File | Open Workspace; New Workspace (a new or empty folder, made with the CLI's `init`); Open Recent; Import Design Pack… (a `.opendoc.zip`, while a workspace is open); Reveal Workspace; Workspace Backups…; Show Log; Quit. |
+| File | Open Workspace; New Workspace (a new or empty folder, made with the CLI's `init`); Open Recent; Close Workspace (while one is open); Import Design Pack… (a `.opendoc.zip`, while a workspace is open); Reveal Workspace; Workspace Backups…; Show Log; Quit. |
 | Edit | The standard roles (macOS needs them for copy and paste). |
 | View | Zoom and full screen only, with no reload and no developer tools. |
 | Help | A link to the original project. **About OpenDoc Desktop** shows the version, the build number and commit, and credits the original OpenDoc project with its link. |
@@ -580,7 +582,7 @@ This is what the app puts on your disk. Linux paths follow the XDG variables whe
 
 What the files hold:
 
-- `config.json`: `defaultWorkspace`, `recentWorkspaces` (at most 10, newest first), the update switches (`checkForUpdates` and `updateFeed`, see [Updates](#updates)) and the keys of other parts of the app. Opening a workspace makes it the default, because the router skill and the agents use the default.
+- `config.json`: `defaultWorkspace`, `lastWorkspace` (what the next start opens; `null` after Close Workspace), `recentWorkspaces` (at most 10, newest first), the update switches (`checkForUpdates` and `updateFeed`, see [Updates](#updates)) and the keys of other parts of the app. Opening a workspace makes it the default, because the router skill and the agents use the default.
 - `window-state.json`: size, position and maximised state of the workspace window. A saved position off every connected display is dropped.
 - `logs/workspace-<id>.log`: what the service printed, and when the app started and restarted it. The crash screen and the Help menu link to it.
 - `backups/`: one folder per upgrade or restore (see [Backups](#backups)).

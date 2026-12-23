@@ -8,7 +8,7 @@ import { showAbout } from './about.mjs';
 import { installAppImageShim } from './cli-shim.mjs';
 import { AiApps, integrationOptions, refreshProblem } from './ai-apps.mjs';
 import { CommandLineTool } from './command-line-tool.mjs';
-import { aiAppsOffered, createConfig, forgetWorkspace, markAiAppsOffered, rememberWorkspace, setUpgradeWithoutAsking, upgradesWithoutAsking } from './config.mjs';
+import { aiAppsOffered, createConfig, forgetLastWorkspace, forgetWorkspace, markAiAppsOffered, rememberWorkspace, setUpgradeWithoutAsking, startingWorkspace, upgradesWithoutAsking } from './config.mjs';
 import { clearStaleDesktopRecord, inspectDesktopRecord, removeDesktopRecord, writeDesktopRecord } from './desktop-record.mjs';
 import { appVersion, environment, serviceOrigin } from './identity.mjs';
 import { acquireWorkspaceLock, clearStaleWorkspaceLock, WorkspaceLockError } from './lock.mjs';
@@ -97,9 +97,9 @@ export class DesktopShell {
     await this.#refreshMenu();
     // A pack opened before now (a launch argument, macOS open-file) is read now and waits for a workspace page.
     this.packs.attach(path => void this.#packOpened(path));
-    const { defaultWorkspace } = await this.config.read();
-    if (typeof defaultWorkspace === 'string' && await this.#isWorkspace(defaultWorkspace)) {
-      const result = await this.openWorkspace(defaultWorkspace);
+    const last = startingWorkspace(await this.config.read());
+    if (last && await this.#isWorkspace(last)) {
+      const result = await this.openWorkspace(last);
       if (!result.ok) await this.showPicker(result);
     } else await this.showPicker();
     // The agent command (AppImage launcher, macOS refresh) is set up once a window is up, and never holds the app back.
@@ -137,6 +137,7 @@ export class DesktopShell {
       await Promise.race([this.openTask?.catch(() => {}), new Promise(accept => setTimeout(accept, 8000))]);
       await opening.lock?.release().catch(() => {}); // Still held when the open was stuck on a question for the user
     }
+    await this.leaving?.catch(() => {}); // A quit right behind Close Workspace: its service is still being stopped
     await this.#teardown(this.current).catch(error => console.error('Shutdown problem:', error.message));
     this.current = null;
     if (opening?.created) await removeCreatedOpendocFolders(opening.created.root, opening.created.folders).catch(() => {});
@@ -205,6 +206,7 @@ export class DesktopShell {
   }
 
   async #open(input, opening) {
+    await this.leaving?.catch(() => {}); // The workspace being closed may be this one: its record and service go first
     const { signal } = opening.abort;
     let lock = null;
     let left = false;
@@ -373,14 +375,18 @@ export class DesktopShell {
     if (this.current === current && !this.switching) app.quit();
   }
 
-  /** Let go of the open workspace: ask about unsaved edits, close its window, stop its service. False if the user stays. */
-  async #leaveCurrent() {
+  /**
+   * Let go of the open workspace: ask about unsaved edits, close its window, stop its service. False if the user stays.
+   * `left` runs once the user has agreed, before the service is stopped.
+   */
+  async #leaveCurrent(left) {
     const current = this.current;
     if (!current) return true;
     this.switching = true;
     if (!(await current.window.requestClose())) { this.switching = false; return false; }
     this.current = null;
-    await this.#teardown(current);
+    this.leaving = (async () => { await left?.(); await this.#teardown(current); })(); // a quit and an open wait for this
+    await this.leaving;
     return true;
   }
 
@@ -540,15 +546,35 @@ export class DesktopShell {
     window.focus();
   }
 
-  /** Show the workspace picker, optionally with the reason the last open failed. */
-  async showPicker(failure) {
+  /**
+   * File > Close Workspace: the picker, and it stays the picker at the next launch. The same shortcut pressed in another
+   * of the app's windows (backups, an exported PDF) is not meant for the workspace behind it.
+   */
+  async closeWorkspace(window, event) {
+    const current = this.current;
+    if (!current || this.opening || this.closingWorkspace) return;
+    if (event?.triggeredByAccelerator && window && window !== current.window?.window) return;
+    this.closingWorkspace = true; // a second press while Leave or Stay is asked would take the workspace down twice
+    try { await this.showPicker(undefined, { closed: current.root }); }
+    finally { this.closingWorkspace = false; }
+  }
+
+  /**
+   * Show the workspace picker, optionally with the reason the last open failed. `closed` is the workspace the user
+   * closed: its row has the focus, so Enter opens it again.
+   */
+  async showPicker(failure, { closed } = {}) {
     try {
-      if (!(await this.#leaveCurrent())) return;
+      // Recorded as soon as the user has agreed, so that a quit or another open right behind cannot lose or overwrite it.
+      // A config that cannot be written must not leave the app with no window.
+      const record = () => forgetLastWorkspace(this.config).catch(error => console.error('Could not record the closed workspace:', error.message));
+      if (!(await this.#leaveCurrent(closed ? record : undefined))) return;
+      if (this.stopped) return;
       if (this.picker && !this.picker.isDestroyed()) { this.picker.focus(); return; }
       const window = createPickerWindow(this.#shellSession());
       this.picker = window;
       window.on('closed', () => { this.picker = null; if (!this.current && !this.keepAlive) app.quit(); });
-      const query = failure && !failure.ok && !failure.canceled ? { error: failure.message, code: failure.code ?? '', path: failure.path ?? '' } : {};
+      const query = failure && !failure.ok && !failure.canceled ? { error: failure.message, code: failure.code ?? '', path: failure.path ?? '' } : closed ? { closed } : {};
       await window.loadURL(shellPageUrl('picker.html', query));
       await whenShown(window); // What start() opens next (an update notice) belongs to this window.
       await this.#refreshMenu();
@@ -573,6 +599,7 @@ export class DesktopShell {
         open: () => void this.#openFromDialog(),
         create: () => void this.#createFromDialog(),
         openRecent: path => void this.#report(this.openWorkspace(path)),
+        closeWorkspace: (window, event) => void this.closeWorkspace(window, event),
         reveal: () => { if (this.current) shell.showItemInFolder(this.current.root); },
         showLog: () => this.#showLog(),
         backups: () => void this.#showBackups(),

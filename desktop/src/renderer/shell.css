@@ -2,7 +2,7 @@
 @media (prefers-color-scheme: dark) { :root { --ink: #e8eaed; --muted: #a0a7b3; --line: #3a3f47; --paper: #1d2026; --wash: #15181c; --accent: #6ea0ee; --accent-ink: #0d1520; --danger: #ff8d90; } }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
-body { background: var(--wash); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, 'Segoe UI', sans-serif; display: grid; place-items: center; padding: 24px; }
+body { background: var(--wash); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, 'Segoe UI', sans-serif; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 24px; }
 main { width: min(640px, 100%); background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 32px; }
 h1 { font-size: 22px; line-height: 1.25; margin: 0 0 4px; }
 h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 28px 0 8px; font-weight: 600; }

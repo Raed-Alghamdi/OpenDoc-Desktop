@@ -2,6 +2,7 @@ const recent = document.getElementById('recent');
 const message = document.getElementById('message');
 const buttons = [document.getElementById('open'), document.getElementById('create')];
 const params = new URLSearchParams(location.search);
+let closed = params.get('closed'); // the workspace File > Close Workspace left: its row takes the focus, once
 
 function say(text, { error = false, actions = [] } = {}) {
   message.className = error ? 'error' : '';
@@ -43,7 +44,7 @@ async function load() {
   for (const item of items) {
     const row = document.createElement('li');
     const open = Object.assign(document.createElement('button'), { type: 'button', className: 'open' });
-    open.append(Object.assign(document.createElement('span'), { className: 'name', textContent: item.name }), Object.assign(document.createElement('span'), { className: 'path', textContent: item.exists ? item.path : `${item.path} (not found)` }));
+    open.append(Object.assign(document.createElement('span'), { className: 'name', dir: 'auto', textContent: item.name }), Object.assign(document.createElement('span'), { className: 'path', textContent: item.exists ? item.path : `${item.path} (not found)` }));
     open.addEventListener('click', () => act(() => window.opendocShell.open(item.path), item.path));
     const forget = Object.assign(document.createElement('button'), { type: 'button', className: 'forget', textContent: 'Remove' });
     forget.setAttribute('aria-label', `Remove ${item.name} from the list`);
@@ -52,6 +53,10 @@ async function load() {
     list.append(row);
   }
   recent.append(list);
+  const row = closed ? list.children[items.findIndex(item => item.path === closed)]?.querySelector('.open') : null;
+  row?.focus();
+  row?.scrollIntoView({ block: 'nearest' });
+  closed = null;
 }
 
 buttons[0].addEventListener('click', () => act(async () => {

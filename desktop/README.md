@@ -273,7 +273,7 @@ Everything below happens before the window loads, in this order, and any failure
 5. The workspace is prepared (`workspace/prepare.mjs`, see [Workspaces and versions](#workspaces-and-versions)): marker or adoption, the `node_modules` link, `.claude/skills`, the version table and the upgrade. A refusal at any step releases the lock and leaves the workspace as it was (an empty `.opendoc` folder that the lock made is removed again).
 6. Another workspace that is open is closed first (with the unsaved-edits question), then its service stops.
 7. The service host starts (see [The service host and the bridge](#the-service-host-and-the-bridge)): a run-as-Node child of the app's executable, with the workspace as its working directory, the runtime's OpenDoc loaded through tsx, and an IPC channel; it has no listener and writes no `server.json`. It runs in its own process group, guarded three ways (see [Never left behind](#never-left-behind)). A workspace that must be read-only is started with `readOnly` (see [Workspaces and versions](#workspaces-and-versions)).
-8. `desktop.json` is written, the workspace becomes `defaultWorkspace` and heads `recentWorkspaces` in `config.json`, the window opens, the lock is released.
+8. `desktop.json` is written, the workspace becomes `defaultWorkspace` and `lastWorkspace` and heads `recentWorkspaces` in `config.json`, the window opens, the lock is released.
 
 On quit, the service is asked to close (it finishes accepted saves first; SIGKILL after 8 seconds), `desktop.json` is removed and the lock is released. A workspace that is still opening when the app quits is cancelled: its host is killed, its lock released (the shell keeps the pending open, so `shutdown()` does not depend on the open having finished) and nothing is written. After a `kill -9` of the main process the host and everything it started are gone within about a second (see [Never left behind](#never-left-behind)), and `desktop.json` and, if the app was opening a workspace, `update.lock` stay behind, stale, for the next launch to report (a stale lock is never cleared on its own; the picker offers "Clear stale lock").
 
@@ -374,7 +374,7 @@ A journal found at the next open of the workspace, or on the backups page, is ac
 
 ### Files
 
-- `config.json` in the profile folder (`~/.config/opendoc-desktop/` on Linux, `~/Library/Application Support/opendoc-desktop/` on macOS): `defaultWorkspace`, `recentWorkspaces` (at most 10, newest first), and the keys of other parts of the app. Written atomically with mode 0600; unknown keys are kept. Opening a workspace makes it the default, because the router skill and the agents use the default.
+- `config.json` in the profile folder (`~/.config/opendoc-desktop/` on Linux, `~/Library/Application Support/opendoc-desktop/` on macOS): `defaultWorkspace`, `lastWorkspace` (what the next launch opens: a path, `null` after Close Workspace, absent in an older config, which then opens the default), `recentWorkspaces` (at most 10, newest first), and the keys of other parts of the app. Written atomically with mode 0600; unknown keys are kept. Opening a workspace makes it the default, because the router skill and the agents use the default.
 - `window-state.json` beside it: size, position and maximised state of the workspace window. A saved position off every connected display is dropped.
 - `logs/workspace-<id>.log` beside it: what the service printed, and when the app started and restarted it. The crash screen and the Help menu link to it.
 - The data folder (`$XDG_DATA_HOME/opendoc-desktop`, else `~/.local/share/opendoc-desktop`; on macOS the same folder as the profile, `~/Library/Application Support/opendoc-desktop`): `backups/` (one folder per upgrade or restore), `runtime/` (an AppImage's runtime copies and the `current` link; none elsewhere) `integrations/` (the stable copy of the plugin files) and `integrations.json` (the record of what the AI apps screen connected; see [AI apps](../docs/DESKTOP.md#ai-apps)). `workspace/paths.mjs` decides the location.
@@ -568,6 +568,8 @@ The AI apps screen has three test files:
 - `ai-apps.spec.mjs` (the screen in the app: first run, Skip, the menu item, the list showing while a fake vendor command is slow, Claude Code with two folders, Try it, the Other app page, Connect and Disconnect, a blocked result).
 
 Every one of those runs keeps the module away from the real home, config folders and login shell (`support/integrations.mjs`); the tests' own `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are scratch folders too.
+
+Close Workspace has `close-workspace.spec.mjs`: the picker without quitting, the service, `desktop.json` and the lock gone, what the next launch opens, another workspace from there, a second launch while the picker is up, and Stay and Leave with an unsaved edit.
 
 Opening a pack has two test files:
 

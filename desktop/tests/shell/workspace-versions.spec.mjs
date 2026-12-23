@@ -742,16 +742,18 @@ test.describe('an AppImage', () => {
   });
 
   test('an AppImage whose runtime copy fails says so when a workspace is opened, and opens nothing', async () => {
-    // The data folder cannot be created: its parent is a file.
+    // The data folder cannot be created: its parent is a file. Its name is long, with nowhere for a line to break.
     const home = newHome('appimage-full');
-    await rm(join(home, '.local', 'share'), { recursive: true });
-    await writeFile(join(home, '.local', 'share'), 'not a folder');
-    const { app, picker } = await pickerApp({ env: { HOME: home, XDG_DATA_HOME: join(home, '.local', 'share'), APPIMAGE: join(home, 'no-such.AppImage') } });
+    const data = join(home, 'data'.repeat(40));
+    await writeFile(data, 'not a folder');
+    const { app, picker } = await pickerApp({ env: { HOME: home, XDG_DATA_HOME: data, APPIMAGE: join(home, 'no-such.AppImage') } });
     try {
       const workspace = await newWorkspace('appimage-failed');
       const before = await listing(workspace);
       await chooseInPicker(app, picker, workspace);
       await expect(picker.locator('#message')).toContainText('could not be copied', { timeout: 60_000 });
+      // The message names whole paths: it wraps, and nothing scrolls sideways.
+      expect(await picker.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
       expect(await listing(workspace)).toEqual(before);
       expect(workspaceWindow(app)).toBeUndefined();
     } finally { await app.close(); }

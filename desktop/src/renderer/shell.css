@@ -25,6 +25,7 @@ ul.recent .forget { border: 0; color: var(--muted); padding: 8px 12px; }
 .empty { color: var(--muted); }
 #message { min-height: 1.5em; margin-top: 20px; }
 #message.error { color: var(--danger); }
+#message p { overflow-wrap: anywhere; } /* messages name whole paths */
 #message .actions { margin-top: 10px; }
 .mono { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 13px; overflow-wrap: anywhere; }
 main.wide { width: min(920px, 100%); }

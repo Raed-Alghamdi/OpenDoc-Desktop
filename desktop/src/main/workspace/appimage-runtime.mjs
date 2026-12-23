@@ -7,7 +7,7 @@
 // The agent command (resources/cli/opendoc-appimage.sh) makes the same copy when it runs before the app: the same folder
 // name, the same `.tmp.XXXXXX` folder beside it and a rename at the end, and it is skipped when `build-info.json` matches.
 import { cp, lstat, mkdir, mkdtemp, readdir, readFile, readlink, rename, rm, stat, symlink } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { runtimeCopiesDirectory } from './paths.mjs';
 
@@ -37,6 +37,24 @@ const complete = async (folder, buildInfo) => {
   if (!same || !buildInfo || !same.equals(buildInfo)) return false;
   try { return (await stat(join(folder, 'node_modules', 'opendoc', 'bin', 'opendoc.mjs'))).isFile(); } catch { return false; }
 };
+
+/** The bytes of the files under `folder` (links not followed); 0 for what cannot be read. */
+async function folderSize(folder) {
+  let total = 0;
+  for (const entry of await readdir(folder, { withFileTypes: true }).catch(() => [])) {
+    const path = join(folder, entry.name);
+    if (entry.isDirectory()) total += await folderSize(path);
+    else total += await lstat(path).then(info => info.size, () => 0);
+  }
+  return total;
+}
+
+/** What the picker shows when the copy fails: for a full disk or quota, how much room is needed and what to do. */
+async function copyFailure(error, source, target) {
+  if (!['ENOSPC', 'EDQUOT'].includes(error.code)) return new Error(`The OpenDoc runtime could not be copied to ${target}: ${error.message}`);
+  const needed = Math.ceil((await folderSize(source)) / 1e6);
+  return new Error(`There is not enough free space to set up OpenDoc in ${dirname(target)}. It needs about ${needed} MB there. Free some space, then quit OpenDoc Desktop and open it again.`, { cause: error });
+}
 
 /** Point `current` at `name` (a relative link, so the data folder can move), atomically. */
 async function switchCurrent(directory, name) {
@@ -102,10 +120,12 @@ export async function prepareAppImageRuntime({ source, dataDir, copy = (from, to
   const { name, buildInfo } = await copyName(source);
   const target = join(directory, name);
   try { await mkdir(directory, { recursive: true }); }
-  catch (error) { throw new Error(`The OpenDoc runtime could not be copied to ${target}: ${error.message}`); }
+  catch (error) { throw await copyFailure(error, source, target); }
   let copied = false;
   if (!(await complete(target, buildInfo))) {
-    const temporary = await mkdtemp(join(directory, '.tmp.'));
+    let temporary;
+    try { temporary = await mkdtemp(join(directory, '.tmp.')); }
+    catch (error) { throw await copyFailure(error, source, target); }
     try {
       await copy(source, temporary);
       if (!(await complete(temporary, buildInfo))) throw new Error('The copy of the runtime is incomplete.');
@@ -123,7 +143,7 @@ export async function prepareAppImageRuntime({ source, dataDir, copy = (from, to
       }
     } catch (error) {
       await rm(temporary, { recursive: true, force: true }).catch(() => {});
-      throw new Error(`The OpenDoc runtime could not be copied to ${target}: ${error.message}`);
+      throw await copyFailure(error, source, target);
     }
     await rm(temporary, { recursive: true, force: true }).catch(() => {}); // already gone when it became the copy
   }

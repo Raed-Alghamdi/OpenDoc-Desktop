@@ -1,7 +1,7 @@
 // Preload for every app window. It gives the app's own pages (app://shell) a small set of calls to the main
 // process, and gives the OpenDoc workspace page (app://opendoc, its top frame only) ways to hear from the shell (the
 // service's changes, the service host's state, a design pack the user opened outside the page, a command from the menu)
-// and a few calls: the commands the page offers, and showInFolder for a pack it saved. The main process checks the
+// and a few calls: the commands the page offers, showInFolder for a pack it saved, and printFile for a PDF it saved. The main process checks the
 // caller's address again on every call, and sends the events to that frame only while it is at app://opendoc.
 const { contextBridge, ipcRenderer } = require('electron');
 
@@ -72,6 +72,9 @@ if (location.protocol === 'app:' && location.host === 'opendoc' && window.top ==
   // The menu shows a command as available while the page offers it (src/app/pageCommands.ts).
   const setCommands = names => ipcRenderer.invoke('opendoc:commands', Array.isArray(names) ? names.map(String) : []).then(() => undefined, () => undefined);
 
+  // Opens a PDF the app saved in the workspace's output folder, with the print dialog over it.
+  const printFile = path => ipcRenderer.invoke('opendoc:print-file', String(path)).catch(() => 'refused');
+
   contextBridge.exposeInMainWorld('opendocDesktop', {
     onChange: subscribe('opendoc:changed', listener => listener()),
     onCommand: subscribe('opendoc:command', (listener, command) => listener({ command: String(command) })),
@@ -79,5 +82,6 @@ if (location.protocol === 'app:' && location.host === 'opendoc' && window.top ==
     onImportPack,
     setCommands,
     showInFolder,
+    printFile,
   });
 }

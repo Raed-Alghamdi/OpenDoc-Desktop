@@ -8,6 +8,10 @@ export interface DesktopBridge {
   onCommand?(listener: (event: { command: string }) => void): () => void;
   /** Tells the app's menu which commands the page can carry out now. */
   setCommands?(names: string[]): Promise<void>;
+  /**
+   * Prints a PDF saved in the workspace's output folder. 'manual': the file is open and waits for its own print button.
+   */
+  printFile?(path: string): Promise<'printed' | 'canceled' | 'manual' | 'refused'>;
 }
 
 export function desktopBridge(scope: object = window): DesktopBridge | undefined {

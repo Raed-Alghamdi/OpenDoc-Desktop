@@ -130,6 +130,7 @@ test('a refusal for a missing signature never starts pkexec', async () => {
   assert.deepEqual([result.outcome, result.reason], ['failed', 'no-signature']);
   assert.deepEqual(await tools.calls('pkexec'), []);
   assert.deepEqual(await tools.calls('dpkg'), []);
+  assert.deepEqual(await tools.calls('apt-get'), []);
   // With PATH pointing at the fake tools the real install would have called pkexec; here the class stops before it.
   const before = process.env.PATH;
   process.env.PATH = tools.bin;

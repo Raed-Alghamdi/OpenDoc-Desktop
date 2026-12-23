@@ -15,6 +15,7 @@ This page is the user guide. The app's package lives in [`desktop/`](../desktop/
 | Let an agent use OpenDoc | [The `opendoc` command](#the-opendoc-command) and [AI apps](#ai-apps) |
 | Open a design pack | [Design packs](#design-packs) |
 | Find words in a document | [Find in a document](#find-in-a-document) |
+| Show a presentation | [Present a presentation](#present-a-presentation) |
 | Find the menu items | [Menus](#menus) |
 | See what it writes on your disk | [Files the app writes](#files-the-app-writes) |
 | Know the risks it accepts | [Security and trust](#security-and-trust) |
@@ -561,13 +562,32 @@ Press `Ctrl+F` (`Cmd+F` on a Mac), or choose **Edit > Find…**, while a documen
 
 The browser edition has the same bar and the same keys.
 
+## Present a presentation
+
+A presentation has a **Present** button in its toolbar. `F5` (also `Cmd+Shift+Enter` on a Mac) and **View > Present** do the same. The slide in view fills the screen on black.
+
+| To | Press |
+|---|---|
+| Go on | Right, Down, Space, Enter, Page Down or a click |
+| Go back | Left, Up, Backspace or Page Up |
+| Jump to the first or last slide | Home or End |
+| Leave | Escape, or the close button that appears with the pointer |
+
+- The pointer and the slide number leave the screen after two seconds without movement. The screen does not sleep while a presentation fills it.
+- After the last slide comes a black screen; one more step leaves. The reader is then at the last slide shown.
+- Right goes on in a right-to-left presentation too.
+- The slides follow the presentation as your agent changes it. Comments, selections and markers are never shown, and neither are unsaved text edits: you are told before it starts.
+- If the system does not give the whole screen, the presentation runs in the window.
+
+The browser edition presents too, with the same button and keys.
+
 ## Menus
 
 | Menu | Items |
 |---|---|
 | File | Open Workspace; New Workspace (a new or empty folder, made with the CLI's `init`); Open Recent; Import Design Pack… (a `.opendoc.zip`, while a workspace is open); Reveal Workspace; Workspace Backups…; Show Log; Quit. |
 | Edit | The standard roles (macOS needs them for copy and paste). In a document, **Find…**, **Find Next** and **Find Previous** (see [Find in a document](#find-in-a-document)). |
-| View | Zoom and full screen only, with no reload and no developer tools. |
+| View | **Present** (in a presentation, see [Present a presentation](#present-a-presentation)), zoom and full screen, with no reload and no developer tools. |
 | Help | A link to the original project. **About OpenDoc Desktop** shows the version, the build number and commit, and credits the original OpenDoc project with its link. |
 
 The menu bar also has a Window menu.

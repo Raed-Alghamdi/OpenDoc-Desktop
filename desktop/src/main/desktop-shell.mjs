@@ -18,6 +18,7 @@ import { offeredCommands } from './page-commands.mjs';
 import { isShellUrl, originOf } from './policy.mjs';
 import { cliPath, readBuildInfo, runCli } from './runtime.mjs';
 import { inspectService } from './service-session.mjs';
+import { actAsUser, keepAwakeWhileFullScreen } from './presenting.mjs';
 import { applySessionPolicy, openExternal } from './session-policy.mjs';
 import { shellPageUrl } from './shell-pages.mjs';
 import { fitToWorkArea } from './window-fit.mjs';
@@ -92,6 +93,7 @@ export class DesktopShell {
     this.build = await readBuildInfo(this.runtime);
     this.version = await appVersion();
     guardAllContents(() => this.#origins());
+    keepAwakeWhileFullScreen();
     this.aiApps = new AiApps(integrationOptions({ ...this.integrationSettings, dataDir: this.dataDir, build: this.build?.build ?? null }), { log: line => console.log(`[integrations] ${line}`) });
     this.#registerIpc();
     await this.#refreshMenu();
@@ -353,7 +355,8 @@ export class DesktopShell {
       if (event?.triggeredByAccelerator) return;
       this.#focus();
     }
-    this.#toPage(this.current, 'opendoc:command', name);
+    if (name !== 'present') this.#toPage(this.current, 'opendoc:command', name);
+    else void actAsUser(target.webContents).then(() => this.#toPage(this.current, 'opendoc:command', name));
   }
 
   /** 'restarting', 'running' or 'failed': the host's state, for the page's short message. */

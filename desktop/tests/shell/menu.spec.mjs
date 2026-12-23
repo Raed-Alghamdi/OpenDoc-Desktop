@@ -33,11 +33,35 @@ test.describe.serial('menus', () => {
   test('the menu has Open, New, Reveal, Help and the Edit roles, and no reload or developer tools', async () => {
     expect(await menuLabels(app)).toEqual(['File', 'Edit', 'View', 'Window', 'Help']);
     const file = await menuLabels(app, ['File']);
-    expect(file).toEqual(expect.arrayContaining(['Open Workspace…', 'New Workspace…', 'Open Recent', 'Reveal Workspace', 'Workspace Backups…', 'Show Log', 'Quit']));
+    expect(file).toEqual(expect.arrayContaining(['New Document…', 'New Presentation…', 'Open Workspace…', 'New Workspace…', 'Open Recent', 'Reveal Workspace', 'Workspace Backups…', 'Show Log', 'Quit']));
     expect(await menuLabels(app, ['Edit'])).toEqual(expect.arrayContaining(['Undo', 'Redo', 'Cut', 'Copy', 'Paste', 'Select All']));
     const view = (await menuLabels(app, ['View'])).join(' ');
     expect(view).not.toMatch(/reload|devtools|developer/i);
     expect(await menuLabels(app, ['Help'])).toEqual(expect.arrayContaining(['OpenDoc on GitHub', 'About OpenDoc Desktop']));
+  });
+
+  test('New Document and New Presentation open Create in the page, and wait while a dialog is open or the page is gone', async () => {
+    const enabled = () => app.evaluate(({ Menu }) => ['page:new-document', 'page:new-presentation'].map(id => Menu.getApplicationMenu().getMenuItemById(id).enabled));
+    await waitFor(async () => (await enabled()).every(Boolean), { what: 'the page to offer its commands' });
+    const dialog = page.getByRole('dialog', { name: 'Create with your agent' });
+    const chosen = format => dialog.getByRole('button', { name: format, exact: true, pressed: true });
+    await clickItem(app, ['File', 'New Presentation…']);
+    await expect(chosen('Presentation')).toBeVisible();
+    await clickItem(app, ['File', 'New Document…']); // a dialog that is open keeps its place
+    await page.waitForTimeout(300);
+    await expect(chosen('Presentation')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await clickItem(app, ['File', 'New Document…']);
+    await expect(chosen('Document')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    // Only the open workspace's page may offer commands, and names it makes up change nothing.
+    await page.evaluate(() => window.opendocDesktop.setCommands(['quit', 'New', 42]));
+    expect(await enabled()).toEqual([false, false]);
+    await page.reload();
+    await libraryReady(page);
+    await waitFor(async () => (await enabled()).every(Boolean), { what: 'the reloaded page to offer its commands' });
   });
 
   test('About credits the original project, with its link, the version and the build number', async () => {

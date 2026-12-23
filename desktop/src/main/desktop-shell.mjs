@@ -12,8 +12,9 @@ import { aiAppsOffered, createConfig, forgetWorkspace, markAiAppsOffered, rememb
 import { clearStaleDesktopRecord, inspectDesktopRecord, removeDesktopRecord, writeDesktopRecord } from './desktop-record.mjs';
 import { appVersion, environment, serviceOrigin } from './identity.mjs';
 import { acquireWorkspaceLock, clearStaleWorkspaceLock, WorkspaceLockError } from './lock.mjs';
-import { installMenu } from './menu.mjs';
+import { installMenu, updateMenuCommands } from './menu.mjs';
 import { createPackInbox, readPackFile, revealablePackPath } from './pack-import.mjs';
+import { offeredCommands } from './page-commands.mjs';
 import { isShellUrl, originOf } from './policy.mjs';
 import { cliPath, readBuildInfo, runCli } from './runtime.mjs';
 import { inspectService } from './service-session.mjs';
@@ -272,7 +273,7 @@ export class DesktopShell {
       }
       if (signal.aborted) { await transport.stop(); return { ok: false, canceled: true }; } // The app is quitting
       const { partition, session: ses } = this.#sessionFor(root);
-      const current = { root, partition, session: ses, log, crashed: null, readOnly: prepared.readOnly ?? null, folders };
+      const current = { root, partition, session: ses, log, crashed: null, readOnly: prepared.readOnly ?? null, folders, commands: new Set() };
       this.current = current;
       current.supervisor = superviseTransport({
         start,
@@ -292,6 +293,8 @@ export class DesktopShell {
       current.window.closed.then(() => this.#windowClosed(current));
       // A pack that waits goes to the page each time the workspace page has loaded (also after a reload).
       current.window.window.webContents.on('did-finish-load', () => this.#deliverPack());
+      // The page that comes (a reload, the crash screen) offers its own commands, or none.
+      current.window.window.webContents.on('did-start-navigation', details => { if (details.isMainFrame && !details.isSameDocument) this.#setCommands(current, []); });
       await this.#load(current);
       // The offer of the AI apps, the notes and the updater's dialogs below belong to this window: it is on screen first.
       await whenShown(current.window.window);
@@ -334,6 +337,23 @@ export class DesktopShell {
   #follow(current, transport) {
     current.unfollow?.();
     current.unfollow = transport.onChange(() => this.#toPage(current, 'opendoc:changed'));
+  }
+
+  /** The commands the page can carry out now: the menu disables the others. */
+  #setCommands(current, names) {
+    current.commands = offeredCommands(names);
+    if (this.current === current) updateMenuCommands(current.commands);
+  }
+
+  /** A menu item for the workspace page. `window` had the focus: a shortcut pressed in another of the app's windows is not meant for the page. */
+  #command(name, window, event) {
+    const target = this.current?.window?.window;
+    if (!target || target.isDestroyed()) return;
+    if (window && window !== target) {
+      if (event?.triggeredByAccelerator) return;
+      this.#focus();
+    }
+    this.#toPage(this.current, 'opendoc:command', name);
   }
 
   /** 'restarting', 'running' or 'failed': the host's state, for the page's short message. */
@@ -564,8 +584,9 @@ export class DesktopShell {
         setAutomaticUpdates: enabled => void this.updates.setAutomatic(enabled),
         restartToUpdate: () => void this.updates.restartToUpdate(),
         openExternal,
+        command: (name, window, event) => this.#command(name, window, event),
       },
-      state: { workspaceOpen: Boolean(this.current), recent: Array.isArray(recentWorkspaces) ? recentWorkspaces.filter(item => typeof item === 'string') : [], updates: this.updates.menuState },
+      state: { workspaceOpen: Boolean(this.current), commands: this.current?.commands, recent: Array.isArray(recentWorkspaces) ? recentWorkspaces.filter(item => typeof item === 'string') : [], updates: this.updates.menuState },
     });
   }
 
@@ -767,12 +788,16 @@ export class DesktopShell {
     // Skip and Close both end here; the first-run flag is already set (it is set when the screen is shown).
     handle('ai-apps-close', () => { this.aiAppsWindow?.close(); return { ok: true, quiet: true }; }, aiAppsWindow);
 
-    // Called by the workspace page (not a shell page), so it has its own check: the open workspace's window, top frame, service address.
-    ipcMain.handle('opendoc:show-in-folder', async (event, path) => {
+    // Called by the workspace page (not a shell page), so these have their own check: the open workspace's window, top frame, service address.
+    const handlePage = (channel, run) => ipcMain.handle(`opendoc:${channel}`, (event, ...args) => {
       const current = this.current;
       const window = current?.window?.window;
       const frame = event.senderFrame;
       if (!current || !window || window.isDestroyed() || event.sender !== window.webContents || !frame || frame !== event.sender.mainFrame || originOf(frame.url) !== serviceOrigin) throw new Error('Not allowed.');
+      return run(current, ...args);
+    });
+    handlePage('commands', (current, names) => { this.#setCommands(current, names); });
+    handlePage('show-in-folder', async (current, path) => {
       const real = await revealablePackPath(current.root, path);
       if (!real) { console.warn('[show-in-folder] refused a path that is not a file inside output/packs of the open workspace'); return { ok: false }; }
       shell.showItemInFolder(real);

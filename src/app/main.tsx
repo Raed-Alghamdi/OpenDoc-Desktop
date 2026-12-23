@@ -44,6 +44,7 @@ import { textLang } from "../shared/language";
 import { splitHash } from "./libraryFilters";
 import { DetailsDialog, StatusBadge, TagsProvider, type TagState, type TagTarget } from "./Tags";
 import { connectDesktop, desktopBridge, hostStateMessage } from "./desktopBridge";
+import { connectCommands, usePageCommand } from "./pageCommands";
 import { fetchReadOnly } from "./readOnly";
 import { ReadOnlyBanner } from "./ReadOnlyBanner";
 import type { ReadOnlyState } from "../shared/read-only";
@@ -291,7 +292,11 @@ function App() {
     createOpener.current = active instanceof HTMLElement && active !== document.body && !active.closest('[role="menu"]') ? active : document.querySelector<HTMLElement>('[data-create-trigger]');
     setCreatePreset(preset); setCreating(true);
   };
-  const createDocument = (format: DocumentFormat = 'document') => openCreate({ format, projectId: current.view === "project" ? project?.id : undefined });
+  const createDocument = (format: DocumentFormat = 'document') => openCreate({ format, projectId: project?.id });
+  // The desktop app's menu creates from any view, the reader included.
+  usePageCommand('new-document', () => createDocument('document'), loaded && connected);
+  usePageCommand('new-presentation', () => createDocument('presentation'), loaded && connected);
+  useEffect(() => { const desktop = desktopBridge(); return desktop && connectCommands(desktop); }, []);
   // Copied creation prompts wait in this browser until their document appears in the workspace.
   const handoffs = useSyncExternalStore(subscribePendingHandoffs, pendingHandoffs, () => []);
   const handoffDocuments = useMemo(() => documents.map(document => ({ id: document.id, projectId: document.projectId, format: documentFormat(document) })), [documents]);

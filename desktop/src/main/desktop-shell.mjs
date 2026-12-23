@@ -801,9 +801,10 @@ export class DesktopShell {
     handlePage('commands', (current, names) => { this.#setCommands(current, names); });
     const notify = createNotifier({
       Notification, config: this.config, focused: () => BrowserWindow.getAllWindows().some(window => window.isFocused()),
-      open: documentId => { this.#focus(); if (documentId && this.current) this.#toPage(this.current, 'opendoc:open-document', documentId); },
+      // A notification can be clicked after another workspace was opened: its document is not the one of that name here.
+      open: (documentId, root) => { this.#focus(); if (documentId && this.current?.root === root) this.#toPage(this.current, 'opendoc:open-document', documentId); },
     });
-    handlePage('notify', (_current, notice) => notify(notice));
+    handlePage('notify', (current, notice) => notify(notice, current.root));
     registerAgentCalls(handlePage, { aiApps: this.aiApps, commandLine: this.commandLine, ask: options => ask('showMessageBox', this.#parent(), options), showAiApps: () => this.#showAiApps() });
     handlePage('show-in-folder', async (current, path) => {
       const real = await revealablePackPath(current.root, path);

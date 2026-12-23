@@ -19,25 +19,26 @@ export function readNotice(value) {
 /**
  * @param options.Notification Electron's
  * @param options.focused () => whether any window of the app has the focus
- * @param options.open (documentId | undefined) => bring the window forward, and the document with it
+ * @param options.open (documentId | undefined, place) => bring the window forward, and the document with it
+ * The returned call takes the notice and the place it is about (the workspace's folder), which the click hands back.
  */
 export function createNotifier({ Notification, config, focused, open, log = line => console.log(`[notifications] ${line}`) }) {
-  // One a document: a newer one takes its place. Kept here, or a click would find the object already collected.
+  // One a document of a workspace: a newer one takes its place. Kept here, or a click would find the object already collected.
   const shown = new Map();
   let complained = false;
   const complain = why => { if (!complained) { complained = true; log(`not shown: ${why}`); } };
 
-  return async function notify(value) {
+  return async function notify(value, place = '') {
     const notice = readNotice(value);
     if (!notice) return false;
     try {
       if (focused() || !(await notificationsOn(config))) return false;
       if (!Notification.isSupported()) { complain('this system has no notifications'); return false; }
-      const key = notice.documentId ?? '';
+      const key = `${place}\0${notice.documentId ?? ''}`;
       shown.get(key)?.close();
       const notification = new Notification({ title: notice.title, body: notice.body });
       shown.set(key, notification);
-      notification.on('click', () => { shown.delete(key); open(notice.documentId); });
+      notification.on('click', () => { shown.delete(key); open(notice.documentId, place); });
       notification.on('failed', (_event, error) => complain(error));
       notification.show();
       return true;

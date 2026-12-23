@@ -4,7 +4,7 @@ import { documentName, type Comment, type DocumentSummary } from '../shared/type
 import { api } from './api';
 import { commentRounds, finishRound } from './commentRounds';
 import { desktopBridge } from './desktopBridge';
-import type { PendingHandoff } from './pendingHandoffStore';
+import { belongsHere, markSettled, type PendingHandoff } from './pendingHandoffStore';
 import { WorkWatch, type Notice } from './workWatch';
 
 /**
@@ -29,6 +29,7 @@ export function useWorkNotices({ documents, tags, handoffs, loaded, generation, 
   const tick = useCallback(() => {
     window.clearTimeout(timer.current);
     say(watch.current!.due(Date.now()));
+    markSettled(watch.current!.takeSettled());
     const next = watch.current!.nextAt();
     if (next !== null) timer.current = window.setTimeout(tick, Math.max(250, next - Date.now()));
   }, [say]);
@@ -50,7 +51,9 @@ export function useWorkNotices({ documents, tags, handoffs, loaded, generation, 
       const status = itemStatus(tags, document.id);
       return { id: document.id, name: documentName(document), status: document.status, hash: document.artifact?.hash, updatedAt: document.updatedAt, final: status === 'final', draft: status === 'draft' };
     }), Date.now());
-    for (const handoff of handoffs) if (handoff.documentId) watch.current!.expect(handoff.documentId);
+    // A card from another workspace may name a document this one has too.
+    const ids = new Set(documents.map(document => document.id));
+    for (const handoff of handoffs) if (handoff.documentId && !handoff.settled && belongsHere(handoff, ids)) watch.current!.expect(handoff.documentId);
     tick();
   }, [notify, loaded, documents, tags, handoffs, tick]);
 

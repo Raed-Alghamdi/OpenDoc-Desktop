@@ -52,6 +52,8 @@ export class WorkWatch {
   /** Asked for from Create and not yet settled. */
   private expected = new Set<string>();
   private settled = new Set<string>();
+  /** Settled since `takeSettled` was last asked. */
+  private fresh: string[] = [];
   /** The comment IDs of each document's unfinished round. */
   private rounds = new Map<string, Set<string>>();
 
@@ -123,7 +125,7 @@ export class WorkWatch {
       const at = this.dueAt(document);
       if (at === null || at > now) continue;
       const expected = this.expected.delete(document.id);
-      if (expected) this.settled.add(document.id);
+      if (expected) { this.settled.add(document.id); this.fresh.push(document.id); }
       document.changed = false;
       if (this.focused) continue;
       document.told = true;
@@ -131,6 +133,11 @@ export class WorkWatch {
       (expected ? ready : updated).push({ title, body: 'Click to open it.', documentId: document.id });
     }
     return [...ready, ...(updated.length > updatesAtOnce ? [{ title: `${updated.length} documents were updated`, body: 'Click to see them.' }] : updated)];
+  }
+
+  /** The asked-for documents that have settled since the last call, said or not: the caller keeps that beyond a reload. */
+  takeSettled(): string[] {
+    return this.fresh.splice(0);
   }
 
   /** The next moment `due` may have something, or null. */

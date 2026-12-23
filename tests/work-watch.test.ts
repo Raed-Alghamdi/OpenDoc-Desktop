@@ -137,3 +137,16 @@ test('rounds are kept for a day, and damaged storage is nothing', () => {
   assert.deepEqual(parseRounds(JSON.stringify([round]), start + roundLifetime), []);
   for (const text of [null, '', 'x', '{}', '[1,null,{}]']) assert.deepEqual(parseRounds(text, start), []);
 });
+
+test('a settled document is handed back once, so it can be kept beyond a reload, said or not', () => {
+  const watch = away(doc('welcome'), doc('report', { final: true }), doc('deck', { final: true }));
+  watch.expect('report');
+  assert.deepEqual(watch.takeSettled(), []);
+  assert.deepEqual(titles(watch, start), ['Report is ready']);
+  assert.deepEqual(watch.takeSettled(), ['report']);
+  assert.deepEqual(watch.takeSettled(), []);
+  watch.focus(true);
+  watch.expect('deck');
+  assert.deepEqual(titles(watch, start), []);
+  assert.deepEqual(watch.takeSettled(), ['deck'], 'the user was there for it');
+});

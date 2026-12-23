@@ -54,6 +54,19 @@ test('a newer one about a document replaces the older, and a click opens that do
   assert.deepEqual(state.opened, ['report', 'deck']);
 });
 
+test('a click hands back the workspace it was about, and the same name in another workspace does not replace it', async () => {
+  const state = await setup();
+  const opened = [];
+  const Notification = class extends EventEmitter { static isSupported() { return true; } show() { opened.push(this); } close() { this.closed = true; } };
+  const clicks = [];
+  const notify = createNotifier({ Notification, config: state.config, focused: () => false, open: (id, place) => clicks.push([id, place]) });
+  await notify(notice, '/one');
+  await notify(notice, '/two');
+  assert.ok(!opened[0].closed);
+  opened[0].emit('click');
+  assert.deepEqual(clicks, [['report', '/one']]);
+});
+
 test('a system that cannot show them is logged once and nothing is thrown', async () => {
   for (const options of [{ supported: false }, { throws: true }]) {
     const state = await setup(options);

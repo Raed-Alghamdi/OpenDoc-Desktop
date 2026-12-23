@@ -72,6 +72,17 @@ test.describe.serial('say when the work is back', () => {
     await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible())).toBe(true);
     await comeBack();
     if (shots) await page.screenshot({ path: join(shots, 'notification-opened.png') });
+    // The card is still stored, and the page is loaded again while nobody looks: it has been said already.
+    await leave();
+    // With no window manager the new page would think it has the focus; on a desktop a window left behind does not.
+    await page.addInitScript(() => { if (sessionStorage.getItem('away')) document.hasFocus = () => false; });
+    await page.evaluate(() => sessionStorage.setItem('away', '1'));
+    await page.reload();
+    await expect(page.locator('button[data-text-target]').first()).toBeAttached(slow);
+    await page.waitForTimeout(4000);
+    expect(await notes()).toHaveLength(1);
+    await page.evaluate(() => sessionStorage.removeItem('away'));
+    await comeBack();
   });
 
   test('a round of comments is said when all of them are resolved', async () => {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { belongsHere, briefExcerpt, filteredHandoffs, handoffLifetime, parseHandoffs, readyLifetime, reconcileHandoffs, visibleHandoffs, type PendingHandoff } from '../src/app/pendingHandoffStore';
+import { belongsHere, briefExcerpt, filteredHandoffs, handoffLifetime, markSettled, parseHandoffs, pendingHandoffs, savePendingHandoffs, readyLifetime, reconcileHandoffs, visibleHandoffs, type PendingHandoff } from '../src/app/pendingHandoffStore';
 
 const start = Date.UTC(2026, 9, 2, 9);
 const workspace = [
@@ -109,4 +109,12 @@ test('stored handoffs are validated and brief excerpts stay short', () => {
 test('a card says who it was sent to and keeps that through storage; cards from an older version still load', () => {
   const sent = handoff({ sentTo: 'codex', sentAt: start + 5 });
   assert.deepEqual(parseHandoffs(JSON.stringify([sent, handoff({ id: 'old' })])), [sent, handoff({ id: 'old' })]);
+});
+
+test('a settled document is marked on its card only, and stays marked through storage', () => {
+  savePendingHandoffs([handoff({ documentId: 'report' }), handoff({ id: 'other', documentId: 'deck' })]);
+  markSettled(['report']);
+  markSettled([]);
+  assert.deepEqual(parseHandoffs(JSON.stringify(pendingHandoffs())).map(item => [item.documentId, item.settled]).sort(), [['deck', undefined], ['report', true]]);
+  savePendingHandoffs([]);
 });

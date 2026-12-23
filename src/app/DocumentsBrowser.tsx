@@ -91,8 +91,8 @@ export function DocumentsBrowser({ format = 'document', library, projects, docum
   const hasFilters = Boolean(query) || filtering(filters);
   const visible = sortDocuments(documents.filter(document => matchesFilters(manifest, 'documents', document, filters)
     && matchesSearch(searchText(document, manifest, projectName(document)), query)), sort, manifest, projectName);
-  const inside = useInsideSearch(query, undefined, searchedAgain(library), disabled);
   const insideIds = new Set(library.filter(document => matchesFilters(manifest, 'documents', document, filters)).map(document => document.id));
+  const inside = useInsideSearch(query, undefined, searchedAgain(library), disabled, insideIds.size < library.length ? [...insideIds] : undefined);
   useCreateShortcut(onCreate, loaded && !disabled);
   return <section className="library-content documents-content">
     <div className="library-heading"><h1>{plural}</h1><HintButton className="primary" data-create-trigger aria-label={`Create ${format}`} aria-keyshortcuts={createShortcutKeys} hint={shortcutHint} onClick={onCreate} disabled={!loaded || disabled}><Icon name="plus" size={17} /><span>Create {format}</span></HintButton></div>
@@ -132,8 +132,8 @@ export function ProjectDocuments({ project, documents, tags, loaded, view, onVie
   const formatCount = (value: DocumentFormat) => documents.filter(document => documentFormat(document) === value).length;
   // Formats are worth a choice only when the project holds both, or one is already chosen.
   const formats = format !== 'all' || (formatCount('document') > 0 && formatCount('presentation') > 0);
-  const inside = useInsideSearch(query, project.id, searchedAgain(documents), disabled);
   const insideIds = new Set(inFormat.filter(document => matchesFilters(manifest, 'documents', document, filters)).map(document => document.id));
+  const inside = useInsideSearch(query, project.id, searchedAgain(documents), disabled, insideIds.size < documents.length ? [...insideIds] : undefined);
   // The shortcut opens Create with the format the page shows, as its menu's first choice does.
   useCreateShortcut(format === 'presentation' ? onCreatePresentation : onCreate, loaded && !disabled);
   return <section className="library-content project-documents">

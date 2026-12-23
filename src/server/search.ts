@@ -1,4 +1,5 @@
 import { findMatches, foldText, type TextMatch } from '../shared/textMatch';
+import type { TextTarget } from '../shared/selection';
 import { type DocumentState, type RenderArtifact } from '../shared/types';
 import { minimumQuery, type SearchAnswer, type SearchResult, type SearchSnippet } from '../shared/search';
 
@@ -8,40 +9,67 @@ const before = 36, after = 90;
 
 export type Searchable = Pick<DocumentState, 'id' | 'name' | 'format' | 'projectId' | 'status' | 'artifact'>;
 
+/** One run of text a match can stand in, as Find in a document takes them: a text field, or a block that has none. */
+interface Unit {
+  blockId: string;
+  text: string;
+  folded: string;
+  /** Where a text field was laid out. A block without fields is on the page it starts on. */
+  lines?: TextTarget['lines'];
+  page: number;
+  /** Every word was laid out, so every match counts. */
+  whole: boolean;
+}
 interface Indexed {
-  /** Every block's folded text, one per line, to pass over a document that cannot match. */
+  /** Every unit's folded text, one per line, to pass over a document that cannot match. */
   all: string;
-  blocks: { id: string; text: string; folded: string }[];
-  /** The page each block starts on, and whether it runs onto another. */
-  pages: Map<string, { first: number; split: boolean }>;
+  units: Unit[];
 }
 
 // Folding is the slow part, so its result is kept beside the render it belongs to and goes when that render does. Only the
-// folded text: where each character came from is worked out again for the few blocks a line is quoted from.
+// folded text: where each character came from is worked out again for the few units a line is quoted from.
 const indexes = new WeakMap<RenderArtifact, Indexed>();
 
-/** A block's text is its own: a nested block's words belong to the nested block alone, so nothing is counted twice. */
+function laidOut(text: string, lines: TextTarget['lines']) {
+  let at = 0;
+  for (const line of [...lines].sort((a, b) => a.start - b.start)) {
+    if (text.slice(at, line.start).trim()) return false;
+    at = Math.max(at, line.end);
+  }
+  return !text.slice(at).trim();
+}
+
+/**
+ * The units of Find in a document, so the bar finds what the search counted: each text field on its own, then the text of
+ * blocks without fields. A nested block's words are its own, and words that were not laid out on a page are not matches.
+ */
 function indexOf(artifact: RenderArtifact) {
   let index = indexes.get(artifact);
   if (index) return index;
-  const pages: Indexed['pages'] = new Map();
-  artifact.pages.forEach((page, number) => {
-    for (const { id } of page.fragments) {
-      const known = pages.get(id);
-      if (!known) pages.set(id, { first: number + 1, split: false });
-      else if (known.first !== number + 1) known.split = true;
-    }
-  });
-  const blocks = Object.entries(artifact.blocks).filter(([, block]) => block.text).map(([id, { text }]) => ({ id, text, folded: foldText(text).folded }));
-  index = { all: blocks.map(block => block.folded).join('\n'), blocks, pages };
+  const units: Unit[] = [], written = new Set<string>();
+  for (const { blockId, text, lines } of artifact.textTargets ?? []) {
+    written.add(blockId);
+    if (lines.length) units.push({ blockId, text, folded: foldText(text).folded, lines, page: lines[0].page, whole: laidOut(text, lines) });
+  }
+  const pageOf = new Map<string, number>();
+  artifact.pages.forEach((page, number) => { for (const { id } of page.fragments) if (!pageOf.has(id)) pageOf.set(id, number + 1); });
+  for (const [id, { text }] of Object.entries(artifact.blocks)) {
+    const page = pageOf.get(id);
+    if (text && page && !written.has(id)) units.push({ blockId: id, text, folded: foldText(text).folded, page, whole: true });
+  }
+  // By page, as the find bar steps through them; on one page the order they were written in stays.
+  units.sort((a, b) => a.page - b.page);
+  index = { all: units.map(unit => unit.folded).join('\n'), units };
   indexes.set(artifact, index);
   return index;
 }
 
-/** The page of each match in a block that runs over pages, from where its text fields' lines were laid out. */
-function matchPages(artifact: RenderArtifact, blockId: string, query: string) {
-  return (artifact.textTargets ?? []).filter(target => target.blockId === blockId)
-    .flatMap(target => findMatches(target.text, query).map(match => target.lines.find(line => line.start <= match.start && line.end > match.start)?.page));
+/** The matches in a unit that are on a page, each with the first page it is seen on. */
+function placed(unit: Unit, query: string) {
+  return findMatches(unit.text, query).flatMap(match => {
+    const page = unit.lines ? unit.lines.find(line => line.start < match.end && line.end > match.start)?.page : unit.page;
+    return page ? [{ unit, match, page }] : [];
+  });
 }
 
 /** Where the line starts and ends: at a space where there is one, and never inside a surrogate pair. */
@@ -85,23 +113,31 @@ function occurrences(text: string, wanted: string) {
   return count;
 }
 
+/** How often the words stand in a document, without folding it again where every match counts. */
+function countIn(index: Indexed, query: string, wanted: string) {
+  // A line break separates the units in `all`, and no query holds one, so a match never spans two.
+  if (!index.all.includes(wanted)) return 0;
+  return index.units.reduce((sum, unit) => sum + (!unit.folded.includes(wanted) ? 0 : unit.whole ? occurrences(unit.folded, wanted) : placed(unit, query).length), 0);
+}
+
+/** Up to three lines, in the order the find bar steps through the matches: by page. */
 function snippetsOf(artifact: RenderArtifact, query: string, wanted: string) {
-  const index = indexOf(artifact);
-  const snippets: SearchSnippet[] = [];
-  for (const block of index.blocks) {
+  const units = indexOf(artifact).units.filter(unit => unit.folded.includes(wanted));
+  // Finding a match's place folds its unit again, so no more units are read than the first lines can come from.
+  const found: ReturnType<typeof placed> = [];
+  for (const unit of units) {
+    if (new Set(found.filter(other => other.page <= unit.page).map(other => other.unit)).size >= snippetLimit) break;
+    found.push(...placed(unit, query));
+  }
+  found.sort((a, b) => a.page - b.page);
+  const snippets: SearchSnippet[] = [], shown = new Map<Unit, number>();
+  for (const { unit, match, page } of found) {
     if (snippets.length === snippetLimit) break;
-    if (!block.folded.includes(wanted)) continue;
-    const matches = findMatches(block.text, query);
-    const at = index.pages.get(block.id);
-    const pages = at?.split ? matchPages(artifact, block.id, query) : undefined;
-    let shown = 0;
-    for (let number = 0; number < matches.length && snippets.length < snippetLimit; number++) {
-      // A match already marked in the line before needs no line of its own.
-      if (matches[number].end <= shown) continue;
-      const line = lineAround(block.text, matches[number]);
-      shown = line.end;
-      snippets.push({ page: pages?.[number] ?? at?.first ?? 1, blockId: block.id, parts: snippetParts(block.text, line, matches) });
-    }
+    // A match already marked in an earlier line needs no line of its own.
+    if (match.end <= (shown.get(unit) ?? 0)) continue;
+    const line = lineAround(unit.text, match);
+    shown.set(unit, line.end);
+    snippets.push({ page, blockId: unit.blockId, parts: snippetParts(unit.text, line, found.filter(other => other.unit === unit).map(other => other.match)) });
   }
   return snippets;
 }
@@ -109,19 +145,19 @@ function snippetsOf(artifact: RenderArtifact, query: string, wanted: string) {
 /**
  * The documents and presentations whose words contain the query, those with most matches first. It reads the last good render
  * of each; one that has none yet, or never had one, is counted instead. A query under two characters finds nothing.
+ * `only` narrows it to these documents before the fifty are taken.
  */
-export function searchDocuments(states: Iterable<Searchable>, query: string, projectId?: string): SearchAnswer {
+export function searchDocuments(states: Iterable<Searchable>, query: string, projectId?: string, only?: ReadonlySet<string>): SearchAnswer {
   const wanted = foldText(query).folded.trim();
   const unsearched = { rendering: 0, failed: 0 };
   const found: (Omit<SearchResult, 'snippets'> & { artifact: RenderArtifact })[] = [];
   if ([...wanted].length >= minimumQuery) for (const state of states) {
-    if (projectId && state.projectId !== projectId) continue;
+    if (projectId && state.projectId !== projectId || only && !only.has(state.id)) continue;
     const { artifact } = state;
     if (!artifact) { unsearched[state.status === 'error' ? 'failed' : 'rendering']++; continue; }
-    const index = indexOf(artifact);
-    if (!index.all.includes(wanted)) continue;
-    // A line break separates the blocks in `all`, and no query holds one, so a match never spans two.
-    found.push({ id: state.id, name: state.name ?? artifact.meta.title, format: state.format ?? 'document', projectId: state.projectId ?? null, matches: occurrences(index.all, wanted), artifact });
+    const matches = countIn(indexOf(artifact), query, wanted);
+    if (!matches) continue;
+    found.push({ id: state.id, name: state.name ?? artifact.meta.title, format: state.format ?? 'document', projectId: state.projectId ?? null, matches, artifact });
   }
   found.sort((a, b) => b.matches - a.matches || a.name.localeCompare(b.name));
   return { results: found.slice(0, documentLimit).map(({ artifact, ...result }) => ({ ...result, snippets: snippetsOf(artifact, query, wanted) })), total: found.length, unsearched };

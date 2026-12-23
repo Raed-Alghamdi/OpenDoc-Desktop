@@ -139,4 +139,43 @@ test.describe.serial('search inside documents', () => {
     await page.evaluate(() => { location.hash = '#library?q=pelican&language=arabic'; });
     await expect(results()).toHaveCount(1, slow);
   });
+
+  test('the status is there before there is anything to say, so the first answer is announced', async () => {
+    await page.evaluate(() => { location.hash = '#library'; });
+    // The request never answers, so the page is in the moment before there is anything to say.
+    await page.evaluate(() => {
+      const real = window.fetch;
+      window.restoreFetch = () => { window.fetch = real; };
+      window.fetch = (input, init) => String(input).includes('/api/search?q=held') ? new Promise(() => {}) : real.call(window, input, init);
+    });
+    await field().fill('held');
+    // A live region that appears together with its words is often not read out.
+    await expect(page.locator('.inside-search [role="status"]')).not.toHaveCSS('display', 'none');
+    expect(await page.locator('.inside-search [role="status"]').evaluate(element => element.closest('[hidden]'))).toBeNull();
+    await expect(inside()).toBeHidden();
+    await page.evaluate(() => window.restoreFetch());
+    await field().fill('');
+  });
+
+  test('a filter is applied before the fifty are taken, and a moved document is named under its new project', async () => {
+    await page.evaluate(() => { location.hash = '#library'; });
+    await field().fill('pelican');
+    await expect(results()).toHaveCount(2, slow);
+    const file = join(workspace, 'projects.json');
+    const manifest = await readJson(file);
+    manifest.assignments['field-notes'] = 'committee';
+    await writeFile(file, JSON.stringify(manifest));
+    await expect(results().filter({ hasText: 'Field notes' })).toContainText('Committee', slow);
+    const asked = [];
+    await page.exposeFunction('asked', url => asked.push(url));
+    await page.evaluate(() => {
+      const real = window.fetch.bind(window);
+      window.fetch = (input, init) => { if (String(input).includes('/api/search')) void window.asked(String(input)); return real(input, init); };
+    });
+    await page.evaluate(() => { location.hash = '#library?q=pelican&language=arabic'; });
+    await expect(results()).toHaveCount(1, slow);
+    await waitFor(() => asked.some(url => new URL(url, 'http://localhost').searchParams.get('only') === 'minutes'), { what: 'a search of the filtered documents only' });
+    await page.evaluate(() => { location.hash = '#library?q=roster&language=arabic'; });
+    await expect(inside().getByRole('status')).toHaveText('No document matching the filters contains “roster”.', slow);
+  });
 });

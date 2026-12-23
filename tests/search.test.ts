@@ -62,6 +62,29 @@ test('a block that runs over pages says the page its match is laid out on', () =
   assert.equal(searchDocuments([state], 'needle').results[0].snippets[0].page, 2);
 });
 
+test('the page’s filters choose before the fifty are taken', () => {
+  const states = Array.from({ length: 60 }, (_, index) => rendered(`doc-${index}`, { p: ['needle '.repeat(index < 55 ? 2 : 1)] }));
+  const answer = searchDocuments([...states, { id: 'new', status: 'rendering' }], 'needle', undefined, new Set(['doc-57', 'doc-3']));
+  assert.deepEqual([answer.total, answer.results.map(result => result.id), answer.unsearched.rendering], [2, ['doc-3', 'doc-57'], 0]);
+});
+
+test('matches what the find bar matches: a block’s text fields one by one, and only words laid out on a page', () => {
+  const lines = (text: string, page: number) => [{ page, start: 0, end: text.length }];
+  const field = (blockId: string, text: string, page?: number) => ({ blockId, text, lines: page ? lines(text, page) : [] });
+  const state = rendered('a', { table: ['Item Hours Research 237', 1, 2], cut: ['never drawn'], plain: ['A plain plate', 2] }, {
+    textTargets: [field('table', 'Research', 2), field('table', '237', 2), field('table', 'Item', 1), field('table', 'Hours', 1), field('cut', 'never drawn'),
+      { blockId: 'table', text: 'Seen and unseen', lines: [{ page: 2, start: 0, end: 4 }] }],
+  });
+  const total = (query: string) => searchDocuments([state], query).results[0]?.matches ?? 0;
+  // Two cells side by side are not a phrase, and text the layout never placed cannot be shown.
+  assert.deepEqual(['Item Hours', 'Research 237', 'never', 'unseen'].map(total), [0, 0, 0, 0]);
+  assert.deepEqual(['hours', 'seen', 'plain'].map(total), [1, 1, 1]);
+  // The first line quoted is the first by page, where the find bar starts too.
+  assert.deepEqual(searchDocuments([state], 'se').results[0].snippets.map(snippet => [snippet.page, marked(snippet.parts)]), [[2, 'Re[se]arch'], [2, '[Se]en and unseen']]);
+  assert.deepEqual(searchDocuments([state], 'ar').results[0].snippets.map(snippet => snippet.page), [2]);
+  assert.deepEqual(searchDocuments([state], 'ou').results[0].snippets.map(snippet => snippet.page), [1]);
+});
+
 test('counts what it could not look in, and searches one project when asked', () => {
   const states: Searchable[] = [
     rendered('a', { p: ['needle'] }), rendered('b', { p: ['needle'] }, { projectId: 'two' }),
@@ -125,6 +148,8 @@ test('GET /api/search answers from the service’s renders, read-only too', { ti
     const answer = await (await search('q=stable+paragraph&project=test-project')).json();
     assert.deepEqual([answer.total, answer.results[0].id, answer.results[0].snippets[0].page], [1, 'proof', 1]);
     assert.equal((await (await search('q=stable&project=other')).json()).total, 0);
+    assert.equal((await (await search('q=stable&only=proof,other')).json()).total, 1);
+    for (const only of ['other', '']) assert.equal((await (await search(`q=stable&only=${only}`)).json()).total, 0, only);
     assert.equal((await search(`q=${'a'.repeat(201)}`)).status, 400);
     assert.equal((await search('q=ab&project=Not+one')).status, 400);
     assert.equal((await (await search('')).json()).total, 0);

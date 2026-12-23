@@ -1,4 +1,6 @@
 .inside-search { margin-top: 36px; }
+.inside-search[data-empty] { margin: 0; }
+.inside-search[data-empty] > .inside-status { margin: 0; padding: 0; border: 0; }
 .inside-search > h2 { margin: 0; font-size: var(--title-size); line-height: var(--title-leading); font-weight: 500; }
 .inside-status { margin: 4px 0 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: var(--caption-size); line-height: var(--caption-leading); overflow-wrap: anywhere; }
 .inside-list { margin: 0; padding: 0; list-style: none; }

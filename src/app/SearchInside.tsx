@@ -9,25 +9,30 @@ import './search-inside.css';
 
 /** A pause in typing before the search is asked for, and how long it may take before the page says it is searching. */
 const pause = 200, noticeable = 400;
+/** The longest list of IDs put in the address. A server refuses a request whose headers pass 16 KB. */
+const onlyLimit = 8000;
 const searchField = '.documents-content .search-field input, .project-documents .search-field input';
 
 export interface InsideSearch {
   /** The words being looked for, or '' when the search field asks for nothing. */
   query: string;
-  /** The last answer, with the words it answered. It stays while the next one is on its way. */
-  found?: { query: string; answer: SearchAnswer };
+  /** The last answer, with the words it answered and whether filters narrowed it. It stays while the next is on its way. */
+  found?: { query: string; narrowed: boolean; answer: SearchAnswer };
   failure?: string;
   searching: boolean;
 }
 
 /**
  * The words inside documents, for what the search field holds. `changed` is the library, so a new render or a delete asks
- * again. An answer that comes after the field has moved on is dropped.
+ * again. `only` names the documents the page's filters leave, when they leave some out. An answer that comes after the
+ * field has moved on is dropped.
  */
-export function useInsideSearch(value: string, projectId: string | undefined, changed: unknown, offline: boolean): InsideSearch {
+export function useInsideSearch(value: string, projectId: string | undefined, changed: unknown, offline: boolean, only?: string[]): InsideSearch {
+  const list = only?.map(encodeURIComponent).join(',');
+  const narrowed = list !== undefined && list.length <= onlyLimit ? `&only=${list}` : '';
   const text = value.trim();
   const query = [...foldText(text).folded.trim()].length >= minimumQuery ? text : '';
-  const [result, setResult] = useState<{ projectId?: string; query: string; answer?: SearchAnswer; failure?: string }>();
+  const [result, setResult] = useState<{ projectId?: string; query: string; narrowed: boolean; answer?: SearchAnswer; failure?: string }>();
   const [searching, setSearching] = useState(false);
   useEffect(() => {
     if (!query || query.length > queryLimit) { setResult(undefined); return; }
@@ -37,20 +42,20 @@ export function useInsideSearch(value: string, projectId: string | undefined, ch
       slow = setTimeout(() => setSearching(true), noticeable);
       const done = (next: { answer?: SearchAnswer; failure?: string }) => {
         if (controller.signal.aborted) return;
-        clearTimeout(slow); setSearching(false); setResult({ projectId, query, ...next });
+        clearTimeout(slow); setSearching(false); setResult({ projectId, query, narrowed: only !== undefined, ...next });
       };
-      api<SearchAnswer>(`/api/search?q=${encodeURIComponent(query)}${projectId ? `&project=${projectId}` : ''}`, { signal: controller.signal })
+      api<SearchAnswer>(`/api/search?q=${encodeURIComponent(query)}${projectId ? `&project=${projectId}` : ''}${narrowed}`, { signal: controller.signal })
         .then(answer => done({ answer }), error => done({ failure: (error as Error).message }));
     }, pause);
     return () => { controller.abort(); clearTimeout(wait); clearTimeout(slow); setSearching(false); };
-  }, [query, projectId, changed, offline]);
+  }, [query, projectId, changed, offline, narrowed]);
   const current = query && result?.projectId === projectId ? result : undefined;
-  return { query, searching, failure: current?.failure, found: current?.answer && { query: current.query, answer: current.answer } };
+  return { query, searching, failure: current?.failure, found: current?.answer && { query: current.query, narrowed: current.narrowed, answer: current.answer } };
 }
 
 /** What the library shows of its documents, so that only a change worth searching again asks again. */
-export const searchedAgain = (documents: { id: string; name?: string; status: string; artifact?: { hash: string } | null }[]) =>
-  documents.map(document => `${document.id} ${document.name} ${document.artifact?.hash ?? document.status}`).join('\n');
+export const searchedAgain = (documents: { id: string; name?: string; projectId?: string | null; status: string; artifact?: { hash: string } | null }[]) =>
+  documents.map(document => `${document.id} ${document.name} ${document.projectId} ${document.artifact?.hash ?? document.status}`).join('\n');
 
 /** The reader opens at the page, with its find bar on the words where it has one. */
 export const resultHref = (id: string, query: string, page: number) => `#document/${id}?${new URLSearchParams({ find: query, page: String(page) })}`;
@@ -93,12 +98,13 @@ export function InsideResults({ search, keep, projects }: { search: InsideSearch
     : searching ? 'Searching…'
     : failure ? `Couldn’t search inside documents. ${failure}`
     : !found ? ''
-    : !results.length ? `No document contains “${found.query}”.`
+    : !results.length && found.answer.total > found.answer.results.length ? `None of the first ${found.answer.results.length} documents found match the filters. Add more words to narrow the search.`
+    : !results.length ? found.narrowed || found.answer.results.length ? `No document matching the filters contains “${found.query}”.` : `No document contains “${found.query}”.`
     : found.answer.total > found.answer.results.length ? `Showing ${results.length} of ${found.answer.total} documents. Add more words to narrow the search.`
     : `Found in ${counted(results.length, 'document')}`;
   // The section keeps its status in the page before there is anything to say, so the first answer is announced too.
-  return <section className="inside-search" aria-labelledby={heading} hidden={!status}>
-    <h2 id={heading}>Inside documents</h2>
+  return <section className="inside-search" aria-labelledby={status ? heading : undefined} data-empty={!status || undefined}>
+    <h2 id={heading} hidden={!status}>Inside documents</h2>
     <p className="inside-status" role="status">{status}</p>
     {!failure && results.length > 0 && <ul className="inside-list">{results.map(result => <Result key={result.id} result={result} query={found!.query} project={projects?.find(project => project.id === result.projectId)?.name} />)}</ul>}
     {!failure && !searching && rendering > 0 && <p className="inside-note">{counted(rendering, 'document is', 'documents are')} still rendering and will be searched when ready.</p>}

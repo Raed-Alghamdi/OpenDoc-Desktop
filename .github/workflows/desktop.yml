@@ -143,6 +143,8 @@ jobs:
         run: node desktop/integrations/check.mjs
 
   mac:
+    # Not for each pull request into `next`: the one from `next` into the default branch builds and starts the Mac app (see verify.yml).
+    if: github.base_ref != 'next'
     runs-on: macos-latest
     timeout-minutes: 40
     steps:

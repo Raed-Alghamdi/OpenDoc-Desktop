@@ -6,7 +6,13 @@ import type { DesktopBridge } from './desktopBridge';
  * shows the command as available only then. The browser edition has no such menu; there a view's own buttons and keys do the same.
  * The names are part of the contract with `desktop/src/main/menu-template.mjs`.
  */
-export type PageCommand = 'new-document' | 'new-presentation';
+export type PageCommand =
+  | 'new-document' | 'new-presentation'
+  | 'export' | 'print'
+  | 'find' | 'find-next' | 'find-previous' | 'search'
+  | 'show-documents' | 'show-presentations' | 'show-templates' | 'show-themes' | 'show-assets' | 'show-trash'
+  | 'present'
+  | 'shortcuts';
 
 export interface PageCommands {
   /** Offers `name` until the returned function is called. The newest offer answers, such as a dialog's over its view's. */

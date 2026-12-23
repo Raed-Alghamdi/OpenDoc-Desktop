@@ -296,6 +296,11 @@ function App() {
   // The desktop app's menu creates from any view, the reader included.
   usePageCommand('new-document', () => createDocument('document'), loaded && connected);
   usePageCommand('new-presentation', () => createDocument('presentation'), loaded && connected);
+  usePageCommand('show-documents', () => go('library'));
+  usePageCommand('show-presentations', () => go('presentations'));
+  usePageCommand('show-templates', () => go('templates'));
+  usePageCommand('show-themes', () => go('themes'));
+  usePageCommand('show-assets', () => go('assets'));
   useEffect(() => { const desktop = desktopBridge(); return desktop && connectCommands(desktop); }, []);
   // Copied creation prompts wait in this browser until their document appears in the workspace.
   const handoffs = useSyncExternalStore(subscribePendingHandoffs, pendingHandoffs, () => []);

@@ -39,6 +39,12 @@ test('no two menu items share a shortcut', () => {
   }
 });
 
+test('an & in a name is shown, not read as a key', () => {
+  const items = flat(menuTemplate({ platform: 'linux', actions: {}, state: { workspaceOpen: true, recent: ['/work/Q&A'] } }));
+  assert.equal(items.find(item => item.id === menuCommandId('show-assets')).label, 'Media && Assets');
+  assert.ok(items.some(item => item.label === 'Q&&A  (/work/Q&&A)'));
+});
+
 test('what a page sends is taken as plain names only', () => {
   assert.deepEqual([...offeredCommands(['find', 'find', 'new-document'])], ['find', 'new-document']);
   assert.deepEqual([...offeredCommands(['Find', '../x', 'a b', '', '-x', 'x'.repeat(60), 7, null, {}])], []);

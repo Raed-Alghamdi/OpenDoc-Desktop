@@ -64,6 +64,17 @@ test.describe.serial('menus', () => {
     await waitFor(async () => (await enabled()).every(Boolean), { what: 'the reloaded page to offer its commands' });
   });
 
+  test('View goes to each page of the workspace, and what a page cannot do is disabled', async () => {
+    const enabled = id => app.evaluate(({ Menu }, name) => Menu.getApplicationMenu().getMenuItemById(`page:${name}`).enabled, id);
+    for (const [label, hash, heading] of [['Presentations', '#presentations', 'Presentations'], ['Templates', '#templates', 'Templates'], ['Themes', '#themes', 'Themes'], ['Media && Assets', '#assets', 'Media & Assets'], ['Documents', '#library', 'Documents']]) {
+      await clickItem(app, ['View', label]);
+      await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+      expect(new URL(page.url()).hash).toBe(hash);
+    }
+    expect(await enabled('show-documents')).toBe(true);
+    expect(await enabled('present')).toBe(false); // nothing is open to present
+  });
+
   test('About credits the original project, with its link, the version and the build number', async () => {
     await clickItem(app, ['Help', 'About OpenDoc Desktop']);
     await waitFor(async () => (await nativeCalls(app)).messages.length > 0, { what: 'the About dialog' });

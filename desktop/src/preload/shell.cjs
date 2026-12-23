@@ -1,7 +1,7 @@
 // Preload for every app window. It gives the app's own pages (app://shell) a small set of calls to the main
 // process, and gives the OpenDoc workspace page (app://opendoc, its top frame only) ways to hear from the shell (the
 // service's changes, the service host's state, a design pack the user opened outside the page, a command from the menu)
-// and a few calls: the commands the page offers, showInFolder for a pack it saved, and printFile for a PDF it saved. The main process checks the
+// and a few calls: the commands the page offers, showInFolder for a file it saved, and printFile for a PDF it saved. The main process checks the
 // caller's address again on every call, and sends the events to that frame only while it is at app://opendoc.
 const { contextBridge, ipcRenderer } = require('electron');
 

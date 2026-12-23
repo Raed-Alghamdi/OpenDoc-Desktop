@@ -11,6 +11,7 @@ import { itemFiles, sourceFiles, sourceUpdatedAt } from './source-files';
 import { detailsOf, readTags } from './tags';
 import type { DocumentFormat } from '../shared/types';
 import type { Language } from '../shared/language';
+import { opendocCommand } from '../shared/command';
 
 /**
  * `opendoc documents list` and `documents show`: the command-line side of `GET /api/documents` and
@@ -122,7 +123,7 @@ export async function listDocuments(root: string): Promise<DocumentListing[]> {
 /** One document's metadata, the source files it is built from, and its media. */
 export async function showDocument(root: string, id: string): Promise<DocumentDetails> {
   if (!validId(id)) throw codedError('Invalid document ID.', 'invalid-input');
-  if (!(await presentDocuments(root, id)).length) throw codedError(`Document not found: ${id}. List documents with npx opendoc documents list.`, 'not-found');
+  if (!(await presentDocuments(root, id)).length) throw codedError(`Document not found: ${id}. List documents with ${opendocCommand()} documents list.`, 'not-found');
   const { listing, meta } = await describe(root, id, { projects: await readProjects(root), tags: await readTags(root) });
   const workspace = await realpath(root);
   const folder = resolve(workspace, 'documents', id);

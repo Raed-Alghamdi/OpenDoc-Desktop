@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { documentName, type DocumentSummary } from '../shared/types';
 import { exportInfo, type ExportHistoryEntry } from '../shared/export';
 import { api } from './api';
+import { showExportInFolder } from './showExport';
 import { Button, Dialog, IconButton, useNotifications } from './ui';
 import { Icon } from './ui/Icon';
 import './export-history.css';
@@ -44,7 +45,8 @@ export function ExportHistoryDialog({ document, connected, onClose }: { document
     if (working.current || !connected) return;
     working.current = true; setBusy(entry.id); setError('');
     try {
-      await api(`/api/exports/${entry.id}${action === 'delete' ? '' : `/${action}`}`, { method: action === 'delete' ? 'DELETE' : 'POST', signal: AbortSignal.timeout(12_000) });
+      if (action === 'reveal') await showExportInFolder(entry);
+      else await api(`/api/exports/${entry.id}${action === 'delete' ? '' : '/copy'}`, { method: action === 'delete' ? 'DELETE' : 'POST', signal: AbortSignal.timeout(12_000) });
       if (action === 'delete') {
         request.current++; setLoading(false);
         setEntries(rows => rows.filter(row => row.id !== entry.id));
@@ -54,8 +56,11 @@ export function ExportHistoryDialog({ document, connected, onClose }: { document
           notifications.success('Export restored');
         } });
       } else if (action === 'copy') notifications.success(`${exportInfo(entry.format).label} file copied to clipboard`);
-    } catch (failure) { setError((failure as Error).message); }
-    finally { working.current = false; setBusy(null); }
+    } catch (failure) {
+      // A file that went missing shows as such in the list too.
+      if (action === 'reveal') await refresh();
+      setError((failure as Error).message);
+    } finally { working.current = false; setBusy(null); }
   }
   return <Dialog.Root open={!!document} onOpenChange={open => { if (!open && !working.current) onClose(); }}>
     <Dialog.Portal><Dialog.Backdrop className="ui-dialog-backdrop" /><Dialog.Popup className="help-dialog export-history-dialog">

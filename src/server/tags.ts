@@ -8,6 +8,7 @@ import { atomicWrite, containedFile, withLocalLock } from './files';
 import { validId } from './render';
 import { readThemeFolders, removeLegacyThemeTags } from './theme-folders';
 import { migrateItemTags } from './tags-legacy';
+import { opendocCommand } from '../shared/command';
 
 /** One workspace file for every tag and status; theme folders stay in `themes/folders.json`. */
 export const tagsFile = 'tags.json';
@@ -302,7 +303,7 @@ function parseType(kind: TaggedKind, value: unknown): string | null {
   if (value === null || value === '') return null;
   if (!hasType(kind)) throw new TagsError('Themes have no type; use custom tags instead.');
   const found = typeof value === 'string' ? standardType(value) : undefined;
-  if (!found) throw new TagsError(`“${String(value)}” is not a type. Run npx opendoc tags to list them.`);
+  if (!found) throw new TagsError(`“${String(value)}” is not a type. Run ${opendocCommand()} tags to list them.`);
   return found.id;
 }
 
@@ -411,7 +412,7 @@ export async function createCustomTag(root: string, label: unknown) {
   if (problem) throw new TagsError(problem);
   const type = standardType(tag);
   if (type) throw new TagsError(`“${tag}” is the type ${type.id}; use it directly.`, 409);
-  if (documentStatus(tag)) throw new TagsError(`“${tag}” is a status; set it with npx opendoc tags status <document-id> ${documentStatus(tag)}.`, 409);
+  if (documentStatus(tag)) throw new TagsError(`“${tag}” is a status; set it with ${opendocCommand()} tags status <document-id> ${documentStatus(tag)}.`, 409);
   return withTags(root, async (manifest, save) => {
     const existing = manifest.custom.find(item => tagKey(item) === tagKey(tag));
     if (existing) throw new TagsError(`The custom tag “${existing}” already exists.`, 409);

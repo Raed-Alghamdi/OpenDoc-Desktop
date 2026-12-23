@@ -6,6 +6,7 @@ import { api, ApiError } from './api';
 import { Button, Input, SelectControl } from './ui';
 import { Icon } from './ui/Icon';
 import { desktopBridge } from './desktopBridge';
+import { showExportInFolder } from './showExport';
 import { usePageCommand } from './pageCommands';
 import { exportForPrinting, printSaved } from './print';
 import './export.css';
@@ -87,7 +88,7 @@ export function ExportMenu({ state, connected, ready, unsaved, saving, correctio
   async function reveal() {
     if (!result || working.current) return;
     working.current = true; setBusy(true); setError('');
-    try { await api(`/api/exports/${result.id}/reveal`, { method: 'POST', signal: AbortSignal.timeout(12_000) }); }
+    try { await showExportInFolder(result); }
     catch (failure) { setError((failure as Error).message); }
     finally { working.current = false; setBusy(false); }
   }
@@ -159,7 +160,7 @@ export function ExportMenu({ state, connected, ready, unsaved, saving, correctio
       </form>
       {result && <div className="ui-menu-group">
         <Button ref={showFile} className="ui-menu-item" onClick={() => void reveal()} disabled={busy || !connected}><Icon name="folder" size={16} />Show in folder</Button>
-        <a className="ui-menu-item" href={`/api/exports/${result.id}/download`} download={result.filename} onClick={() => setNotice('Download requested. Your browser handles where the copy is saved.')}><Icon name="download" size={16} />Download a copy</a>
+        <a className="ui-menu-item" href={`/api/exports/${result.id}/download`} download={result.filename} onClick={() => setNotice(desktopBridge() ? '' : 'Download requested. Your browser handles where the copy is saved.')}><Icon name="download" size={16} />Download a copy</a>
         {canCopy && <Button className="ui-menu-item" onClick={() => void copy()} disabled={busy || !connected} focusableWhenDisabled={copying}><Icon name="copy" size={16} />Copy to clipboard</Button>}
         {/* After a PowerPoint, Print… stays, as it was before saving: it prints the slides from a PDF. */}
         {activeFormat !== 'pdf' || inApp ? printItem : <a className="ui-menu-item" href={`/api/exports/${result.id}/open`} target="_blank" rel="noreferrer"><Icon name="arrow" size={16} />Open PDF to print</a>}

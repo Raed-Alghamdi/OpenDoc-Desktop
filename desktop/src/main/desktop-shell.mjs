@@ -13,9 +13,9 @@ import { clearStaleDesktopRecord, inspectDesktopRecord, removeDesktopRecord, wri
 import { appVersion, environment, serviceOrigin } from './identity.mjs';
 import { acquireWorkspaceLock, clearStaleWorkspaceLock, WorkspaceLockError } from './lock.mjs';
 import { installMenu, updateMenuCommands } from './menu.mjs';
-import { createPackInbox, readPackFile, revealablePackPath } from './pack-import.mjs';
+import { createPackInbox, readPackFile } from './pack-import.mjs';
 import { offeredCommands } from './page-commands.mjs';
-import { printablePdf } from './output-files.mjs';
+import { outputFile, printablePdf } from './output-files.mjs';
 import { printFile } from './print-file.mjs';
 import { isShellUrl, originOf } from './policy.mjs';
 import { cliPath, readBuildInfo, runCli } from './runtime.mjs';
@@ -800,8 +800,8 @@ export class DesktopShell {
     });
     handlePage('commands', (current, names) => { this.#setCommands(current, names); });
     handlePage('show-in-folder', async (current, path) => {
-      const real = await revealablePackPath(current.root, path);
-      if (!real) { console.warn('[show-in-folder] refused a path that is not a file inside output/packs of the open workspace'); return { ok: false }; }
+      const real = await outputFile(current.root, path);
+      if (!real) { console.warn('[show-in-folder] refused a path that is not a file inside output of the open workspace'); return { ok: false }; }
       shell.showItemInFolder(real);
       return { ok: true };
     });

@@ -8,6 +8,8 @@ export interface DesktopBridge {
   onCommand?(listener: (event: { command: string }) => void): () => void;
   /** Tells the app's menu which commands the page can carry out now. */
   setCommands?(names: string[]): Promise<void>;
+  /** Selects a file saved in the workspace's output folder in the system file manager. */
+  showInFolder?(path: string): Promise<void> | void;
   /**
    * Prints a PDF saved in the workspace's output folder. 'manual': the file is open and waits for its own print button.
    */

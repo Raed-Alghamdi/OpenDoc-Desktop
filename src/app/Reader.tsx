@@ -3,6 +3,7 @@ import { Menu } from '@base-ui/react/menu';
 import { LoadBoundary, lazyView } from "./LoadBoundary";
 import { Popover } from '@base-ui/react/popover';
 import { PdfPage } from "./Pdf";
+import { useFind } from "./FindBar";
 import { useReaderPreview } from "./useReaderPreview";
 import { useTextEditing } from "./useTextEditing";
 import { CommentDock } from "./CommentDock";
@@ -202,7 +203,7 @@ export function Reader({
     if (!editor && !composing) return;
     const dismiss = (event: PointerEvent) => {
       const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest('.text-edit-panel, .reader-bars, .reader-panel, .component-target, .comment-marker, [aria-controls="reader-panel"]') || mutationPending.current || editPending || editError) return;
+      if (target?.closest('.text-edit-panel, .reader-bars, .reader-panel, .find-bar, .component-target, .comment-marker, [aria-controls="reader-panel"]') || mutationPending.current || editPending || editError) return;
       setEditor(null); forgetOpenEditor();
       clearSelection();
     };
@@ -802,6 +803,7 @@ export function Reader({
     if (document.activeElement && document.activeElement !== document.body) return;
     (editAction.current ?? (componentTrigger.current?.isConnected ? componentTrigger.current : scroll.current))?.focus({ preventScroll: true });
   }, [showSaveBar]);
+  const find = useFind({ id, artifact, ready: !!pdf, scroll, page: safePage, goPage, phrase: selectedPhrase ? selection?.quote : undefined, selectionActive, format: presentation ? 'presentation' : 'document', language });
   const pageControls = <>
     <div className="reader-pagination">
       <IconButton label={`Previous ${pageLabel.toLowerCase()}`} disabled={safePage <= 1} onClick={() => goPage(safePage - 1)}><Icon name="left" size={14} /></IconButton>
@@ -946,6 +948,7 @@ export function Reader({
               style={{ minWidth: widestPage + pageGutter * 2 }}
             >
               <div ref={marqueeElement} className="marquee-box" hidden aria-hidden="true" />
+              {find.marks}
               {pages.map((p, i) => (
                 <section data-sheet={i + 1} key={i} className="sheet">
                   <div className="sheet-label">
@@ -987,6 +990,7 @@ export function Reader({
             </div>
           )}
         </div>
+        {find.bar}
         {panel.open && <ReaderPanel tab={panel.tab} commentCount={unresolvedComments.length} sheet={sheetLayout}
           onTabChange={tab => changePanel(selectTab(panel, tab))} onClose={closeReaderPanel}
           comments={<CommentDock pageLabel={pageLabel} heading={commentFilter ? `${(getBlock(artifact, commentFilter)?.kind ?? 'component').replace(/^./, letter => letter.toUpperCase())} comments` : 'All comments'}

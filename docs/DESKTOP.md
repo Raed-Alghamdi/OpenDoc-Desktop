@@ -14,6 +14,7 @@ This page is the user guide. The app's package lives in [`desktop/`](../desktop/
 | Know which workspaces it opens | [Which workspaces open](#which-workspaces-open) |
 | Let an agent use OpenDoc | [The `opendoc` command](#the-opendoc-command) and [AI apps](#ai-apps) |
 | Open a design pack | [Design packs](#design-packs) |
+| Find words in a document | [Find in a document](#find-in-a-document) |
 | Find the menu items | [Menus](#menus) |
 | See what it writes on your disk | [Files the app writes](#files-the-app-writes) |
 | Know the risks it accepts | [Security and trust](#security-and-trust) |
@@ -547,12 +548,25 @@ After you export a pack, the result offers **Show in folder** (in the app only; 
 
 The app reveals a file only when it is a file inside the open workspace's `output/packs/` folder once every link in its path is resolved. Anything else (a path with `..`, a link that leads out, another folder or another workspace) is refused and logged, and nothing opens.
 
+## Find in a document
+
+Press `Ctrl+F` (`Cmd+F` on a Mac), or choose **Edit > Find…**, while a document or presentation is open. A bar opens at the top right of the pages with the selected phrase, or your last search, in it.
+
+- The whole document is searched, including pages you have not scrolled to. The bar counts the matches, highlights them on the pages and marks the current one more strongly.
+- `Enter` or **Next match** (`Ctrl+G`) moves on; `Shift+Enter` or **Previous match** (`Ctrl+Shift+G`) goes back. The pages scroll only when the match is out of view.
+- Capital letters, accents and the kind of dash or quote do not matter. In Arabic neither do the short vowels, the tatweel, the form of alef, yaa or taa marbuta, or the kind of digit.
+- Where the exact letters cannot be placed on the page, as in some Arabic lines, the whole line is highlighted.
+- The search follows the document as it changes. It reads the document’s text, not the running headers, footers and page numbers, or words inside pictures and charts.
+- `Escape` or **Close find** closes the bar.
+
+The browser edition has the same bar and the same keys.
+
 ## Menus
 
 | Menu | Items |
 |---|---|
 | File | Open Workspace; New Workspace (a new or empty folder, made with the CLI's `init`); Open Recent; Import Design Pack… (a `.opendoc.zip`, while a workspace is open); Reveal Workspace; Workspace Backups…; Show Log; Quit. |
-| Edit | The standard roles (macOS needs them for copy and paste). |
+| Edit | The standard roles (macOS needs them for copy and paste). In a document, **Find…**, **Find Next** and **Find Previous** (see [Find in a document](#find-in-a-document)). |
 | View | Zoom and full screen only, with no reload and no developer tools. |
 | Help | A link to the original project. **About OpenDoc Desktop** shows the version, the build number and commit, and credits the original OpenDoc project with its link. |
 

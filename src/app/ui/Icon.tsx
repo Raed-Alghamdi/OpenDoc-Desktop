@@ -71,6 +71,7 @@ export function Icon({ name, size = 18 }: { name: string; size?: number }) {
     check: <path d="m4 12 5 5L20 6" />,
     more: <><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></>,
     down: <path d="m6 9 6 6 6-6" />,
+    up: <path d="m6 15 6-6 6 6" />,
     /** Library Filter button; the narrowing lines read as a funnel without a second shape. */
     filter: <path d="M4 7h16M7 12h10M10 17h4" />,
     /** Library sort order. */

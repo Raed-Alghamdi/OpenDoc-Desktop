@@ -34,7 +34,8 @@ function loadPdfJs() {
 
 const spanMappings = new WeakMap<HTMLElement, PdfSpanMapping>();
 
-function rangeWithinSpan(element: HTMLElement, start: number, end: number): Range | null {
+/** A range over part of one text layer span, in characters. */
+export function rangeWithinSpan(element: HTMLElement, start: number, end: number): Range | null {
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
   const range = document.createRange();
   let cursor = 0, began = false;
@@ -305,10 +306,13 @@ export const PdfPage = memo(function PdfPage({
         });
         await layer.render();
         if (active) {
-          for (const span of layer.textDivs) {
+          // The page's own font for each span, which places characters more truly than the layer's stand-in font does.
+          const fonts = content.items.flatMap(item => 'str' in item ? [item] : []);
+          layer.textDivs.forEach((span, index) => {
             span.dataset.pdfText = '';
             span.dataset.pdfPage = String(number);
-          }
+            if (fonts[index]?.str === span.textContent) span.dataset.pdfFont = fonts[index].fontName;
+          });
           setTextReady(true);
         }
         if (active)

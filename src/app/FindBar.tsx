@@ -81,18 +81,26 @@ function characterRects(span: HTMLElement, start: number, end: number): DOMRect[
   return [new DOMRect(box.left + from, rects[0].top, to - from, rects[0].height)];
 }
 
-/** The match's own characters on a line the proof failed for, found by their order in the one span that draws it. */
+/** The match's own characters on a line the proof failed for, found by their order in what draws it. */
 function lineRects(spans: HTMLElement[], at: DOMRect, scale: number, match: FindMatch, page: number): DOMRect[] {
   const target = match.unit.target;
   const [line, ...others] = target ? linesFor(target, match.start, match.end).filter(line => line.page === page) : [];
   if (!target || !line || others.length || match.start < line.start || match.end > line.end) return [];
-  const drawing = spans.filter(span => {
-    const box = span.getBoundingClientRect(), middle = (box.top + box.height / 2 - at.top) / scale;
+  const drawing = spans.map(span => ({ span, box: span.getBoundingClientRect() })).filter(({ box }) => {
+    const middle = (box.top + box.height / 2 - at.top) / scale;
     return box.width > 0 && middle > line.y && middle < line.y + line.height;
+  }).sort((a, b) => a.box.left - b.box.left).map(item => item.span);
+  const text = target.text.slice(line.start, line.end);
+  // A line of several pieces reads from the left only when it starts in Latin letters, as a line with an Arabic word does.
+  if (drawing.length > 1 && !/^[^\p{L}]*\p{Script=Latin}/u.test(text)) return [];
+  const found = sameOccurrence(text, match.start - line.start, match.end - line.start, drawing.map(span => span.textContent ?? '').join(''));
+  if (!found) return [];
+  let offset = 0;
+  return drawing.flatMap(span => {
+    const from = offset, length = (span.textContent ?? '').length;
+    offset += length;
+    return found.start < offset && found.end > from ? characterRects(span, Math.max(0, found.start - from), Math.min(length, found.end - from)) : [];
   });
-  if (drawing.length !== 1) return [];
-  const found = sameOccurrence(target.text.slice(line.start, line.end), match.start - line.start, match.end - line.start, drawing[0].textContent ?? '');
-  return found ? characterRects(drawing[0], found.start, found.end) : [];
 }
 
 const layers = new WeakMap<Element, { hash: string; width: number; mappings: (PdfSpanMapping | undefined)[] }>();

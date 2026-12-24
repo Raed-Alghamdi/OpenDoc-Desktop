@@ -11,9 +11,14 @@ import { templateFile } from './templates';
  */
 const needsPictures = /opendoc-needs-pictures|Missing image props intentionally show a placeholder/;
 
+/** `"synthetic": true` marks a data file as an example. One that cannot be read is no example: making the document says what is wrong. */
+async function isSample(file: string) {
+  try { return (JSON.parse(await readFile(file, 'utf8')) as { synthetic?: unknown } | null)?.synthetic === true; } catch { return false; }
+}
+
 export async function templateHand(root: string, id: string): Promise<HandSupport> {
   const starter = await readFile(await templateFile(root, id, 'starter.tsx'), 'utf8');
   // The same test createFromTemplate uses to give an instance its own data.json.
-  const data = await templateFile(root, id, 'data.json').then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; });
-  return { data, pictures: needsPictures.test(starter) };
+  const data = await templateFile(root, id, 'data.json').catch(error => { if (error.code === 'ENOENT') return undefined; throw error; });
+  return { data: !!data, pictures: needsPictures.test(starter), sample: !!data && await isSample(data) };
 }

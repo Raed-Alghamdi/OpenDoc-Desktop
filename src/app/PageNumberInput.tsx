@@ -16,9 +16,17 @@ export function PageNumberInput({
   // Only a number being typed is kept: the field follows the page also while it has the keyboard, after Enter.
   const [typing, setTyping] = useState(false);
   const givingUp = useRef(false);
+  const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!typing) setDraft(page);
   }, [page, typing]);
+  // Whoever types a number means that one, not a digit more of the one shown (115 for 15). It stays selected while it follows the page.
+  useEffect(() => {
+    if (typing) return;
+    // Asked at the last moment: selecting also takes the keyboard, and somebody may have gone on to something else by then.
+    const frame = requestAnimationFrame(() => { if (document.activeElement === field.current) field.current?.select(); });
+    return () => cancelAnimationFrame(frame);
+  }, [draft, typing]);
   function commit(value: number | null) {
     if (givingUp.current) return;
     const next = Math.max(1, Math.min(Math.round(value ?? page), count || 1));
@@ -40,9 +48,17 @@ export function PageNumberInput({
       disabled={!count}
     >
       <NumberField.Input
+        ref={field}
         aria-label={label}
         onInput={() => setTyping(true)}
         onBlur={() => setTyping(false)}
+        onFocus={(event) => event.currentTarget.select()}
+        onMouseDown={(event) => {
+          // Safari drops the selection as the button is let go, so the field takes the keyboard itself and the press ends here.
+          if (event.button !== 0 || document.activeElement === event.currentTarget) return;
+          event.preventDefault();
+          event.currentTarget.focus({ preventScroll: true });
+        }}
         onKeyDown={(event) => {
           if (event.key === "Enter") {
             event.preventDefault();

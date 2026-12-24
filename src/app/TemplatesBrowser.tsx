@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { TemplateItem, TemplatePreview as Preview } from '../shared/templates';
+import { canFillByHand, type TemplateItem, type TemplatePreview as Preview } from '../shared/templates';
 import { pageUnit, type DocumentFormat } from '../shared/types';
 import { api } from './api';
 import { catalogPreview } from './catalogPreview';
@@ -160,14 +160,16 @@ export function TemplatesBrowser({ selection, generation, format = 'all', connec
             <Button className="primary" data-starts-change onClick={() => onCreate?.({ template: { id: item.id, name: item.descriptor.name, format: item.descriptor.documentFormat ?? 'document' } })}>
               Use with your agent
             </Button>
-            {onFill && item.hand && !item.hand.pictures && <>
+            {onFill && item.hand && canFillByHand(item.hand) && <>
               <Button className="template-fill" disabled={!connected} focusableWhenDisabled onClick={() => onFill({ template: { id: item.id, name: item.descriptor.name, format: item.descriptor.documentFormat ?? 'document' }, hand: item.hand! })}>
                 Fill it in yourself…
               </Button>
               {!connected && <p className="template-hand-note">Connection lost. You can fill it in when OpenDoc is back.</p>}
               {item.hand.data && <p className="template-hand-note">{dataNote}</p>}
             </>}
-            {onFill && item.hand?.pictures && <p className="template-hand-note">This layout needs pictures placed by your agent, so it cannot be filled in by hand.</p>}
+            {onFill && item.hand && !canFillByHand(item.hand) && <p className="template-hand-note">{item.hand.pictures
+              ? 'This layout needs pictures placed by your agent, so it cannot be filled in by hand.'
+              : 'Its dates and amounts are sample values that only your agent can replace, so it cannot be filled in by hand.'}</p>}
             <GuideDialog key={item.id} kind="template" id={item.id} name={item.descriptor.name} generation={generation} />
             {/* Only details that are set are listed; with none, one line says so beside the way to add them. */}
             {tagging && <section className="tag-details template-tags"><h2>Details</h2>

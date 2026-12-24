@@ -15,7 +15,11 @@ export interface HandSupport {
   data: boolean;
   /** The starter needs pictures placed in its source, which only an agent can do. */
   pictures: boolean;
+  /** The data file holds sample dates and amounts, and the PDF says so: nobody but an agent can replace them. */
+  sample: boolean;
 }
+/** Whether a person can finish a document from it by hand; the app offers that for no other template. */
+export const canFillByHand = (hand: HandSupport) => !hand.pictures && !hand.sample;
 export interface TemplateItem {
   id: string;
   descriptor: TemplateDescriptor;

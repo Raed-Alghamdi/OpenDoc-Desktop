@@ -1,5 +1,5 @@
 import { numberSourceError, numberSourceText, type TextEditInput, type TextSourceValue, type TextTarget } from '../shared/selection';
-import { componentCorrection } from './componentCorrection';
+import { componentCorrection, correctionRefusal } from './componentCorrection';
 
 export type PendingTextEdit = Pick<TextEditInput, 'targetId' | 'start' | 'end' | 'replacement'>;
 export interface DraftTextEdit extends PendingTextEdit { sourceId: string }
@@ -75,7 +75,7 @@ export function updateComponent(session: EditSession, targetId: string, text: st
   if (!target) return { session, error: 'This component is no longer available.' };
   if (text === target.text) return { session };
   const correction = componentCorrection(target, text);
-  if (!correction) return { session, error: 'Change one text value at a time. Formatting and generated content need an agent.' };
+  if (!correction) return { session, error: correctionRefusal(target) };
   if (correction.replacement.length > MAX_REPLACEMENT) return { session, error: 'Keep each text value under 8,000 characters.' };
   const run = target.runs.find(run => run.source && !run.protected && run.start === correction.start && run.end === correction.end);
   if (!run?.source) return { session, error: 'This text value is no longer editable.' };

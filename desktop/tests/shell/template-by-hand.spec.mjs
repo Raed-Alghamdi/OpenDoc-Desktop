@@ -2,7 +2,7 @@
 // ready for its text to be replaced. The browser edition and a read-only workspace are tried too.
 import { expect, test } from '@playwright/test';
 import { spawn } from 'node:child_process';
-import { readFile, writeFile } from 'node:fs/promises';
+import { cp, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { launchApp, newProfile, newWorkspace, stubNative } from './support/app.mjs';
 import { libraryReady, readJson, serverRecord, slow, waitFor } from './support/helpers.mjs';
@@ -13,6 +13,7 @@ test.describe.serial('start from a template by hand', () => {
   const dialog = () => page.getByRole('dialog', { name: 'Fill it in yourself' });
   const line = () => page.locator('.fill-in-line');
   const editor = () => page.getByRole('textbox', { name: 'Text correction' });
+  const selected = () => editor().evaluate(field => field.value.slice(field.selectionStart, field.selectionEnd));
   const goHash = hash => page.evaluate(value => { location.hash = value; }, hash);
   const openTemplate = async id => { await goHash(`templates/${id}`); await expect(page.getByRole('button', { name: 'Use with your agent' })).toBeVisible(slow); };
   const rendered = () => page.waitForSelector('[data-sheet="1"] [data-text-target]', { state: 'attached', timeout: 180_000 });
@@ -20,6 +21,14 @@ test.describe.serial('start from a template by hand', () => {
 
   test.beforeAll(async () => {
     workspace = await newWorkspace('by-hand');
+    // A template of the user's own with a data file, whose values are no samples any more.
+    const own = join(workspace, 'templates', 'own-invoice');
+    await cp(join(workspace, 'templates', 'invoice'), own, { recursive: true });
+    for (const [file, from, to] of [['data.json', '"synthetic": true', '"synthetic": false'], ['template.json', '"name": "Invoice"', '"name": "Own invoice"']]) {
+      const text = await readFile(join(own, file), 'utf8');
+      expect(text).toContain(from);
+      await writeFile(join(own, file), text.replace(from, to));
+    }
     app = await launchApp({ profile: await newProfile('by-hand-profile', { defaultWorkspace: workspace }) });
     await stubNative(app);
     page = await app.firstWindow();
@@ -32,11 +41,19 @@ test.describe.serial('start from a template by hand', () => {
     await openTemplate('executive-brief');
     await expect(page.getByRole('button', { name: 'Fill it in yourself…', exact: true })).toBeEnabled();
     await expect(page.getByText('not add or remove rows')).toHaveCount(0);
-    await openTemplate('invoice');
+    await openTemplate('own-invoice');
     await expect(page.getByRole('button', { name: 'Fill it in yourself…', exact: true })).toBeVisible();
     await expect(page.getByText('not add or remove rows')).toBeVisible();
     // Prices and totals are calculated from the data, so they are not text a click can replace: the page says so first.
     await expect(page.getByText('Amounts, totals and other calculated text stay as they are')).toBeVisible();
+    // The PDF of these four calls itself an example, with amounts and dates that no click can change.
+    for (const [id, name] of [['invoice', 'Invoice'], ['quotation', 'Quotation'], ['business-proposal', 'Business proposal'], ['monthly-report', 'Monthly report']]) {
+      await openTemplate(id);
+      await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Fill it in yourself…', exact: true })).toHaveCount(0);
+      await expect(page.getByText('sample values that only your agent can replace, so it cannot be filled in by hand')).toBeVisible();
+      await expect(page.getByText('not add or remove rows')).toHaveCount(0);
+    }
     await openTemplate('image-story');
     await expect(page.getByRole('button', { name: 'Fill it in yourself…', exact: true })).toHaveCount(0);
     await expect(page.getByText('needs pictures placed by your agent')).toBeVisible();
@@ -61,7 +78,7 @@ test.describe.serial('start from a template by hand', () => {
 
     await page.getByRole('button', { name: /Board update/ }).and(page.locator('[data-text-target]')).click();
     await expect(editor()).toBeFocused();
-    expect(await editor().evaluate(field => field.value.slice(field.selectionStart, field.selectionEnd))).toBe('Board update');
+    expect(await selected()).toBe('Board update');
     await page.keyboard.type('Board update for May');
     await page.getByRole('button', { name: /Save all/ }).click();
     await expect.poll(() => source('board-update'), slow).toContain('Board update for May');
@@ -86,8 +103,23 @@ test.describe.serial('start from a template by hand', () => {
     }
   });
 
-  test('a fixed word stays: a click selects only the number after it, and it saves to the data file', async () => {
-    await openTemplate('invoice');
+  test('a fixed word stays: a click selects only the words after it', async () => {
+    await openTemplate('scientific-paper');
+    await page.getByRole('button', { name: 'Fill it in yourself…', exact: true }).click();
+    await dialog().getByRole('textbox', { name: 'Name', exact: true }).fill('Harbour wall');
+    await dialog().getByRole('button', { name: 'Create and fill in' }).click();
+    await rendered();
+    await page.getByRole('button', { name: /Abstract\. Replace this placeholder/ }).and(page.locator('[data-text-target]')).click();
+    await expect(editor()).toBeFocused();
+    expect(await selected()).toBe('Replace this placeholder with a summary of your manuscript.');
+    await page.keyboard.type('One year of measurements.');
+    await expect(editor()).toHaveValue('Abstract. One year of measurements.');
+    await page.getByRole('button', { name: /Save all/ }).click();
+    await expect.poll(() => source('harbour-wall'), slow).toContain('abstract="One year of measurements."');
+  });
+
+  test('a template of the user’s own with a data file: what is typed goes into that file', async () => {
+    await openTemplate('own-invoice');
     await page.getByRole('button', { name: 'Fill it in yourself…', exact: true }).click();
     await dialog().getByRole('textbox', { name: 'Name', exact: true }).fill('May invoice');
     await dialog().getByRole('button', { name: 'Create and fill in' }).click();
@@ -95,7 +127,14 @@ test.describe.serial('start from a template by hand', () => {
     await page.getByRole('button', { name: /SAMPLE-Q-001/ }).and(page.locator('[data-text-target]')).click();
     await expect(editor()).toBeFocused();
     // Two values share this line, so nothing is preselected for the user to type over.
-    await page.keyboard.press('Escape');
+    expect(await selected()).toBe('');
+    // Typed over as a whole, it says which parts there are.
+    await editor().fill('INV-7');
+    await expect(page.getByRole('alert')).toContainText('Change one part of this line at a time: “SAMPLE-INV-001” or “SAMPLE-Q-001”.');
+    await page.getByRole('button', { name: 'Use latest text' }).click();
+    await expect(editor()).toHaveValue(/SAMPLE-INV-001.*SAMPLE-Q-001/);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await editor().press('Escape');
     await page.getByRole('button', { name: /Studio address placeholder/ }).and(page.locator('[data-text-target]')).click();
     await expect(editor()).toBeFocused();
     await page.keyboard.type('12 Harbour Road');
@@ -124,12 +163,19 @@ test.describe.serial('start from a template by hand', () => {
   });
 
   test('the create dialog offers it quietly, with what was already chosen', async () => {
-    await openTemplate('quotation');
+    await openTemplate('executive-brief');
     await page.getByRole('button', { name: 'Use with your agent' }).click();
     const create = page.getByRole('dialog', { name: 'Create with your agent' });
-    await create.getByRole('button', { name: 'Or fill it in yourself…' }).click();
+    const choose = async name => { await create.getByRole('combobox', { name: 'Template' }).click(); await page.getByRole('option', { name }).click(); };
+    const byHand = create.getByRole('button', { name: 'Or fill it in yourself…' });
+    await expect(byHand).toBeVisible();
+    // Not for a template whose dates and amounts are samples.
+    await choose(/^Quotation/);
+    await expect(byHand).toHaveCount(0);
+    await choose(/^Executive brief/);
+    await byHand.click();
     await expect(create).toHaveCount(0);
-    await expect(dialog()).toContainText('Quotation');
+    await expect(dialog()).toContainText('Executive brief');
     // The dialog that closed must not take the keyboard back a moment later.
     await page.waitForTimeout(600);
     await expect(dialog().getByRole('textbox', { name: 'Name', exact: true })).toBeFocused();

@@ -100,7 +100,7 @@ export const reportQuestion = {
   type: 'question',
   title: 'Report a Problem',
   message: 'Open a new report on GitHub?',
-  detail: 'The report opens in your browser with the app\'s version, how it was installed and your kind of system filled in. Nothing is sent until you submit it there.\n\nReports are public: do not paste private text from your documents. A log can name your folders and files, so read it before you attach it.',
+  detail: 'The report opens in your browser with the app\'s version, how it was installed, and your operating system and desktop filled in. Nothing is sent until you submit it there.\n\nReports are public: do not paste private text from your documents. A log can name your folders and files, so read it before you attach it.',
   buttons: ['Open Report', 'Show Log', 'Cancel'],
   defaultId: 0,
   cancelId: 2,

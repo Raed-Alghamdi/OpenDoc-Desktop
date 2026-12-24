@@ -14,6 +14,9 @@ button:hover { border-color: var(--accent); }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 button:disabled { opacity: .55; cursor: default; }
+/* A side step, on a line of its own under the ways forward. */
+.aside { margin: 10px 0 0; }
+button.quiet { border: 0; background: transparent; color: var(--accent); padding: 4px 0; text-decoration: underline; text-underline-offset: 3px; }
 ul.recent { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; }
 ul.recent li { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--line); }
 ul.recent li:first-child { border-top: 0; }

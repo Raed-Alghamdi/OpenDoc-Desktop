@@ -126,6 +126,8 @@ ul.list > li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12p
 .row-extra > p + p, .row-extra > .actions + p, .row-extra > p + .actions { margin-top: 6px; }
 .row > .row-extra.notice, .row > .row-extra.error:not(:empty) { margin: 0; }
 .row-extra select { flex: 1 1 200px; min-width: 0; width: 100%; }
+/* A command inside a sentence is not broken at its hyphen. */
+.row-description .command { white-space: nowrap; }
 button[aria-disabled=true] { opacity: 0.45; cursor: not-allowed; }
 button[aria-disabled=true]:active { scale: 1; }
 

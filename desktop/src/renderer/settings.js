@@ -70,7 +70,7 @@ function drawBackups({ count, size, problem }) {
 const releases = 'Open the releases page';
 
 function howUpdated({ type, reason }) {
-  if (type === 'managed') return { note: 'Your package manager updates this app. Update your system as usual (for the AUR package: yay\u00a0-Syu).' };
+  if (type === 'managed') return { note: 'Your package manager updates this app. Update your system as usual. For the AUR package:', command: 'yay -Syu' };
   // The updater starts after the first workspace is open: until then nothing is known about this copy.
   if (reason === 'not started') return { note: 'Looking…' };
   if (reason?.startsWith('a development run')) return { note: 'This is a development copy. It does not update itself: update its source code.' };
@@ -85,6 +85,8 @@ function drawUpdates(updates) {
   const other = active ? null : howUpdated(updates);
   $('update-note').textContent = other ? other.note
     : lastCheck ? `Last checked ${new Date(lastCheck).toLocaleString('en-GB', { dateStyle: 'long', timeStyle: 'short' })}.` : 'Not checked yet.';
+  // A command stays on one line: broken at its hyphen it reads as two.
+  if (other?.command) $('update-note').append(' ', Object.assign(document.createElement('span'), { className: 'mono command', textContent: other.command }), '.');
 
   const release = $('release');
   const label = other?.button ?? (available ? 'Open the release page' : null);

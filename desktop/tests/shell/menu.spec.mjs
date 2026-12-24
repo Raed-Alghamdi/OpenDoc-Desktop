@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import { realpath } from 'node:fs/promises';
 import { launchApp, nativeCalls, newProfile, newWorkspace, readConfig, setNative, stubNative } from './support/app.mjs';
 import { desktopRecord, isWorkspaceUrl, libraryReady, waitFor } from './support/helpers.mjs';
+import { workDir } from './support/paths.mjs';
 
 const menuLabels = (app, path = []) => app.evaluate(({ Menu }, names) => {
   let items = Menu.getApplicationMenu().items;
@@ -122,5 +123,13 @@ test.describe.serial('menus', () => {
     const dialog = (await nativeCalls(app)).opens.at(-1);
     expect(dialog.properties).toEqual(expect.arrayContaining(['openDirectory', 'createDirectory']));
     expect(dialog.message).toMatch(/new or empty/);
+  });
+
+  test('New Workspace in a folder with files says so, without a command line', async () => {
+    await setNative(app, { openDialog: { canceled: false, filePaths: [workDir] } });
+    await clickItem(app, ['File', 'New Workspace…']);
+    const said = async () => (await nativeCalls(app)).messages.find(options => options.title === 'Could not create the workspace');
+    await waitFor(async () => Boolean(await said()), { what: 'the refusal' });
+    expect((await said()).message).toBe('That folder already has files. Choose a new or empty folder.');
   });
 });

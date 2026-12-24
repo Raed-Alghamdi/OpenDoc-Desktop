@@ -38,6 +38,7 @@ import { createUpdates } from './updater/electron.mjs';
 import { prepareAppImageRuntime } from './workspace/appimage-runtime.mjs';
 import { cleanPartials, deleteBackup, inspectBackup, journalName, listBackups, recoverRestore } from './workspace/backup.mjs';
 import { inUseProblem } from './workspace/in-use.mjs';
+import { initFailure, newFolderProblem } from './workspace/new-folder.mjs';
 import { prepareWorkspace } from './workspace/prepare.mjs';
 import { removeCreatedOpendocFolders, snapshotOpendocFolders } from './workspace/created-folders.mjs';
 import { readOnlySupported, readRuntimeInfo } from './workspace/runtime-info.mjs';
@@ -498,10 +499,12 @@ export class DesktopShell {
     await this.#whenRuntimeReady();
     if (this.runtimeProblem) return { ok: false, code: 'runtime-unavailable', message: this.runtimeProblem };
     if (!existsSync(cliPath(this.runtime))) return { ok: false, code: 'no-runtime', message: 'The OpenDoc runtime that comes with the app was not found, so a new workspace cannot be created.' };
+    const problem = await newFolderProblem(target);
+    if (problem) return { ok: false, code: 'init-failed', message: problem };
     let result;
     try { result = await runCli(this.runtime, ['init', target, '--no-start', '--json'], { cwd: dirname(target) }); }
     catch (error) { return { ok: false, code: 'init-failed', message: `Creating the workspace failed: ${error.message}` }; }
-    if (result.code !== 0) return { ok: false, code: 'init-failed', message: lastLine(result.stderr) || lastLine(result.stdout) || 'Creating the workspace failed.' };
+    if (result.code !== 0) return { ok: false, code: 'init-failed', message: await initFailure(target, result.stderr || result.stdout) };
     return this.openWorkspace(target);
   }
 
@@ -782,7 +785,7 @@ export class DesktopShell {
     const result = await pending;
     if (result.ok || result.canceled) return;
     const remedy = { 'stale-lock': 'Clear stale lock', 'service-running': 'Stop it', 'read-only-unsupported': 'Back to workspaces' }[result.code];
-    const choice = await ask('showMessageBox', this.#parent(), { type: 'error', title: 'Could not open the workspace', message: result.message, buttons: remedy ? [remedy, 'Close'] : ['Close'], defaultId: 0, cancelId: remedy ? 1 : 0, noLink: true });
+    const choice = await ask('showMessageBox', this.#parent(), { type: 'error', title: result.code === 'init-failed' ? 'Could not create the workspace' : 'Could not open the workspace', message: result.message, buttons: remedy ? [remedy, 'Close'] : ['Close'], defaultId: 0, cancelId: remedy ? 1 : 0, noLink: true });
     if (remedy && choice.response === 0 && result.code === 'read-only-unsupported') { await this.showPicker(); return; }
     if (remedy && choice.response === 0) {
       const fixed = result.code === 'stale-lock' ? await this.#clearLock(result.path) : await this.#stopService(result.path);

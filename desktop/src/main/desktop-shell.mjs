@@ -22,7 +22,6 @@ import { offeredCommands } from './page-commands.mjs';
 import { OpeningWindow } from './opening-window.mjs';
 import { outputFile, printablePdf } from './output-files.mjs';
 import { printFile } from './print-file.mjs';
-import { createRaiser } from './raise.mjs';
 import { offerReport, reportFacts } from './report-problem.mjs';
 import { isShellUrl, originOf } from './policy.mjs';
 import { cliPath, readBuildInfo, runCli } from './runtime.mjs';
@@ -658,8 +657,9 @@ export class DesktopShell {
   #focus() {
     const window = this.#parent();
     if (!window || window.isDestroyed()) return;
-    this.raise ??= createRaiser({ Notification, config: this.config, focused: () => BrowserWindow.getAllWindows().some(open => open.isFocused()) });
-    this.raise(window);
+    if (window.isMinimized()) window.restore();
+    window.show();
+    window.focus();
   }
 
   /**

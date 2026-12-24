@@ -38,20 +38,25 @@ async function head(file) {
   finally { await handle?.close(); }
 }
 
-/** The `opendoc` npm package a command belongs to: a link into it, or a package manager's script that names it. */
+/** OpenDoc's npm packages: the published name of each edition, and `opendoc`, the name a workspace gives them. */
+const npmName = /^(?:@ryanyahya\/opendoc(?:-headless)?|opendoc)$/;
+const inNodeModules = /\/node_modules\/(@ryanyahya\/opendoc(?:-headless)?|opendoc)\//;
+
+/** The npm package a command belongs to: a link into it, or a package manager's script that names it. */
 async function npmPackage(real, text) {
-  const named = text.startsWith('#!') ? text.match(/["' ]((?:\/|\$basedir\/)[^"'\n]*node_modules\/opendoc)\//)?.[1] : undefined;
+  const named = text.startsWith('#!') ? text.match(/["' ]((?:\/|\$basedir\/)[^"'\n]*node_modules\/(?:@ryanyahya\/opendoc(?:-headless)?|opendoc))\//)?.[1] : undefined;
   const starts = [dirname(real), ...(named ? [named.replace('$basedir', dirname(real))] : [])];
   for (let folder of starts) {
     for (let depth = 0; depth < 3; depth++, folder = dirname(folder)) {
       try {
         const found = JSON.parse(await readFile(join(folder, 'package.json'), 'utf8'));
-        if (found.name !== 'opendoc') continue;
-        return { version: /^[0-9A-Za-z.+-]{1,40}$/.test(found.version) ? found.version : null };
+        if (!npmName.test(found.name)) continue;
+        return { name: found.name, version: /^[0-9A-Za-z.+-]{1,40}$/.test(found.version) ? found.version : null };
       } catch { /* no package here */ }
     }
   }
-  return named || /\/node_modules\/opendoc\//.test(real) ? { version: null } : null;
+  const name = `${named ?? real}/`.match(inNodeModules)?.[1];
+  return name ? { name, version: null } : null;
 }
 
 /** Is the file at `path` this install's command, and if not, what is it? */
@@ -74,7 +79,7 @@ async function examine(path, install) {
   }
   if (await isMiseShim(path)) return other({ kind: 'mise' });
   const npm = await npmPackage(real, text);
-  if (npm) return other({ kind: 'npm', version: npm.version });
+  if (npm) return other({ kind: 'npm', ...npm });
   return other({ kind: 'unknown' });
 }
 
@@ -86,7 +91,7 @@ async function examine(path, install) {
  * @param options.env, shell the app's environment and the user's shell. `home`, `timeout`: for tests and messages.
  * @returns plain data:
  *   { state: 'ours', path }        the shell runs this install's command
- *   { state: 'other', path, kind, target?, targetMissing?, version? }  another one comes first. kind: 'app-launcher' (a
+ *   { state: 'other', path, kind, target?, targetMissing?, name?, version? }  another one comes first. kind: 'app-launcher' (a
  *       launcher of this app for another file), 'package-launcher', 'npm', 'mise' or 'unknown'
  *   { state: 'none' }              the shell finds no opendoc
  *   { state: 'unchecked' }         no shell answered, or there is no command to compare with
@@ -121,7 +126,7 @@ export function hiddenNotice(status, { install, home }) {
       ? `It is an older OpenDoc Desktop launcher for ${short(status.target)}${status.targetMissing ? ', which is no longer there' : ''}.`
       : 'It is an older OpenDoc Desktop launcher.',
     'package-launcher': 'It is the command of another OpenDoc Desktop, installed as a system package.',
-    npm: `It is the npm package opendoc${status.version ? ` ${status.version}` : ''}.`,
+    npm: `It is the npm package ${status.name}${status.version ? ` ${status.version}` : ''}.`,
     mise: 'It was made by mise, a tool that manages program versions.',
     unknown: 'It is not from this app.',
   }[status.kind];

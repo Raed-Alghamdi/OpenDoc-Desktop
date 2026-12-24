@@ -82,18 +82,25 @@ test('a package\'s launcher hides an AppImage\'s command, and another app folder
 });
 
 test('an npm package is named with its version, as a link or a package manager\'s script, and is not run', async () => {
-  const pc = await computer({ interactive: ['npm/bin', 'usr/bin'] });
-  const cli = await program(join(pc.base, 'npm', 'lib', 'node_modules', 'opendoc', 'bin', 'opendoc.mjs'), `#!/bin/sh\ntouch '${join(pc.base, 'RAN')}'\n`);
-  await writeFile(join(cli, '..', '..', 'package.json'), JSON.stringify({ name: 'opendoc', version: '0.5.2' }));
-  await mkdir(join(pc.base, 'npm', 'bin'), { recursive: true });
-  await symlink(cli, join(pc.base, 'npm', 'bin', 'opendoc'));
-  const status = await pc.check();
-  assert.deepEqual(status, { state: 'other', path: join(pc.base, 'npm', 'bin', 'opendoc'), kind: 'npm', version: '0.5.2' });
-  assert.match(hiddenNotice(status, { install: pc.install, home: pc.home }).detail, /npm package opendoc 0\.5\.2\./);
+  // As `npm install --global` leaves them: under the published name of either edition, or under a workspace's alias for it.
+  for (const [folder, name] of [['@ryanyahya/opendoc', '@ryanyahya/opendoc'], ['@ryanyahya/opendoc-headless', '@ryanyahya/opendoc-headless'], ['opendoc', '@ryanyahya/opendoc']]) {
+    const pc = await computer({ interactive: ['npm/bin', 'usr/bin'] });
+    const cli = await program(join(pc.base, 'npm', 'lib', 'node_modules', folder, 'bin', 'opendoc.mjs'), `#!/bin/sh\ntouch '${join(pc.base, 'RAN')}'\n`);
+    await writeFile(join(cli, '..', '..', 'package.json'), JSON.stringify({ name, version: '0.5.2' }));
+    await mkdir(join(pc.base, 'npm', 'bin'), { recursive: true });
+    await symlink(cli, join(pc.base, 'npm', 'bin', 'opendoc'));
+    const status = await pc.check();
+    assert.deepEqual(status, { state: 'other', path: join(pc.base, 'npm', 'bin', 'opendoc'), kind: 'npm', name, version: '0.5.2' });
+    assert.ok(hiddenNotice(status, { install: pc.install, home: pc.home }).detail.includes(`It is the npm package ${name} 0.5.2.`));
+    assert.ok(!(await readdir(pc.base)).includes('RAN'));
+  }
   const script = await computer({ interactive: ['pnpm'] });
-  await program(join(script.base, 'pnpm', 'opendoc'), '#!/bin/sh\nexec node "$basedir/global/node_modules/opendoc/bin/opendoc.mjs" "$@"\n');
-  assert.equal((await script.check()).kind, 'npm');
-  assert.ok(!(await readdir(pc.base)).includes('RAN'));
+  for (const folder of ['@ryanyahya/opendoc', 'opendoc']) {
+    await program(join(script.base, 'pnpm', 'opendoc'), `#!/bin/sh\nexec node "$basedir/global/node_modules/${folder}/bin/opendoc.mjs" "$@"\n`);
+    const status = await script.check();
+    assert.deepEqual([status.kind, status.name, status.version], ['npm', folder, null]);
+    assert.ok(hiddenNotice(status, { install: script.install, home: script.home }).detail.includes(`It is the npm package ${folder}.`));
+  }
 });
 
 test('anything else is unknown; a mise shim is named', async () => {

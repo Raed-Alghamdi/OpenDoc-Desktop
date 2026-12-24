@@ -12,11 +12,14 @@
 .present .ui-button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 /* Gone with the pointer, and back for the keyboard. */
 .present-stage.idle .present-counter, .present-stage.idle .present-close:not(:focus-visible) { opacity: 0; }
+/* A high contrast scheme must not turn the black around a slide into the page color. */
 @media (forced-colors: active) {
-  .present-counter, .present .ui-button.present-close { border-color: ButtonText; }
+  .present { forced-color-adjust: none; }
 }
 .reader-toolbar .reader-actions .ui-button.present-button { display: inline-flex; align-items: center; gap: 6px; min-height: var(--control-hit-size); min-width: var(--control-hit-size); justify-content: center; padding: 6px 10px; font-size: var(--label-size); line-height: var(--label-leading); font-weight: 500; white-space: nowrap; }
 @media (max-width: 850px) {
-  .reader-toolbar .reader-actions .ui-button.present-button { min-height: 40px; min-width: 40px; padding: 8px; }
+  /* Icon only here, and then drawn like the icon buttons beside it. */
+  .reader-toolbar .reader-actions .ui-button.present-button { padding: 0; border-color: transparent; background: transparent; }
+  .reader-toolbar .reader-actions .ui-button.present-button:hover { background: var(--control-hover); }
   .reader-toolbar .reader-actions .ui-button.present-button > span { display: none; }
 }

@@ -103,6 +103,24 @@ test.describe.serial('presenting', () => {
     await expect(page.locator('.present-counter')).toHaveCSS('opacity', '1');
   });
 
+  test('after the close button has had the focus, a step goes back to the slide, and high contrast keeps the screen black', async () => {
+    const close = page.getByRole('button', { name: 'End presentation' });
+    await page.keyboard.press('Home');
+    await page.keyboard.press('Tab');
+    await expect(close).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(stage(page)).toBeFocused();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('ArrowRight');
+    await at(page, 2);
+    await expect(stage(page)).toBeFocused();
+    await page.keyboard.press('Space');
+    await at(page, 3);
+    await page.emulateMedia({ forcedColors: 'active' });
+    await expect(page.locator('.present')).toHaveCSS('background-color', 'rgb(0, 0, 0)');
+    await page.emulateMedia({ forcedColors: 'none' });
+  });
+
   test('the black screen follows the last slide, one more step leaves, and the reader is at the last slide', async () => {
     await page.keyboard.press('End');
     const count = Number(await stage(page).getAttribute('data-slide'));
@@ -119,6 +137,7 @@ test.describe.serial('presenting', () => {
     await expect.poll(() => awake(app)).toEqual(['prevent-display-sleep', 'stopped']);
     await expect(page.getByRole('textbox', { name: 'Slide number' })).toHaveValue(String(count));
     await expect(button()).toBeFocused();
+    await expect(button()).toHaveAttribute('aria-description', 'Present from this slide');
   });
 
   test('the menu presents too, and Escape or the system\'s way out of full screen ends it at the slide shown', async () => {

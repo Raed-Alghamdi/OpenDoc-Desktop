@@ -116,6 +116,8 @@ function Presenter({ id, saved, start, language, onPage, onClose }: {
   useEffect(() => { stir(); return () => clearTimeout(timer.current); }, [stir]);
 
   function step(move: SlideStep) {
+    // Back on the slide, so Space and Enter go on again after the close button has had the focus.
+    stage?.focus({ preventScroll: true });
     if (!count) return;
     const to = stepSlide({ page, ended: position.ended }, move, count);
     if (to) setPosition({ ...position, ...to });
@@ -146,7 +148,7 @@ function Presenter({ id, saved, start, language, onPage, onClose }: {
   else if (pdf && artifact && size.width > 0) content = <Slides pdf={pdf} artifact={artifact} page={page} size={size} />;
   else if (error) content = <div className="present-message" role="alert"><p>{error}</p><Button onClick={event => { event.stopPropagation(); retry(); }}>Try again</Button></div>;
   else content = <p className="present-message">Preparing the slide…</p>;
-  return <div ref={setStage} className={awake ? 'present-stage' : 'present-stage idle'} tabIndex={-1} data-slide={position.ended ? 'end' : page}
+  return <div ref={setStage} className={awake ? 'present-stage' : 'present-stage idle'} tabIndex={0} role="group" aria-label="Slide" data-slide={position.ended ? 'end' : page}
     onKeyDown={onKeyDown} onClick={() => step('next')} onContextMenu={event => event.preventDefault()}
     onPointerMove={event => {
       // A slide appearing under a resting pointer also reports a move.
@@ -262,7 +264,7 @@ export function usePresent({ id, name, presentation, failed, saved, unsaved, pag
   }, [presentation]);
 
   const button = presentation ? <HintButton ref={trigger} className="present-button" aria-label="Present" focusableWhenDisabled disabled={!offered}
-    hint={offered ? undefined : failed ? 'This presentation has an error. Present it once that is fixed.' : 'The slides are still being prepared.'} onClick={present}><Icon name="present" size={17} /><span>Present</span></HintButton> : null;
+    hint={offered ? 'Present from this slide' : failed ? 'This presentation has an error. Present it once that is fixed.' : 'The slides are still being prepared.'} onClick={present}><Icon name="present" size={17} /><span>Present</span></HintButton> : null;
   const stage = useRef<HTMLDivElement>(null);
   const confirm = useRef<HTMLButtonElement>(null);
   const back = () => returnTo.current?.isConnected ? returnTo.current : trigger.current ?? true;

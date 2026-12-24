@@ -1,5 +1,5 @@
 .deleted-comments { margin-top: 10px; padding-top: 6px; border-top: 1px solid var(--line); }
-.ui-button.deleted-comments-toggle {
+.ui-button.deleted-comments-toggle, .ui-button.resolved-comments-toggle {
   width: 100%;
   justify-content: flex-start;
   gap: 6px;
@@ -11,8 +11,8 @@
   color: var(--muted);
   font-size: var(--caption-size);
 }
-.ui-button.deleted-comments-toggle:hover { background: var(--control-hover); color: var(--ink); }
-.deleted-comments-toggle:dir(rtl) svg { transform: scaleX(-1); }
+.ui-button.deleted-comments-toggle:hover, .ui-button.resolved-comments-toggle:hover { background: var(--control-hover); color: var(--ink); }
+.deleted-comments-toggle:dir(rtl) svg, .resolved-comments-toggle:dir(rtl) svg { transform: scaleX(-1); }
 .deleted-comments-count { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
 .deleted-comments-list { list-style: none; margin: 4px 0 0; padding: 0; }
 .deleted-comments-list > li { display: flex; align-items: flex-start; gap: 8px; padding: 8px 6px; border-top: 1px solid var(--line); }
@@ -22,6 +22,6 @@
 .ui-button.deleted-comment-restore { flex-shrink: 0; min-height: 28px; padding: 4px 8px; font-size: var(--caption-size); }
 .deleted-comments-list > li.deleted-comments-note { display: block; color: var(--muted); font-size: var(--caption-size); line-height: 1.5; }
 @media (max-width: 620px), (pointer: coarse) {
-  .ui-button.deleted-comments-toggle, .ui-button.deleted-comment-restore { min-height: 40px; }
+  .ui-button.deleted-comments-toggle, .ui-button.resolved-comments-toggle, .ui-button.deleted-comment-restore { min-height: 40px; }
 }
 .comment-dock-panel .deleted-comment-body .comment-time { margin-inline-start: 0; }

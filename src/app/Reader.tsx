@@ -1,4 +1,5 @@
 import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from 'react-dom';
 import { Menu } from '@base-ui/react/menu';
 import { LoadBoundary, lazyView } from "./LoadBoundary";
 import { Popover } from '@base-ui/react/popover';
@@ -7,6 +8,7 @@ import { useReaderPreview } from "./useReaderPreview";
 import { useTextEditing } from "./useTextEditing";
 import { CommentDock } from "./CommentDock";
 import { DeletedComments } from "./DeletedComments";
+import { changeCommentStatus } from "./commentStatus";
 import { ReaderPanel } from "./ReaderPanel";
 import { closePanel, isShowing, loadPanelPreference, panelFromPreference, savePanelPreference, selectTab, showPanel, togglePanel, type PanelState, type PanelTarget } from "./readerPanelState";
 import { saveBarStatus, saveBarVisible } from "./saveBar";
@@ -718,7 +720,8 @@ export function Reader({
         method: action === 'delete' ? 'DELETE' : 'PATCH',
         body: JSON.stringify(action === 'delete' ? { version: comment.version } : { text: commentEditor!.text, version: commentEditor!.version }),
       }));
-      setCommentEditor(null);
+      // Another comment being edited keeps its words.
+      setCommentEditor(current => current?.id === comment.id ? null : current);
       // Focus stays in the list: on the edited comment, or on the list's heading after a deletion.
       requestAnimationFrame(() => (document.querySelector<HTMLElement>(`[data-comment-id="${CSS.escape(comment.id)}"] .comment-jump:not(:disabled)`)
         ?? document.getElementById('comment-dock-heading'))?.focus({ preventScroll: true }));
@@ -731,6 +734,16 @@ export function Reader({
       } });
     } catch (error) { notify.error(action === 'edit' ? failureMessage(error, 'Your edit is kept here; save it again once it reconnects.') : (error as Error).message); }
     finally { mutationPending.current = false; setChanging(null); }
+  }
+  async function setCommentStatus(comment: Comment, status: 'open' | 'resolved') {
+    if (mutationPending.current || !connected) return;
+    mutationPending.current = true;
+    setChanging(comment.id);
+    let refocus: (() => void) | undefined;
+    // Drawn at once, list and buttons, so that there is something to move the keyboard to.
+    try { refocus = await changeCommentStatus({ documentId: id, comment, status, show: rows => flushSync(() => setComments(rows)), notify, hold: () => { ++commentRequest.current; commentAbort.current?.abort(); } }); }
+    finally { mutationPending.current = false; flushSync(() => setChanging(null)); }
+    refocus?.();
   }
   const unresolvedComments = useMemo(() => comments.filter((comment) => comment.status === "open"), [comments]);
   // Every place of a comment on several components carries its marker.
@@ -1003,7 +1016,7 @@ export function Reader({
             onEdit={comment => setCommentEditor({ id: comment.id, text: comment.text, version: comment.version })}
             onEditText={text => setCommentEditor(current => current ? { ...current, text } : null)}
             onSaveEdit={comment => updateSavedComment(comment, 'edit')} onCancelEdit={() => setCommentEditor(null)}
-            onDelete={comment => updateSavedComment(comment, 'delete')} onJump={goToComment}
+            onDelete={comment => updateSavedComment(comment, 'delete')} onStatus={setCommentStatus} onJump={goToComment}
             onShowAll={() => setPanel(current => showPanel(current, 'comments'))} onClose={closeReaderPanel}
             footer={<DeletedComments documentId={id} blockId={commentFilter} connected={connected} refreshKey={comments}
               onRestored={value => { ++commentRequest.current; commentAbort.current?.abort(); setComments(value); notify.success('Comment restored'); }} onError={notify.error} />} />}

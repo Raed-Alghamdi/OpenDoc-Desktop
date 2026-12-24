@@ -50,6 +50,11 @@
 .comment-anchor-changed > span { margin-inline: 4px; color: var(--muted); font-weight: 400; }
 @media (prefers-contrast: more) { .comment-quote { border-inline-start-color: var(--accent-ink); } }
 
+/* Resolved comments, after the open ones; the toggle looks as Recently deleted's does (deleted-comments.css). */
+.resolved-comments { margin-top: 10px; padding-top: 6px; border-top: 1px solid var(--line); }
+.resolved-comments:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+#resolved-comments-list { padding-top: 6px; }
+
 /* The places of a comment on several components: small buttons in page order, wrapping on a narrow panel. */
 .comment-places { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0 8px 2px; list-style: none; }
 .ui-button.comment-place { min-height: 24px; min-width: 0; padding: 2px 8px; gap: 5px; border: 1px solid var(--line); border-radius: var(--badge-radius); background: transparent; color: var(--muted); font-size: var(--tag-size); line-height: var(--tag-leading); font-weight: 500; white-space: nowrap; }

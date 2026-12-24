@@ -43,7 +43,7 @@ An AI coding agent that can run programs on your computer, such as Claude Code o
 
 You need no Node or npm, and no OpenDoc account. Your agent has its own account and its own costs.
 
-Without an agent you can still read documents, correct their text and fill in a template by hand.
+Without an agent you can still read documents, correct their text and fill in most of the templates by hand. The ones with prices or monthly figures need an agent.
 
 ## The first five minutes
 

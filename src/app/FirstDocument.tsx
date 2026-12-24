@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Menu } from '@base-ui/react/menu';
 import { api } from './api';
 import type { FillPreset } from './FillTemplateDialog';
-import type { TemplateItem } from '../shared/templates';
+import { canFillByHand, type TemplateItem } from '../shared/templates';
 import { textLang } from '../shared/language';
 import { desktopBridge } from './desktopBridge';
 import { chooseFirstDocument, takeFocusRequest } from './firstDocumentChoice';
@@ -37,7 +37,7 @@ function useHandTemplates(format: DocumentFormat, wanted: boolean) {
       .then(next => setItems(next), () => { if (!controller.signal.aborted) setItems([]); });
     return () => controller.abort();
   }, [wanted]);
-  return items?.filter(item => item.hand && !item.hand.pictures && (item.descriptor.documentFormat ?? 'document') === format) ?? null;
+  return items?.filter(item => item.hand && canFillByHand(item.hand) && (item.descriptor.documentFormat ?? 'document') === format) ?? null;
 }
 
 /**

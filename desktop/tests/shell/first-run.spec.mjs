@@ -170,13 +170,16 @@ test('one button makes the workspace, one connects the AI app, and the card lead
     // Filling in a template by hand is two presses from the dialog, and making one ends the card.
     await card.getByRole('button', { name: 'Fill in a template' }).click();
     await shoot(page, 'card-templates');
-    await page.getByRole('menuitem', { name: 'Invoice' }).click();
+    // Only what a person can finish is listed.
+    await expect(page.getByRole('menuitem', { name: 'Executive brief' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: /Invoice|Image story/ })).toHaveCount(0);
+    await page.getByRole('menuitem', { name: 'Executive brief' }).click();
     const dialog = page.getByRole('dialog');
-    await dialog.getByRole('textbox', { name: 'Name' }).fill('فاتورة يناير');
+    await dialog.getByRole('textbox', { name: 'Name' }).fill('تقرير يناير');
     await dialog.getByRole('button', { name: 'Create and fill in' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'فاتورة يناير' })).toBeVisible(slow);
+    await expect(page.getByRole('heading', { level: 1, name: 'تقرير يناير' })).toBeVisible(slow);
     await page.evaluate(() => { location.hash = 'library'; });
-    await expect(page.getByText('فاتورة يناير').first()).toBeVisible(slow);
+    await expect(page.getByText('تقرير يناير').first()).toBeVisible(slow);
     await expect(card).toHaveCount(0);
   } finally { await app.close(); }
 });

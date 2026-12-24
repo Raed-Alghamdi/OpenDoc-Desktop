@@ -12,7 +12,7 @@ import { desktopBridge, type AgentApp } from "./desktopBridge";
 import type { FillPreset } from "./FillTemplateDialog";
 import type { PendingHandoff } from "./pendingHandoffStore";
 import { projectDefaultTheme, type Project } from "../shared/projects";
-import type { TemplateItem } from "../shared/templates";
+import { canFillByHand, type TemplateItem } from "../shared/templates";
 import type { ThemeSummary } from "../shared/themes";
 import { themeChoiceLabel, type ThemeFoldersManifest } from "../shared/theme-folders";
 import { itemType, typeLabel, type TagsManifest } from "../shared/tags";
@@ -224,7 +224,7 @@ export function CreateDocumentDialog({ open, onOpenChange, finalFocus, preset = 
                   setTemplate(item ? { id: item.id, name: item.descriptor.name, format } : value === template?.id ? template : undefined);
                 }} items={templateItems} />
               </div>
-              {onFill && template && hand && !hand.pictures && <Button className="text-button handoff-fill" disabled={!connected} onClick={() => {
+              {onFill && template && hand && canFillByHand(hand) && <Button className="text-button handoff-fill" disabled={!connected} onClick={() => {
                 onOpenChange(false);
                 onFill({ template, hand, format, projectId: project?.id, themeId: explicitTheme?.id });
               }}>Or fill it in yourself…</Button>}

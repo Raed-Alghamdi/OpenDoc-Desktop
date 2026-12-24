@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { DOCUMENT_ID_MAX_LENGTH } from '../shared/starters';
 import type { TextTarget } from '../shared/selection';
+import type { DocumentState } from '../shared/types';
+import { documentKey, earlierKeys } from './documentKey';
 
 // A document made from a template by hand. Until the tab closes, one click on its text opens the text editor, and a line says
 // so until it is dismissed for good.
@@ -23,16 +25,19 @@ export function startFillingIn(id: string) {
 export const isFillingIn = (id: string) => filling.has(id) || stored().includes(id);
 
 /** A new document is noted by its ID, which is all there is then; the reader that opens it moves that to its key. */
-export function claimFillingIn(id: string, key: string) {
-  if (key !== id && isFillingIn(id)) {
-    filling.delete(id); filling.add(key);
-    keep([...stored().filter(item => item !== id), key]);
+export function claimFillingIn(document: Pick<DocumentState, 'id' | 'made' | 'trashed'>) {
+  const key = documentKey(document);
+  const before = earlierKeys(document, [...new Set([...filling, ...stored()])]);
+  if (before.length) {
+    for (const item of before) filling.delete(item);
+    filling.add(key);
+    keep([...stored().filter(item => !before.includes(item)), key]);
   }
   return isFillingIn(key);
 }
 
-export function useFillIn(id: string, key: string) {
-  const [active] = useState(() => claimFillingIn(id, key));
+export function useFillIn(document: DocumentState) {
+  const [active] = useState(() => claimFillingIn(document));
   const [dismissed, setDismissed] = useState(() => { try { return localStorage.getItem(dismissedKey) === 'dismissed'; } catch { return false; } });
   function dismiss() {
     setDismissed(true);

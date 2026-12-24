@@ -1,7 +1,7 @@
 // Unsaved text edits survive an end of the app that asks nothing, as a log out, a crash and a power cut are; "Leave" still
 // loses them.
 import { expect, test } from '@playwright/test';
-import { readdir, readFile } from 'node:fs/promises';
+import { cp, readdir, readFile, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { launchApp, newHome, newProfile, newWorkspace, setNative, stubNative } from './support/app.mjs';
 import { writeDocument } from './support/documents.mjs';
@@ -113,8 +113,24 @@ test.describe.serial('unsaved edits across a lost session', () => {
     await page.evaluate(() => { location.hash = 'trash'; });
     await page.locator('.trash-content').getByRole('listitem').filter({ hasText: 'العقد الأول' }).getByRole('button', { name: /^Restore .* \(document\)$/ }).click();
     await expect(page.locator('.trash-content').getByRole('listitem').filter({ hasText: 'العقد الأول' })).toHaveCount(0);
-    await open('العقد الأول');
-    await expect(page.getByText('1 unsaved change').first()).toBeVisible(slow);
-    await expect(await comment()).toHaveValue('a remark on the first contract');
+    const all = async () => {
+      await open('العقد الأول');
+      await expect(page.getByText('1 unsaved change').first()).toBeVisible(slow);
+      await expect(await comment()).toHaveValue('a remark on the first contract');
+      await page.getByRole('button', { name: 'Close comment composer' }).click();
+    };
+    await all();
+
+    // The same document in a new folder, as git, a sync program and a copy make it: nothing that was typed is lost from sight.
+    const made = () => page.evaluate(async () => (await (await fetch('/api/documents')).json()).find(item => item.id === 'document')?.made);
+    const folder = join(workspace, 'documents', 'document'), before = await made();
+    await library();
+    await cp(folder, join(workspace, 'again'), { recursive: true });
+    await rm(folder, { recursive: true });
+    await rename(join(workspace, 'again'), folder);
+    await waitFor(async () => { const now = await made(); return now && now !== before; }, { what: 'the new folder' });
+    await page.reload();
+    await libraryReady(page);
+    await all();
   });
 });

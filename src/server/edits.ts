@@ -9,11 +9,11 @@ import { documentEntry, renderOnce, validId } from './render';
 import { Conflict } from './comments';
 import { serializeSourceValue, textDigest, validateTextSyntax } from './text-source';
 import type { SourceOverride } from './source-overrides';
-import { folderMade } from './document-made';
+import { folderMade, trashMade } from './document-made';
 
 type EditInput = TextEditInput | TextEditBatchInput;
 interface FileChange { path: string; file: string; before: string; after: string; beforeDigest: string; afterDigest: string }
-interface UndoRecord { summary: ManualEditSummary; files: FileChange[]; made?: number }
+interface UndoRecord { summary: ManualEditSummary; files: FileChange[]; made?: number; /** The later document with the ID, which it is not for. */ later?: number }
 interface Prepared { files: FileChange[]; overrides: SourceOverride[]; summary: Omit<ManualEditSummary, 'id' | 'at' | 'canUndo'>; entry: string }
 interface PreviewRecord { id: string; directory: string; at: number; pages: number }
 
@@ -47,8 +47,13 @@ export class TextEditService {
 
   async summary(id: string): Promise<ManualEditSummary | undefined> {
     const record = this.records.get(id);
-    // A later document with the ID gets none of it: it names words of the earlier one.
-    if (!record || record.made !== await folderMade(this.root, id)) return undefined;
+    if (!record) return undefined;
+    const made = await folderMade(this.root, id);
+    if (made && record.made && made !== record.made) {
+      // A later document with the ID gets none of it: it names words of the earlier one, which is in Trash.
+      if (record.later === made || (await trashMade(this.root)).get(id)?.includes(record.made)) { record.later = made; return undefined; }
+      record.made = made;
+    }
     let canUndo = record.summary.canUndo;
     if (canUndo) {
       try {

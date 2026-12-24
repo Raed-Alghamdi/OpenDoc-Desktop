@@ -9,7 +9,7 @@ import { usePresent } from "./PresentMode";
 import { useReaderPreview } from "./useReaderPreview";
 import { useTextEditing } from "./useTextEditing";
 import { replaceableRange, useFillIn } from "./fillIn";
-import { adoptPlainKeys, documentKey } from "./documentKey";
+import { documentKey, takeOver } from "./documentKey";
 import { FillInLine } from "./FillInLine";
 import { CommentDock } from "./CommentDock";
 import { DeletedComments } from "./DeletedComments";
@@ -105,7 +105,7 @@ export function Reader({
   const { id } = state;
   /** What this page keeps for the document is kept under `key`; the service is asked by `id`. */
   const key = documentKey(state);
-  useState(() => adoptPlainKeys(id, key));
+  useState(() => takeOver(state));
   const presentation = documentFormat(state) === 'presentation';
   const pageLabel = presentation ? 'Slide' : 'Page';
   const formatLabel = presentation ? 'Presentation' : 'Document';
@@ -807,7 +807,7 @@ export function Reader({
   const chooseFromPage = useLatest(selectComponent);
   const editTextFromPage = useLatest(editFromPage);
   // Filling a template in by hand: one click opens the editor with the replaceable words selected.
-  const fillIn = useFillIn(id, key);
+  const fillIn = useFillIn(state);
   const fillFromPage = useLatest((next: DocumentSelection) => editFromPage(next, replaceableRange(getTextTarget(artifact, next.targetId))));
   function showHistoryBlock(ids: string[]) {
     // A section's own ID may not render; derived and nested blocks still locate it.

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chmod, readFile, writeFile, symlink, mkdir, rename, rm } from 'node:fs/promises';
+import { chmod, cp, readFile, writeFile, symlink, mkdir, rename, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { TextEditService } from '../src/server/edits';
 import { createTextSourceResolver } from '../src/server/text-source';
@@ -9,6 +9,7 @@ import { Conflict } from '../src/server/comments';
 import type { DocumentState } from '../src/shared/types';
 import type { TextSourceValue } from '../src/shared/selection';
 import { fixture } from './helpers';
+import { deleteDocument, restoreDocument } from '../src/server/documents';
 
 function state(value: TextSourceValue, revision = 1): DocumentState {
   return { id: 'proof', status: 'ready', revision, artifact: {
@@ -60,12 +61,16 @@ test('a later document with the ID is not told what was corrected in the earlier
     await writeFile(f.entry, original);
     const service = new TextEditService(f.root);
     await service.apply('proof', input(sourceState(original)), sourceState(original));
-    await rename(folder, resolve(f.root, 'aside'));
+    const { restoreId } = await deleteDocument(f.root, 'proof');
     await new Promise(done => setTimeout(done, 20));
     await mkdir(folder); await writeFile(f.entry, original);
     assert.equal(await service.summary('proof'), undefined);
-    await rm(folder, { recursive: true }); await rename(resolve(f.root, 'aside'), folder);
+    await rm(folder, { recursive: true }); await restoreDocument(f.root, restoreId);
     assert.equal((await service.summary('proof'))?.before, 'Private words', 'Back again, with its Undo.');
+    // git, a sync program or a copy puts the same document into a new folder.
+    await cp(folder, resolve(f.root, 'again'), { recursive: true });
+    await rm(folder, { recursive: true }); await rename(resolve(f.root, 'again'), folder);
+    assert.equal((await service.summary('proof'))?.canUndo, true);
   } finally { await f.cleanup(); }
 });
 

@@ -311,7 +311,7 @@ The same tokens, copied. The workspace marks dark with `data-appearance="dark"` 
 
 Breakpoints used: 1550px, 1180px, 850px (the sidebar becomes a slide-in drawer of at most 300px), 620px, 520px and 480px, plus `pointer: coarse`, which raises controls to a 40px hit size (`--control-hit-size`).
 
-**The app's windows.** One column on the page background, centered, at most 600px wide (880px for backups and the AI apps), with 32px by 40px padding (20px by 24px in a window narrower than 720px or shorter than 560px). No card around the page. Window sizes are set in the main process: 760 by 660 for the chooser (minimum 480 by 420), 520 by 300 for upgrade status, 720 by 700 for the upgrade result, 960 by 560 for backups and 800 by 760 cut down to the screen for AI apps, with a 420 by 300 minimum. A short page sits in the middle of its window; a tall one scrolls from its top. The AI apps window keeps its footer in view while the list scrolls. Below 780px the backups table becomes one block for each backup.
+**The app's windows.** One column on the page background, centered, at most 600px wide (880px for backups and the AI apps), with 32px by 40px padding (20px by 24px in a window narrower than 720px or shorter than 560px). No card around the page. Window sizes are set in the main process: 760 by 660 for the chooser (minimum 480 by 420), 520 by 300 for upgrade status, 720 by 700 for the upgrade result, 960 by 560 for backups and 800 by 760 cut down to the screen for AI apps, with a 420 by 300 minimum. A short page sits in the middle of its window; a tall one scrolls from its top. The AI apps window keeps its footer in view while the list scrolls. The backups window groups its backups by workspace, one `ul.list` each, and keeps the progress of a restore and its answer in view at the top.
 
 **Keyboard in these windows.** An action that disables or redraws what had the keyboard hands it on: to the button a message offers, to the result, or back to where it was. Escape goes one step back: from an AI app's page to the list, and out of the AI apps and backups windows. A button that could never be pressed is not shown.
 
@@ -401,7 +401,7 @@ Plain HTML with the classes of `desktop/src/renderer/shell.css`, no framework. L
 | Empty state | `div.empty` with `strong`, `p` and perhaps a button | Say what will appear and how |
 | Footer | `footer.footer` | The window's closing actions, right aligned |
 
-Older pages also use their own list classes (`ul.recent`, `ul.apps`, `table.backups`, `section.result`), drawn to match. Names go through `userText` and paths through `pathText` (`renderer/text.js`): each is isolated, an Arabic folder name keeps its place in a path, and a path reads left to right.
+Older pages also use their own list classes (`ul.recent`, `ul.apps`, `section.result`), drawn to match. Names go through `userText` and paths through `pathText` (`renderer/text.js`): each is isolated, an Arabic folder name keeps its place in a path, and a path reads left to right.
 
 ### Motion
 - The workspace UI uses one quick duration, `--motion-quick` (140ms), plus 160ms for dialogs, backdrops, notifications and the drawer, a six-pixel slide-in for dialogs and notifications, and a 3px slide for select popups.

@@ -17,7 +17,7 @@ This page is for people who build, test and release the app, and for people who 
 
 ## Layout
 
-- `src/main/`: the Electron main process (the shell). `src/main/workspace/` holds the workspace link, the version table, the upgrade with its backups, and the AppImage's runtime copy.
+- `src/main/`: the Electron main process (the shell). `src/main/workspace/` holds the workspace link, the version table, the upgrade with its backups, restoring one, and the AppImage's runtime copy; `src/main/restore-flow.mjs` is Restore… in Workspace Backups.
 - `src/host/`: the service host, the code that runs in the child process beside the OpenDoc service and carries requests over its IPC channel (no port), and the watchdog that ends it when the app is gone.
 - `src/preload/`: the preload script. It gives the app's own pages their calls to the main process, and the workspace page its four bridge functions (`onChange`, `onHostState`, `onImportPack`, `showInFolder`).
 - `src/renderer/`: the app's own pages (workspace picker, crash screen, upgrade progress and result, the backups list).
@@ -354,23 +354,26 @@ Before the pin moves, the upgrade writes `.opendoc/upgrade-pending.json`, and re
 
 The backup is `<data>/backups/<workspace>-<YYYY-MM-DD-HHMMSS>/`. The name never starts with a dot, so a workspace folder called `.notes` still lists. It holds:
 
-- `backup.json`: source, from and to versions, time, file count, bytes.
+- `backup.json`: source, the version the workspace was on, from and to versions, workspace format, the workspace's id, time, file count, bytes. A `before-restore` backup also lists what the restore added and which folders it removed.
 - `workspace/`: a copy of everything except the top-level `node_modules`, `.opendoc` and `output` and the metadata of version control and file sync.
 
-That metadata is neither backed up nor restored: `.git`, `.hg`, `.svn`, `.jj`, `.sync_*.db*`, `._sync_*.db*`, `.csync_journal.db*`, `.owncloudsync.log*`, `.nextcloudsync.log*`, `.~lock.*`, `.stfolder`, `.stignore`, `.stversions`, `.dropbox*`, at any depth. Restoring an old `.git` would silently roll back commits.
+That metadata is neither backed up nor restored: `.git`, `.hg`, `.svn`, `.jj`, `.sync_*.db*`, `._sync_*.db*`, `.csync_journal.db*`, `.owncloudsync.log*`, `.nextcloudsync.log*`, `.~lock.*`, `.stfolder`, `.stignore`, `.stversions`, `.dropbox*`, at any depth, and the passing files of a render (`.forme-render-*`). Restoring an old `.git` would silently roll back commits.
 
-Free space is checked first. The backup is built in `.<name>.partial` and renamed. A `.partial` folder older than ten minutes (a crash; it is only a copy) is removed when the app starts and when the backups page opens. Backups are never deleted automatically; File > Workspace Backups… lists them with Reveal and Delete (to the trash, after a question).
+Free space is checked first. The backup is built in `.<name>.partial` and renamed. A `.partial` folder older than ten minutes (a crash; it is only a copy) is removed when the app starts and when the backups page opens. Backups are never deleted automatically; File > Workspace Backups… lists them with Restore…, Show files and Delete (to the trash, after a question).
 
 #### Restore
 
 Restore works file by file and never moves a file across filesystems. In order:
 
 1. It checks the free space (for the safety copy and for the new files).
-2. It writes `.opendoc/restore-journal.json` before the first change.
-3. It copies (never moves) the current version of every file that will change or disappear into a new `before-restore` backup (`scope: "changed-files"`).
-4. It replaces files one at a time atomically, removes the files the backup lacks, and leaves identical files alone (same inode).
+2. It copies (never moves) the current version of every file that will change or disappear into a new `before-restore` backup (`scope: "changed-files"`).
+3. It writes `.opendoc/restore-journal.json` before the first change.
+4. It replaces files one at a time atomically, removes the files the backup lacks, and leaves identical files alone (same inode). A backup of changed files removes only what the restore that made it had added.
+5. It writes the workspace format and `.opendoc/restored.json`, which the journal covers too, and removes the journal.
 
-If any step fails it rolls back from the safety copy. The safety copy is deleted only when the rollback fully succeeded; if it did not, the error names the folder that holds it and keeps the journal. After a restore the workspace counts as read-only.
+If any step fails it rolls back from the safety copy. The safety copy is deleted only when the rollback fully succeeded; if it did not, the error names the folder that holds it and keeps the journal. Restoring is one function, `restoreWorkspace` in `workspace/restore.mjs`, used by the result screen of a failed upgrade and by Restore…. While `.opendoc/restored.json` is there, an upgrade is never done without asking; it goes when the workspace is on the app's version again. It lives with the workspace, not in `config.json`, because it describes those files and must change in the same all-or-nothing step.
+
+Restore… (`restore-flow.mjs`) goes in this order: the question, from `planRestore`, the same plan the restore runs; closing the workspace; the workspace lock; the checks opening has (`workspace/in-use.mjs`); `recoverRestore`; the restore; opening. Before the first write it notes the restore in `backups/.restoring.json`, so that a start after a kill can clear its own lock, undo what was half done and say which happened.
 
 Rollback and recovery are one routine that reads the state of each path and does only what is still needed, so they can run again from any state (a kill in the middle of the restore or of the rollback, a file that became a folder or the other way round). The temporary files of the plan's paths are removed at any depth, files that already equal their saved copy are not rewritten (no room needed on a full disk), and a folder the backup lacks that holds version control or sync metadata stays and is named in the result.
 

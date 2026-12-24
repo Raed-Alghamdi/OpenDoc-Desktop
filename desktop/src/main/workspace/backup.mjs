@@ -5,15 +5,18 @@
 //
 // What a backup covers: every top-level entry except `node_modules`, `.opendoc` and `output`, and, at any depth, the
 // metadata of version control and file sync (`isMetadata`). Restoring an old `.git` would silently roll back commits, and
-// restoring a sync journal puts an old one over a newer one, so none of them is copied or restored.
+// restoring a sync journal puts an old one over a newer one, so none of them is copied or restored. Nor are the files a render
+// writes beside a document and removes again (`.forme-render-*`): the service's own lists leave them out too.
 //
 // Restore works file by file: it copies (never moves) what will change into a safety copy, writes a journal into the
 // workspace's `.opendoc/`, replaces files one at a time through a temporary name and a rename, removes the files the backup
 // does not have, and leaves identical files alone. A failure at any step rolls back from the safety copy, and the safety copy
 // is deleted only when the rollback fully succeeded.
 import { chmod, copyFile, cp, lstat, mkdir, open, readFile, readdir, readlink, realpath, rename, rm, rmdir, statfs, symlink, utimes, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { basename, dirname, join, sep } from 'node:path';
 import { readMarker } from './marker.mjs';
+import { readManifest } from './pin.mjs';
 import { backupsDirectory } from './paths.mjs';
 
 /** Not copied: the link and what the runtime can rebuild (`node_modules`, `.opendoc`) and what the user exports (`output`). */
@@ -29,6 +32,7 @@ const metadataPatterns = [
   /^\.(stfolder|stignore|stversions)$/,
   /^\.sync_.*\.db.*$/, /^\._sync_.*\.db.*$/, /^\.csync_journal\.db.*$/, /^\.owncloudsync\.log.*$/, /^\.nextcloudsync\.log.*$/, /^\.~lock\..*$/,
   /^\.dropbox.*$/,
+  /^\.forme-render-/, // not sync's: a render's passing file
 ];
 /** True for the name of a version-control or file-sync metadata file or folder (`.git`, `.sync_*.db`, `.stfolder`, `.dropbox*`, ...). */
 export const isMetadata = name => metadataPatterns.some(pattern => pattern.test(name));
@@ -108,6 +112,28 @@ export async function cleanPartials(dataDir, now = Date.now()) {
   return removed;
 }
 
+/** The exact OpenDoc version the workspace's package.json pins, or null. A backup keeps it, and the list shows it. */
+export async function pinnedVersion(root) {
+  const loaded = await readManifest(root).catch(() => null);
+  return /@(\d+\.\d+\.\d+)$/.exec(loaded?.manifest?.dependencies?.opendoc ?? '')?.[1] ?? null;
+}
+
+const idFile = root => join(root, '.opendoc', 'workspace-id');
+
+/** The id this device gave the workspace at its first backup, or null. It tells a folder that is now another workspace apart. */
+export async function readWorkspaceId(root) {
+  try { return (await readFile(idFile(root), 'utf8')).trim() || null; } catch { return null; }
+}
+
+async function workspaceId(root) {
+  const held = await readWorkspaceId(root);
+  if (held) return held;
+  const id = randomUUID();
+  // Without it the backup is as good; only the check of which workspace a folder holds is weaker.
+  try { await mkdir(join(root, '.opendoc'), { recursive: true }); await writeFile(idFile(root), `${id}\n`, { flag: 'wx' }); } catch { return null; }
+  return id;
+}
+
 /**
  * Copy the workspace to a new backup. Checks the free space first (the copy's size and a margin), copies with symlinks
  * kept as they are, checks the copy has every file, then writes the manifest and renames the folder into place.
@@ -132,7 +158,7 @@ export async function createBackup({ root, dataDir, from, to, now = new Date(), 
     if (copied.files !== size.files) throw new BackupError('incomplete', `The backup is missing files (${copied.files} of ${size.files} were copied), so it was discarded. Nothing was changed.`);
     // The marker is not copied (it belongs to this device), so the format it names is kept here for Restore.
     const marker = await readMarker(root);
-    const manifest = { formatVersion: 1, kind, name, source: root, workspace: basename(root), from, to, workspaceFormat: marker.state === 'ok' ? marker.marker.formatVersion ?? null : null, time: now.toISOString(), files: size.files, bytes: size.bytes, entries };
+    const manifest = { formatVersion: 1, kind, name, source: root, workspace: basename(root), workspaceId: await workspaceId(root), version: await pinnedVersion(root) ?? from, from, to, workspaceFormat: marker.state === 'ok' ? marker.marker.formatVersion ?? null : null, time: now.toISOString(), files: size.files, bytes: copied.bytes, entries };
     await writeManifest(partial, manifest);
     await rename(partial, join(directory, name));
     return { name, directory: join(directory, name), manifest };
@@ -167,14 +193,59 @@ export async function listBackups(dataDir) {
   return found.sort((a, b) => String(b.manifest.time).localeCompare(String(a.manifest.time)) || b.name.localeCompare(a.name));
 }
 
+/**
+ * Every backup folder, the unusable ones too, newest first: `{ name, directory, manifest, problem }`. `problem` says why it
+ * cannot be restored (null when it can). `manifest` is null when it cannot be read at all. `workspaceFormat` is the newest
+ * workspace format the app knows.
+ */
+export async function inspectBackups(dataDir, { workspaceFormat } = {}) {
+  const directory = backupsDirectory(dataDir);
+  let names;
+  try { names = await readdir(directory); } catch (error) { if (error.code === 'ENOENT') return []; throw error; }
+  const found = [];
+  for (const name of names) {
+    if (name.startsWith('.')) continue;
+    const entry = await inspectBackup(dataDir, name, { workspaceFormat });
+    if (entry) found.push(entry);
+  }
+  const time = item => String(item.manifest?.time ?? '');
+  return found.sort((a, b) => time(b).localeCompare(time(a)) || b.name.localeCompare(a.name));
+}
+
+/** One backup folder as `inspectBackups` describes it, or null when the folder is not a backup at all. */
+export async function inspectBackup(dataDir, name, { workspaceFormat } = {}) {
+  if (typeof name !== 'string' || name !== basename(name) || name.startsWith('.')) return null;
+  const folder = join(backupsDirectory(dataDir), name);
+  let raw = null;
+  let text = null;
+  try { text = await readFile(join(folder, manifestName), 'utf8'); raw = JSON.parse(text); } catch { /* said below */ }
+  const copy = await describe(join(folder, copyFolder)).catch(() => null);
+  if (text === null && copy?.type !== 'dir') return null;
+  const readable = raw && typeof raw === 'object' && typeof raw.source === 'string';
+  const entry = { name, directory: folder, manifest: readable ? raw : null, problem: null };
+  const problem = async () => {
+    if (!raw) return 'It is damaged: its description cannot be read.';
+    if (Number.isInteger(raw.formatVersion) && raw.formatVersion > 1) return 'It was made by a newer OpenDoc Desktop. Update the app to restore it.';
+    if (!readable || raw.formatVersion !== 1) return 'It is damaged: its description is incomplete.';
+    if (Number.isInteger(workspaceFormat) && raw.workspaceFormat > workspaceFormat) return 'It is in a newer workspace format than this app knows. Update the app to restore it.';
+    if (copy?.type !== 'dir') return 'It is incomplete: the copied files are missing.';
+    const held = await measure(join(folder, copyFolder)).catch(() => null);
+    if (!held) return 'It is damaged: some of its files cannot be read.';
+    if (held.files < raw.files || held.bytes < raw.bytes) return 'It is incomplete: some of its files are missing or cut short.';
+    return null;
+  };
+  entry.problem = await problem();
+  return entry;
+}
+
 /** Delete one backup by moving it with `trash(path)` (the shell's trash). The name must be a backup folder's own name. */
 export async function deleteBackup({ dataDir, name, trash }) {
   if (typeof name !== 'string' || name !== basename(name) || name.startsWith('.')) throw new BackupError('bad-name', 'That is not the name of a backup.');
   const folder = join(backupsDirectory(dataDir), name);
-  const manifest = await readManifestOf(folder);
-  if (!manifest) throw new BackupError('missing', 'That backup is not there any more.');
+  const entry = await inspectBackup(dataDir, name);
+  if (!entry) throw new BackupError('missing', 'That backup is not there any more.');
   // The safety copy of a restore that was interrupted is what undoes it: it stays until the app has done that.
-  const journal = await readFile(journalFile(manifest.source), 'utf8').then(JSON.parse, () => null);
+  const journal = entry.manifest ? await readFile(journalFile(entry.manifest.source), 'utf8').then(JSON.parse, () => null) : null;
   if (journal?.before === name) throw new BackupError('needed', 'This backup is the safety copy of a restore that was interrupted and has not been undone yet. Open the workspace so the app can undo it; then this backup is removed by the app.');
   await trash(folder);
 }
@@ -270,6 +341,18 @@ async function writeJournal(root, journal) {
 }
 
 const depth = relative => relative.split('/').length;
+
+const textOf = path => readFile(path, 'utf8').catch(error => { if (error.code === 'ENOENT') return null; throw error; });
+
+/** Write `text` to `path` through a temporary name, or remove the file when `text` is null. */
+export async function putText(path, text) {
+  if (text === null) { await rm(path, { force: true }); return; }
+  if (await textOf(path) === text) return;
+  await mkdir(dirname(path), { recursive: true });
+  const temporary = join(dirname(path), `.${basename(path)}.opendoc-${process.pid}.part`);
+  await writeFile(temporary, text);
+  await rename(temporary, path);
+}
 const bytesOf = (tree, paths) => paths.reduce((sum, relative) => sum + (tree.get(relative)?.size ?? 0), 0);
 
 /** The temporary files (`.<name>.opendoc-<pid>.part`) a killed restore left beside any path of its plan, at any depth. */
@@ -334,46 +417,69 @@ async function rollback({ root, journal, step }) {
     const [saved, now] = [await describe(join(savedRoot, relative)), await describe(join(root, relative))];
     if (!(await sameEntry(join(root, relative), now, join(savedRoot, relative), saved))) errors.push(`${relative}: it is not the same as in the safety copy`);
   }
+  for (const { path, text } of journal.state ?? []) await attempt('rollback-state', path, () => putText(join(root, path), text));
   if (errors.length) throw new BackupError('rollback-failed', `The restore could not be undone completely (${errors.length} problem${errors.length === 1 ? '' : 's'}, the first: ${errors[0]}). Your files from before the restore are kept in ${journal.beforeDirectory}; the journal is ${journalFile(root)}.`);
   await rm(journalFile(root), { force: true });
   await rm(journal.beforeDirectory, { recursive: true, force: true });
 }
 
+const pathsOf = list => Array.isArray(list) ? list.filter(path => typeof path === 'string' && path && !path.split('/').includes('..') && !path.startsWith('/')) : [];
+
 /**
- * Put a backup's files back, file by file. Files that are the same are not touched; files that differ are replaced one at a
- * time through a temporary name and a rename; files the backup does not have are removed (unless the backup is itself only a
- * set of changed files). Before the first change, the current version of every file that will change or disappear is copied
- * into a new backup of kind `before-restore`, and a journal goes into the workspace's `.opendoc/`. If anything fails, everything
- * is rolled back from that copy; the copy is deleted only when the rollback fully succeeded.
- * `step({ stage, path })` is called before each file operation (tests use it to fail at a chosen place).
- * @returns { before: { name, directory, manifest }, restored: manifest, replaced, added, removed, kept } where `kept` lists the folders the
- * backup lacks that stayed because they hold version control or sync metadata
+ * What a restore of the backup `name` into `root` would do, without doing anything. The question the user is asked and the
+ * restore itself both come from here. `root` may not exist yet. A backup of changed files (`scope: 'changed-files'`) puts its
+ * files back over the rest, and removes only what the restore it was made by had added.
+ * @returns { manifest, backupRoot, wanted, current, plan: { mkdirs, replace, add, remove, rmdirs } }
  */
-export async function restoreBackup({ root, dataDir, name, now = new Date(), free = freeBytes, step = async () => {} }) {
-  const directory = backupsDirectory(dataDir);
-  const source = join(directory, name);
+export async function planRestore({ root, dataDir, name }) {
+  const source = join(backupsDirectory(dataDir), name);
   const manifest = await readManifestOf(source);
   if (!manifest) throw new BackupError('missing', 'That backup is not there any more.');
   if (await describe(journalFile(root))) throw new BackupError('journal-present', 'An earlier restore of this workspace was interrupted. Open the workspace again so the app can undo it first.');
   const backupRoot = join(source, copyFolder);
   const wanted = await walkTree(backupRoot, (await readdir(backupRoot)).filter(entry => !excludedTopLevel.has(entry) && !isMetadata(entry)));
-  const current = await walkTree(root, await backedUpEntries(root));
+  const current = await walkTree(root, await backedUpEntries(root).catch(error => { if (error.code === 'ENOENT') return []; throw error; }));
   const removeExtras = manifest.scope !== 'changed-files';
+  const covered = relative => { const parts = relative.split('/'); return !excludedTopLevel.has(parts[0]) && !parts.some(isMetadata); };
+  const added = new Set(removeExtras ? [] : pathsOf(manifest.added).filter(covered));
+  if (!removeExtras) for (const folder of pathsOf(manifest.folders).filter(covered)) if (!wanted.has(folder)) wanted.set(folder, { type: 'dir', size: 0 });
 
   const plan = { mkdirs: [], replace: [], add: [], remove: [], rmdirs: [] };
   for (const [relative, entry] of wanted) {
     const now = current.get(relative);
     if (!now) { (entry.type === 'dir' ? plan.mkdirs : plan.add).push(relative); continue; }
     if (now.type !== entry.type) {
-      if (!removeExtras) throw new BackupError('conflict', `${relative} is a different kind of thing now than in the backup, so this backup cannot be put back over it.`);
+      if (!removeExtras && !added.has(relative)) throw new BackupError('conflict', `${relative} is a different kind of thing now than in the backup, so this backup cannot be put back over it.`);
       (now.type === 'dir' ? plan.rmdirs : plan.remove).push(relative);
       (entry.type === 'dir' ? plan.mkdirs : plan.add).push(relative);
       continue;
     }
     if (entry.type !== 'dir' && !(await sameEntry(join(root, relative), now, join(backupRoot, relative), entry))) plan.replace.push(relative);
   }
-  if (removeExtras) for (const [relative, now] of current) if (!wanted.has(relative)) (now.type === 'dir' ? plan.rmdirs : plan.remove).push(relative);
+  for (const [relative, now] of current) if (!wanted.has(relative) && (removeExtras || added.has(relative))) (now.type === 'dir' ? plan.rmdirs : plan.remove).push(relative);
   for (const key of Object.keys(plan)) plan[key].sort();
+  return { manifest, backupRoot, wanted, current, plan };
+}
+
+/**
+ * Put a backup's files back, file by file. Files that are the same are not touched; files that differ are replaced one at a
+ * time through a temporary name and a rename; files the backup does not have are removed (see `planRestore` for a backup of
+ * changed files). Before the first change, the current version of every file that will change or disappear is copied
+ * into a new backup of kind `before-restore`, and a journal goes into the workspace's `.opendoc/`. If anything fails, everything
+ * is rolled back from that copy; the copy is deleted only when the rollback fully succeeded.
+ * `step({ stage, path, index, total })` is called before each file operation (progress, and tests fail at a chosen place).
+ * `agreed` is the plan the user was asked about: when the files have changed since, nothing is done ('changed').
+ * `state` is `{ paths, apply(before, kept) }`: files under `.opendoc/` that change with the restore and are put back with it.
+ * @returns { before: { name, directory, manifest }, restored: manifest, replaced, added, removed, kept } where `kept` lists the folders the
+ * backup lacks that stayed because they hold version control or sync metadata
+ */
+export async function restoreBackup({ root, dataDir, name, now = new Date(), free = freeBytes, step = async () => {}, agreed, state }) {
+  const directory = backupsDirectory(dataDir);
+  const { manifest, backupRoot, wanted, current, plan } = await planRestore({ root, dataDir, name });
+  if (agreed && JSON.stringify(agreed) !== JSON.stringify(plan)) throw new BackupError('changed', 'The files changed while the app was asking, so nothing was restored.');
+  const total = plan.replace.length + plan.remove.length + Object.values(plan).reduce((sum, list) => sum + list.length, 0);
+  let index = 0;
+  const next = (stage, path) => step({ stage, path, index: ++index, total });
 
   // Nothing is read or written through a link that leaves the workspace: checked for the whole plan before anything changes.
   // (A path below a link or folder the plan itself removes first is checked when its turn comes, once the link is gone.)
@@ -400,13 +506,14 @@ export async function restoreBackup({ root, dataDir, name, now = new Date(), fre
   let beforeInfo;
   try {
     for (const relative of saved) {
-      await step({ stage: 'copy-before', path: relative });
+      await next('copy-before', relative);
       await placeAtomically(join(root, relative), current.get(relative), join(partial, copyFolder, relative));
     }
     for (const relative of saved) {
       if (!(await sameEntry(join(root, relative), current.get(relative), join(partial, copyFolder, relative), await describe(join(partial, copyFolder, relative))))) throw new Error(`the safety copy of ${relative} is not the same as the file`);
     }
-    const before = { formatVersion: 1, kind: 'before-restore', scope: 'changed-files', name: beforeName, source: root, workspace: basename(root), from: manifest.to, to: manifest.from, time: now.toISOString(), files: saved.length, bytes: savedBytes, entries: saved, restoredFrom: name };
+    const marker = await readMarker(root);
+    const before = { formatVersion: 1, kind: 'before-restore', scope: 'changed-files', name: beforeName, source: root, workspace: basename(root), workspaceId: await readWorkspaceId(root) ?? manifest.workspaceId ?? null, version: await pinnedVersion(root) ?? manifest.to, from: manifest.to, to: manifest.from, workspaceFormat: marker.state === 'ok' ? marker.marker.formatVersion ?? null : null, time: now.toISOString(), files: saved.length, bytes: savedBytes, entries: saved, added: [...plan.add, ...plan.mkdirs].sort(), folders: plan.rmdirs, restoredFrom: name, restoredTime: manifest.time ?? null };
     await writeManifest(partial, before);
     await rename(partial, join(directory, beforeName));
     beforeInfo = { name: beforeName, directory: join(directory, beforeName), manifest: before };
@@ -417,7 +524,10 @@ export async function restoreBackup({ root, dataDir, name, now = new Date(), fre
   }
 
   const journal = { formatVersion: 1, backup: name, before: beforeName, beforeDirectory: beforeInfo.directory, startedAt: now.toISOString(), plan };
-  try { await writeJournal(root, journal); }
+  try {
+    journal.state = await Promise.all((state?.paths ?? []).map(async path => ({ path, text: await textOf(join(root, path)) })));
+    await writeJournal(root, journal);
+  }
   catch (error) {
     await rm(beforeInfo.directory, { recursive: true, force: true }).catch(() => {});
     throw new BackupError('failed', `The backup could not be restored (${error.message}). Nothing was changed.`);
@@ -426,9 +536,9 @@ export async function restoreBackup({ root, dataDir, name, now = new Date(), fre
   const kept = [];
   const swapped = new Set(plan.add); // a folder that must become a file cannot stay
   try {
-    for (const relative of plan.remove) { await step({ stage: 'remove', path: relative }); await assertInside(rootReal, root, relative); await rm(join(root, relative), { force: true }); }
+    for (const relative of plan.remove) { await next('remove', relative); await assertInside(rootReal, root, relative); await rm(join(root, relative), { force: true }); }
     for (const relative of [...plan.rmdirs].sort((a, b) => depth(b) - depth(a))) {
-      await step({ stage: 'rmdir', path: relative });
+      await next('rmdir', relative);
       await assertInside(rootReal, root, relative);
       // A folder the backup lacks that holds version control or sync metadata (never restored, never removed) stays, and is reported.
       await rmdir(join(root, relative)).catch(error => {
@@ -437,10 +547,11 @@ export async function restoreBackup({ root, dataDir, name, now = new Date(), fre
         throw error;
       });
     }
-    for (const relative of [...plan.mkdirs].sort((a, b) => depth(a) - depth(b))) { await step({ stage: 'mkdir', path: relative }); await assertInside(rootReal, root, relative); await mkdir(join(root, relative), { recursive: true }); }
-    for (const relative of plan.replace) { await step({ stage: 'replace', path: relative }); await assertInside(rootReal, root, relative); await placeAtomically(join(backupRoot, relative), wanted.get(relative), join(root, relative)); }
-    for (const relative of plan.add) { await step({ stage: 'add', path: relative }); await assertInside(rootReal, root, relative); await placeAtomically(join(backupRoot, relative), wanted.get(relative), join(root, relative)); }
-    await step({ stage: 'finish', path: '' });
+    for (const relative of [...plan.mkdirs].sort((a, b) => depth(a) - depth(b))) { await next('mkdir', relative); await assertInside(rootReal, root, relative); await mkdir(join(root, relative), { recursive: true }); }
+    for (const relative of plan.replace) { await next('replace', relative); await assertInside(rootReal, root, relative); await placeAtomically(join(backupRoot, relative), wanted.get(relative), join(root, relative)); }
+    for (const relative of plan.add) { await next('add', relative); await assertInside(rootReal, root, relative); await placeAtomically(join(backupRoot, relative), wanted.get(relative), join(root, relative)); }
+    await state?.apply(beforeInfo, kept);
+    await next('finish', '');
   } catch (error) {
     try { await rollback({ root, journal, step }); }
     catch (failure) { throw new BackupError('rollback-failed', `The backup could not be restored (${error.message}), and putting the files back failed too. ${failure.message}`); }

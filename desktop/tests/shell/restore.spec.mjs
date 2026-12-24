@@ -1,0 +1,209 @@
+// Restore… in Workspace Backups, in the built app: the open workspace with an unsaved edit (Stay, then Leave), one that is
+// not open (from the picker), undoing a restore with its copy, the command line's service running there, a folder that is
+// gone, and a workspace restored to an older OpenDoc. File contents are compared, not messages. Screenshots go to
+// $OPENDOC_RESTORE_SHOTS when it is set.
+import { expect, test } from '@playwright/test';
+import { execFile } from 'node:child_process';
+import { lstat, mkdir, readFile, readdir, readlink, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createBackup, listBackups } from '../../src/main/workspace/backup.mjs';
+import { launchApp, nativeCalls, newProfile, newWorkspace, setNative, stubNative } from './support/app.mjs';
+import { isWorkspaceUrl, libraryReady, waitFor, waitForOpen } from './support/helpers.mjs';
+import { runtimeDir } from './support/paths.mjs';
+import { waitForNoElectron } from './support/processes.mjs';
+
+const shots = process.env.OPENDOC_RESTORE_SHOTS;
+const shoot = async (page, name) => { if (shots) await page.screenshot({ path: join(shots, `${name}.png`), animations: 'disabled' }); };
+const arabic = 'التقرير السنوي لمركز زراعة الأعضاء';
+const exists = path => lstat(path).then(() => true, () => false);
+const workspaceWindow = app => app.windows().find(page => isWorkspaceUrl(page.url()));
+const backupsWindow = app => app.windows().find(page => page.url() === 'app://shell/backups.html');
+
+/** Every file a restore is about, by content: not node_modules, .opendoc or output, nor the version history the running
+ *  service writes while a workspace is open (the unit tests compare that too). */
+async function files(root) {
+  const found = {};
+  const walk = async (path, relative) => {
+    const info = await lstat(path);
+    if (info.isSymbolicLink()) found[relative] = `link:${await readlink(path)}`;
+    else if (info.isDirectory()) { for (const name of (await readdir(path)).sort()) if (name !== '.history' && !name.startsWith('.forme-render-') && (relative || !['node_modules', '.opendoc', 'output'].includes(name))) await walk(join(path, name), relative ? `${relative}/${name}` : name); }
+    else found[relative] = (await readFile(path)).toString('base64');
+  };
+  await walk(root, '');
+  return found;
+}
+
+async function addDocument(root, id, title) {
+  await mkdir(join(root, 'documents', id), { recursive: true });
+  await writeFile(join(root, 'documents', id, 'index.tsx'), `export const meta = { title: ${JSON.stringify(title)} };\nexport default () => null;\n`);
+}
+
+async function start(messageChoice = {}) {
+  const app = await launchApp({ profile: await newProfile('restore-profile') });
+  await stubNative(app, { messageChoice });
+  const picker = await app.firstWindow();
+  expect(picker.url()).toBe('app://shell/picker.html');
+  return { app, picker };
+}
+
+async function open(app, picker, workspace) {
+  await setNative(app, { openDialog: { canceled: false, filePaths: [workspace] } });
+  await picker.getByRole('button', { name: /Open existing workspace/ }).click();
+  await waitForOpen(workspace);
+  await waitFor(() => workspaceWindow(app), { what: 'the workspace window' });
+  await libraryReady(workspaceWindow(app));
+}
+
+async function openBackups(app) {
+  await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.find(item => item.label === 'File').submenu.items.find(item => item.label === 'Workspace Backups…').click());
+  const page = await waitFor(() => backupsWindow(app), { what: 'the backups window' });
+  await expect(page.locator('li[data-backup]').first()).toBeVisible();
+  return page;
+}
+
+const backUp = (app, root, at, versions = { from: '0.6.1', to: '0.6.1' }) => createBackup({ root, dataDir: app.dataFolder, now: at, ...versions });
+const restoreButton = (page, name) => page.locator(`li[data-backup="${name}"]`).getByRole('button', { name: /^Restore/ });
+const asked = async (app, title) => (await nativeCalls(app)).messages.filter(message => message.title === title);
+const plain = text => text.replace(/[\u2068\u2069]/g, '');
+const restoreCopy = async app => (await listBackups(app.dataFolder)).find(item => item.manifest.kind === 'before-restore');
+
+test.describe('Restore…', () => {
+  test.describe.configure({ timeout: 600_000 });
+  let app;
+  test.afterEach(async () => {
+    if (app) await setNative(app, { messageChoice: { 'Leave OpenDoc?': 'Leave' } }).catch(() => {}); // a failed test must not leave the app asking
+    await app?.close().catch(() => {});
+    app = null;
+    expect(await waitForNoElectron(5000)).toEqual([]);
+  });
+
+  test('the open workspace with an unsaved edit: Stay writes nothing, Leave restores and opens it, and the copy undoes it', async () => {
+    const root = await newWorkspace('Reports');
+    let picker;
+    ({ app, picker } = await start({ 'Restore this backup?': 'Restore', 'Leave OpenDoc?': 'Stay' }));
+    await addDocument(root, 'annual', arabic);
+    const backup = await backUp(app, root, new Date(2026, 10, 12, 14, 2));
+    const then = await files(root);
+    await addDocument(root, 'budget', 'Budget 2027');
+    await addDocument(root, 'annual', `${arabic} ٢`);
+    await rm(join(root, 'documents', 'welcome-presentation'), { recursive: true });
+    const now = await files(root);
+    await open(app, picker, root);
+    await workspaceWindow(app).evaluate(() => sessionStorage.setItem('opendoc:text-draft:test', 'unsaved'));
+
+    let list = await openBackups(app);
+    await restoreButton(list, backup.name).focus();
+    await list.keyboard.press('Enter');
+    await waitFor(async () => (await asked(app, 'Leave OpenDoc?')).length === 1, { what: 'the question about the unsaved edit' });
+    const [question] = await asked(app, 'Restore this backup?');
+    expect(plain(question.message)).toContain('back as it was on 12 November');
+    expect(question.message).toContain('(OpenDoc 0.6)?');
+    expect(plain(question.detail)).toContain(`1 document changes: ${arabic} ٢.`);
+    expect(plain(question.detail)).toContain('1 document leaves the workspace: Budget 2027.');
+    expect(plain(question.detail)).toMatch(/1 document comes back: Welcome/);
+    await expect(restoreButton(list, backup.name)).toBeFocused();
+    expect(await files(root)).toEqual(now);
+    expect(await listBackups(app.dataFolder)).toHaveLength(1);
+    expect(workspaceWindow(app)).toBeDefined();
+    expect(await exists(join(root, '.opendoc', 'update.lock'))).toBe(false);
+
+    await setNative(app, { messageChoice: { 'Restore this backup?': 'Restore', 'Leave OpenDoc?': 'Leave' } });
+    await restoreButton(list, backup.name).click().catch(() => {}); // the window closes when the workspace is open again
+    const [note] = await waitFor(async () => { const found = await asked(app, 'Backup restored'); return found.length ? found : null; }, { what: 'the note' });
+    await waitForOpen(root);
+    expect(await files(root)).toEqual(then);
+    const copy = await restoreCopy(app);
+    expect(note.detail).toContain(copy.directory);
+    expect(note.buttons).toEqual(['OK', 'Show']);
+    await libraryReady(workspaceWindow(app));
+    await waitFor(() => !backupsWindow(app), { what: 'the backups window to close' });
+    await expect(workspaceWindow(app).locator('.read-only-banner')).toHaveCount(0);
+
+    // The copy is a backup in the list: restoring it undoes the restore, every file.
+    await setNative(app, { messageChoice: { 'Restore this backup?': 'Restore', 'Backup restored': 'Show' } });
+    list = await openBackups(app);
+    await expect(list.locator('li[data-backup]')).toHaveCount(2);
+    await shoot(list, 'real-list-after-restore');
+    await restoreButton(list, copy.name).click().catch(() => {});
+    await waitFor(async () => (await asked(app, 'Backup restored')).length === 2, { what: 'the second note' });
+    await waitForOpen(root);
+    expect(await files(root)).toEqual(now);
+    await waitFor(async () => (await nativeCalls(app)).folders.length === 1, { what: 'Show' });
+  });
+
+  test('a workspace that is not open, from the picker, while the command line\'s service runs there', async () => {
+    const root = await newWorkspace('Served');
+    let picker;
+    ({ app, picker } = await start({ 'Restore this backup?': 'Restore', 'OpenDoc is running in a browser': 'Cancel' }));
+    await addDocument(root, 'annual', 'Annual report');
+    const backup = await backUp(app, root, new Date(2026, 10, 12, 14, 2));
+    const then = await files(root);
+    await rm(join(root, 'documents', 'annual'), { recursive: true });
+    const now = await files(root);
+    // The browser edition, as an agent starts it: `opendoc start` in the workspace.
+    const env = { ...process.env, HOME: app.home, XDG_CONFIG_HOME: join(app.home, '.config'), XDG_DATA_HOME: join(app.home, '.local', 'share'), XDG_CACHE_HOME: join(app.home, '.cache') };
+    delete env.ELECTRON_RUN_AS_NODE;
+    const cli = join(runtimeDir, 'node_modules', 'opendoc', 'bin', 'opendoc.mjs');
+    const service = execFile(process.execPath, [cli, 'start', '--no-open'], { cwd: root, env });
+    try {
+      await waitFor(() => exists(join(root, '.opendoc', 'server.json')), { timeout: 120_000, what: 'the service' });
+      const list = await openBackups(app);
+      await restoreButton(list, backup.name).click();
+      const [running] = await waitFor(async () => { const found = await asked(app, 'OpenDoc is running in a browser'); return found.length ? found : null; }, { timeout: 60_000, what: 'the refusal' });
+      expect(running.message).toContain('already running for this workspace');
+      expect(running.buttons).toEqual(['Stop it with opendoc stop', 'Cancel']);
+      await expect(restoreButton(list, backup.name)).toBeEnabled();
+      expect(await files(root)).toEqual(now);
+      expect(await listBackups(app.dataFolder)).toHaveLength(1);
+
+      await setNative(app, { messageChoice: { 'Restore this backup?': 'Restore', 'OpenDoc is running in a browser': 'Stop it with opendoc stop' } });
+      await restoreButton(list, backup.name).click().catch(() => {});
+      await waitForOpen(root);
+      expect(await files(root)).toEqual(then);
+      await libraryReady(await waitFor(() => workspaceWindow(app), { what: 'the workspace' }));
+      expect((await asked(app, 'Restore this backup?')).length).toBe(2);
+    } finally { service.kill(); }
+  });
+
+  test('a folder that is gone is made again, and a workspace from before an upgrade is read-only and asked about at the next start', async () => {
+    const root = await newWorkspace('Old');
+    const profile = await newProfile('restore-old', { upgradeWithoutAsking: true });
+    app = await launchApp({ profile });
+    const home = app.home;
+    await stubNative(app, { messageChoice: { 'Restore this backup?': 'Create it there again' } });
+    const manifest = join(root, 'package.json');
+    await writeFile(manifest, (await readFile(manifest, 'utf8')).replace('@0.6.1', '@0.5.0'));
+    const backup = await backUp(app, root, new Date(2026, 10, 12, 14, 2), { from: '0.5.0', to: '0.6.1' });
+    const then = await files(root);
+    await rm(root, { recursive: true });
+    const list = await openBackups(app);
+    await expect(list.locator('.folder-note')).toContainText('not there any more');
+    await shoot(list, 'real-list-folder-gone');
+    await restoreButton(list, backup.name).click().catch(() => {});
+    await waitForOpen(root);
+    expect(await files(root)).toEqual(then);
+    expect((await asked(app, 'Upgrade this workspace?')).length).toBe(0);
+    const page = await waitFor(() => workspaceWindow(app), { what: 'the workspace' });
+    await expect(page.locator('.read-only-banner')).toContainText('restored from a backup and is on OpenDoc 0.5.0 again');
+    await libraryReady(page);
+    await shoot(page, 'real-read-only-after-restore');
+    expect(await readlink(join(root, 'node_modules'))).toBe(join(runtimeDir, 'node_modules'));
+    await app.close();
+
+    // The next start, with "upgrade without asking" on: asked all the same. (The workspace is opened from the picker, so the
+    // question cannot come before the test can answer it.)
+    const config = JSON.parse(await readFile(join(profile, 'config.json'), 'utf8'));
+    expect(config.upgradeWithoutAsking).toBe(true);
+    delete config.defaultWorkspace;
+    await writeFile(join(profile, 'config.json'), JSON.stringify(config));
+    app = await launchApp({ profile, env: { HOME: home } });
+    await stubNative(app, { messageChoice: { 'Upgrade this workspace?': 'Open read-only' } });
+    await setNative(app, { openDialog: { canceled: false, filePaths: [root] } });
+    await (await app.firstWindow()).getByRole('button', { name: /Open existing workspace/ }).click();
+    await waitForOpen(root);
+    await waitFor(() => workspaceWindow(app), { what: 'the workspace' });
+    expect((await asked(app, 'Upgrade this workspace?')).length).toBe(1);
+    expect(await files(root)).toEqual(then);
+    expect((await listBackups(app.dataFolder)).map(item => item.manifest.kind)).toEqual(['upgrade']);
+  });
+});

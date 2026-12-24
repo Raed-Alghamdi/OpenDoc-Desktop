@@ -156,24 +156,25 @@ ul.problems strong { font-weight: 500; }
 ul.problems pre { margin: 4px 0 0; white-space: pre-wrap; font: var(--caption-size)/var(--caption-leading) var(--mono); color: var(--muted); }
 
 /* ---- backups ---- */
-table.backups { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-raised); }
-table.backups th { text-align: start; color: var(--muted); font-size: var(--caption-size); font-weight: 500; padding: 8px 10px; }
-table.backups td { padding: 8px 10px; border-top: 1px solid var(--line); vertical-align: middle; overflow-wrap: anywhere; }
-table.backups td.name { font-weight: 500; min-width: 180px; }
-table.backups td.date, table.backups td.size { white-space: nowrap; }
-table.backups td:last-child { white-space: nowrap; text-align: end; }
-table.backups td button + button { margin-inline-start: 8px; }
-/* Narrow: each backup becomes a block, its parts one under the other. */
-@media (max-width: 780px) {
-  table.backups, table.backups tbody, table.backups tr, table.backups td { display: block; }
-  table.backups tr:first-child { display: none; }
-  table.backups tr + tr + tr { border-top: 1px solid var(--line); }
-  table.backups tr { padding: 8px 12px; }
-  table.backups td { border: 0; padding: 0; }
-  table.backups td.date, table.backups td.size { white-space: normal; }
-  table.backups td.name { min-width: 0; }
-  table.backups td:last-child { text-align: start; margin-top: 8px; }
-}
+.backup-group { margin-top: 24px; }
+.backup-group:first-of-type { margin-top: 0; }
+.backup-group > h2 { margin: 0 0 2px; overflow-wrap: anywhere; }
+.backup-group > p { margin-bottom: 8px; }
+.folder-note { color: var(--muted); }
+ul.list .list-problem { display: block; margin-top: 2px; font-size: var(--caption-size); line-height: var(--caption-leading); }
+ul.list .list-problem::before { content: ''; display: inline-block; width: 13px; height: 13px; margin-inline-end: 5px; vertical-align: -2px; background: currentColor; mask: var(--icon-warning) center / contain no-repeat; }
+.working { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 12px; padding: 10px 14px; border: 1px solid var(--control-line); border-radius: 8px; background: var(--surface-raised); }
+.working > div { flex: 1; min-width: 0; }
+.working p { margin: 0 0 8px; }
+.working .spinner { margin-top: 2px; }
+.working progress { display: block; width: 100%; height: 6px; accent-color: var(--accent); }
+/* The status lines take no room until they say something. */
+#message:empty { min-height: 0; margin: 0; }
+#working ~ #message { margin-top: 0; }
+/* The progress and the answer stay in view, wherever in the list the button was. */
+.said { position: sticky; top: 0; z-index: 1; background: var(--background); }
+.said > .working, .said > #message:not(:empty) { margin-bottom: 12px; }
+body:has(.said) button { scroll-margin-top: 96px; }
 
 /* ---- AI apps ---- */
 .checking { display: flex; align-items: center; gap: 10px; color: var(--muted); margin: 0 0 12px; }
@@ -232,7 +233,7 @@ body.ai-apps .footer { flex: none; margin: 0; }
   h2 { margin-top: 20px; }
 }
 @media (forced-colors: active) {
-  .notice::before, .error:not(:empty)::before, section.result h3::before { forced-color-adjust: none; background: CanvasText; }
+  .notice::before, .error:not(:empty)::before, section.result h3::before, ul.list .list-problem::before { forced-color-adjust: none; background: CanvasText; }
   input.switch::before, .badge::before { forced-color-adjust: none; background: CanvasText; box-shadow: none; }
   .badge.available::before, .badge.absent::before, .badge.outside::before { background: transparent; border: 1px solid CanvasText; }
   input.switch:checked { forced-color-adjust: none; background: Highlight; border-color: Highlight; }

@@ -16,6 +16,19 @@ import { compareFormat, decideVersion, declinedUpgradeMessage, newerFormatMessag
 const unsupportedSuffix = ' Opening a workspace read-only needs a newer OpenDoc service than the one in this app, so it was not opened.';
 
 /**
+ * For a workspace that is open read-only for want of an upgrade: what to ask when the user opens it again, or null.
+ */
+export async function upgradeQuestion(root, runtime) {
+  const marker = await readMarker(root);
+  const pin = readPin((await readManifest(root))?.manifest);
+  if (!pin.ok) return null;
+  const format = marker.state === 'ok' ? marker.marker.formatVersion : undefined;
+  const older = Number.isInteger(format) && compareFormat(format, runtime.workspaceFormat) === 'older';
+  if (!older && decideVersion(pin.version, runtime.version).kind !== 'upgrade') return null;
+  return { root, from: pin.version, to: runtime.version, formatFrom: format, formatTo: runtime.workspaceFormat, restored: Boolean(await readRestored(root)) };
+}
+
+/**
  * @param options.root the workspace folder (real path)
  * @param options.runtime { version, edition, workspaceFormat } from readRuntimeInfo
  * @param options.wanted { path } what node_modules must link to

@@ -50,9 +50,9 @@ export function decideVersion(pin, runtime) {
 }
 
 /** The banner text for a workspace opened read-only because the user declined the upgrade. */
-export const declinedUpgradeMessage = (from, to) => `You chose to open this workspace read-only. It is still on OpenDoc ${from}; upgrade it to ${to} to edit it.`;
+export const declinedUpgradeMessage = (from, to) => `You chose to open this workspace read-only. It is still on OpenDoc ${from}. To edit it, choose it again in File > Open Recent and upgrade it to ${to}.`;
 /** The banner text after Restore backup. */
-export const restoredBackupMessage = from => `This workspace was restored from a backup and is on OpenDoc ${from} again. It stays read-only here; open it again to upgrade it.`;
+export const restoredBackupMessage = from => `This workspace was restored from a backup and is on OpenDoc ${from} again. It stays read-only here until you choose it again in File > Open Recent and upgrade it.`;
 
 /** How a workspace's format number compares with the one the app's CLI writes: 'older', 'equal' or 'newer'. */
 export const compareFormat = (workspace, app) => workspace < app ? 'older' : workspace > app ? 'newer' : 'equal';

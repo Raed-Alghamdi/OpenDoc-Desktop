@@ -314,8 +314,8 @@ test.describe.serial('a folder the app opened without a marker is left as it was
 
 const patchMessage = 'This workspace is on OpenDoc 0.6.9, newer than the 0.6.1 in this app. Update the app to edit it.';
 const minorMessage = 'This workspace was upgraded by OpenDoc 0.7. Update the app to edit it.';
-const declinedMessage = 'You chose to open this workspace read-only. It is still on OpenDoc 0.5.0; upgrade it to 0.6.1 to edit it.';
-const restoredMessage = 'This workspace was restored from a backup and is on OpenDoc 0.5.0 again. It stays read-only here; open it again to upgrade it.';
+const declinedMessage = 'You chose to open this workspace read-only. It is still on OpenDoc 0.5.0. To edit it, choose it again in File > Open Recent and upgrade it to 0.6.1.';
+const restoredMessage = 'This workspace was restored from a backup and is on OpenDoc 0.5.0 again. It stays read-only here until you choose it again in File > Open Recent and upgrade it.';
 
 /** What the page sees of the service: the session (does it say read-only?) and what a write (a logo upload) gets. */
 async function pageView(page) {
@@ -342,6 +342,27 @@ async function expectReadOnly(app, workspace, reason, message) {
   expect(view.body).toMatchObject({ code: 'workspace-read-only', error: message });
   expect((await desktopRecord(workspace)).readOnly).toEqual({ reason, message });
 }
+
+test('a workspace opened read-only is asked about again when it is opened again, and stays read-only until the user says Upgrade', async () => {
+  test.setTimeout(600_000);
+  const workspace = await newWorkspace('reopen');
+  await setPin(workspace, '0.5.0');
+  const { app, picker } = await pickerApp({ native: { messageChoice: { 'Upgrade this workspace?': 'Open read-only' } } });
+  try {
+    await chooseInPicker(app, picker, workspace);
+    await opened(app, workspace);
+    await libraryReady(workspaceWindow(app));
+    await openByMenu(app, workspace);
+    await expect.poll(async () => (await asked(app, 'Upgrade this workspace?')).length).toBe(2);
+    await expect(workspaceWindow(app).locator('.read-only-banner')).toHaveText(declinedMessage);
+    await setNative(app, { messageChoice: { 'Upgrade this workspace?': 'Upgrade' } });
+    await openByMenu(app, workspace);
+    await waitFor(async () => (await pinOf(workspace)) === pin('0.6.1') && await desktopRecord(workspace).then(record => !record.readOnly, () => false), { timeout: 300_000, what: 'the upgraded workspace to be open' });
+    await libraryReady(workspaceWindow(app));
+    await expect(workspaceWindow(app).locator('.read-only-banner')).toHaveCount(0);
+    expect((await asked(app, 'Upgrade this workspace?')).length).toBe(3);
+  } finally { await app.close(); }
+});
 
 test.describe.serial('read-only rows open read-only for real', () => {
   test.describe.configure({ timeout: 600_000 });

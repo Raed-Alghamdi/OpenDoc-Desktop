@@ -41,7 +41,7 @@ import { cleanPartials, deleteBackup, inspectBackup, journalName, listBackups, r
 import { inUseProblem } from './workspace/in-use.mjs';
 import { initFailure, newFolderProblem } from './workspace/new-folder.mjs';
 import { folderGoneMessage, whenWorkspaceFile, workspaceFile } from './workspace/presence.mjs';
-import { prepareWorkspace } from './workspace/prepare.mjs';
+import { prepareWorkspace, upgradeQuestion } from './workspace/prepare.mjs';
 import { removeCreatedOpendocFolders, snapshotOpendocFolders } from './workspace/created-folders.mjs';
 import { readOnlySupported, readRuntimeInfo } from './workspace/runtime-info.mjs';
 import { WorkspaceWindow, createPickerWindow, createShellWindow, followTheme, guardAllContents, whenShown } from './windows.mjs';
@@ -319,13 +319,24 @@ export class DesktopShell {
     try {
       try { root = await realpath(resolve(input)); } catch { return { ok: false, code: 'missing', message: `The folder ${input} was not found.`, path: input }; }
       if (!(await this.#isWorkspace(root)) && !(await this.#hasPackage(root))) return { ok: false, code: 'not-a-workspace', message: `${root} is not an OpenDoc workspace. A workspace has a package.json that pins OpenDoc and, on this device, a .opendoc/workspace.json file; create a new one instead.`, path: root };
-      if (this.current?.root === root) { this.#focus(); return { ok: true }; }
+      // Opened again while it is read-only for want of an upgrade: that is asked about again, as its banner says.
+      const again = this.current?.root === root && ['declined-upgrade', 'restored-backup'].includes(this.current.readOnly?.reason);
+      if (this.current?.root === root && !again) { this.#focus(); return { ok: true }; }
       this.early?.opens(root);
       await this.#whenRuntimeReady(signal);
       if (signal.aborted) return { ok: false, canceled: true };
       if (this.runtimeProblem) return { ok: false, code: 'runtime-unavailable', message: this.runtimeProblem, path: root };
       const runtime = await readRuntimeInfo(this.runtime);
       if (!runtime.ok) return { ok: false, code: 'no-runtime', message: runtime.message, path: root };
+      let upgradeAnswer = null;
+      if (again) {
+        const question = await upgradeQuestion(root, runtime);
+        const answer = question && await this.#workspaceUi(root, opening).askUpgrade({ ...question, offerRemember: !(await upgradesWithoutAsking(this.config)) });
+        if (answer?.choice !== 'upgrade') { this.#focus(); return { ok: true }; } // it stays open as it is
+        upgradeAnswer = answer;
+        left = true; // the upgrade needs the folder to itself
+        if (!(await this.#leaveCurrent())) return { ok: false, canceled: true };
+      }
 
       // Check the workspace before letting go of the one that is open.
       const busy = await inUseProblem(root);
@@ -347,7 +358,7 @@ export class DesktopShell {
         upgradeWithoutAsking: await upgradesWithoutAsking(this.config), justRestored: opening.justRestored,
         replaceReal: path => this.#replaceModules(path),
         runCli: (args, options) => runCli(this.runtime, args, options),
-        ui: this.#workspaceUi(root, opening), dataDir: this.dataDir, signal, log: line => console.log(`[workspace] ${line}`),
+        ui: { ...this.#workspaceUi(root, opening), ...(upgradeAnswer ? { askUpgrade: async () => upgradeAnswer } : {}) }, dataDir: this.dataDir, signal, log: line => console.log(`[workspace] ${line}`),
       });
       if (!prepared.ok) {
         await lock.release().catch(() => {});

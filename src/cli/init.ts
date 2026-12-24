@@ -62,7 +62,7 @@ async function copyContents(source: string, destination: string) {
 
 /** What the agent files say about updates and starting, where the desktop app provides the runtime. */
 const managedText = (text: string) => text
-  .replace(' Start the app with `npx opendoc start`; check authoring', ' Open this folder in opendoc-desktop; check authoring')
+  .replace(' Start the app with `npx opendoc start`; check authoring', ' Open this folder in OpenDoc Desktop; check authoring')
   .replace('Runtime updates use `npx opendoc update` after stopping OpenDoc with Ctrl+C.', 'The OpenDoc desktop app provides the runtime: update the app, not this workspace.')
   .replace('Runtime updates use `npx opendoc update` and preserve', 'The OpenDoc desktop app provides the runtime: update the app, not this workspace. Updates preserve');
 

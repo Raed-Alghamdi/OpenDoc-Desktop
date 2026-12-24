@@ -239,7 +239,7 @@ A failed command with `--json` prints one object on standard output (the text of
 | `workspace-invalid` | The folder is not an initialized workspace, or its marker, format or edition is not supported. |
 | `installation-invalid` | The workspace's installed OpenDoc is missing or does not match its pin. |
 | `workspace-locked` | Another OpenDoc command holds the workspace, or its lock is unreadable. |
-| `desktop-owns-workspace` | opendoc-desktop has the workspace open and the command needs it closed. |
+| `desktop-owns-workspace` | OpenDoc Desktop has the workspace open and the command needs it closed. |
 | `service-running` | The browser edition's service is running and the command needs it stopped. |
 | `service-unavailable` | The recorded service did not answer. |
 | `owner-shutting-down` | The previous OpenDoc session is still finishing its shutdown. |
@@ -288,7 +288,7 @@ Commands that only read, or that write the workspace's own files (`create`, `doc
 | `packs install` | Installs | Refuses: stop OpenDoc first | Refuses: use Import in the app, or close it |
 | `update` (one that would install) | Installs | Refuses until the service is stopped | Refuses: update the app instead |
 | `update --check` | Reports the available versions | Reports them | Reports them; in a workspace the app manages (see Update) it says so instead |
-| `start` | Starts the service | Reuses the running service | Refuses: the workspace is open in opendoc-desktop |
+| `start` | Starts the service | Reuses the running service | Refuses: the workspace is open in OpenDoc Desktop |
 | `stop` | Reports that nothing is running | Stops the service | Refuses: close opendoc-desktop |
 | `status` | `running: false` | `mode: "service"` | `mode: "desktop"` |
 | `review --export` | Works | Works | Works |
@@ -305,7 +305,7 @@ opendoc-desktop opens a workspace read-only when a newer version of OpenDoc made
 
 Commands that read, render or export keep working: every `list`, `inspect`, `show`, `find`, `trash` and `block` subcommand, `check`, `review`, `export` and `export history`, `templates check|preview`, `themes check|preview`, `media check`, `packs export` and `packs inspect`, `create --list`, `update --check`, `context`, `status`, `stop`, `start` and `help`. Every other command, such as `create`, `comments add`, `history restore` and `packs install`, is refused, and so is any command added later until someone decides it is safe. For the reasons `declined-upgrade` and `restored-backup`, only the open app holds the workspace read-only: once it quits, the commands write again.
 
-A workspace made by an older minor version than the app is the app's to upgrade. Commands that open it stop with "This workspace was made with OpenDoc <old> and this app has <new>. Open this workspace in opendoc-desktop to upgrade it." (code `failed`, exit status 1). `--version` still answers.
+A workspace made by an older minor version than the app is the app's to upgrade. Commands that open it stop with "This workspace was made with OpenDoc <old> and this app has <new>. Open this workspace in OpenDoc Desktop to upgrade it." (code `failed`, exit status 1). `--version` still answers.
 
 ### Every command
 
@@ -392,7 +392,7 @@ A workspace made by an older minor version than the app is the app's to upgrade.
 | `update` | Check for, or explicitly install, a compatible OpenDoc version. |
 | `context` | Show what the OpenDoc app has selected. Normal OpenDoc only. |
 | `status` | Show whether OpenDoc is running for this workspace. Normal OpenDoc only. |
-| `stop` | Stop the OpenDoc service started with opendoc start; it does not stop opendoc-desktop. Normal OpenDoc only. |
+| `stop` | Stop the OpenDoc service started with opendoc start; it does not stop OpenDoc Desktop. Normal OpenDoc only. |
 
 ## Update
 

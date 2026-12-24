@@ -579,7 +579,7 @@ test('update beside the desktop app says to update the app, before staging anyth
   await fixture(async (root, container) => {
     await appRecord(root, process.pid);
     const before = await snapshot(root), executor = fakeNpm();
-    await assert.rejects(updateWorkspace(root, {}, executor), /open in opendoc-desktop\. Update the app instead\..*delete \.opendoc\/desktop\.json/);
+    await assert.rejects(updateWorkspace(root, {}, executor), /open in OpenDoc Desktop\. Update the app instead\..*delete \.opendoc\/desktop\.json/);
     assert.deepEqual(await snapshot(root), before);
     assert.deepEqual(executor.calls.map(call => call.args[0]), ['view'], 'Only the registry lookup ran; nothing was installed.');
     assert.deepEqual(await readdir(container), ['workspace']);
@@ -593,7 +593,7 @@ test('an app that opens the workspace while dependencies install blocks final ac
     let expected: Awaited<ReturnType<typeof snapshot>> | undefined;
     await assert.rejects(updateWorkspace(root, {}, {
       ...fakeNpm(), beforeActivate: async () => { await appRecord(root, process.pid); expected = await snapshot(root); },
-    }), /open in opendoc-desktop\. Update the app instead\..*delete \.opendoc\/desktop\.json/);
+    }), /open in OpenDoc Desktop\. Update the app instead\..*delete \.opendoc\/desktop\.json/);
     assert.deepEqual(await snapshot(root), expected);
   });
 });

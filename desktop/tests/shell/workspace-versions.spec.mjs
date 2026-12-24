@@ -545,12 +545,12 @@ test.describe.serial('the CLI next to the app: check works, a write is refused w
       expect(write.code).not.toBe(0);
       expect(write.text).toContain('workspace-read-only');
       expect(write.text).toContain(declinedMessage);
-      expect(write.text).not.toContain('Open this workspace in opendoc-desktop to upgrade it.');
+      expect(write.text).not.toContain('Open this workspace in OpenDoc Desktop to upgrade it.');
     } finally { await app.close(); }
     expect(await exists(join(workspace, '.opendoc', 'desktop.json'))).toBe(false);
     const after = await writeAttempt(workspace, home);
     expect(after.code).not.toBe(0);
-    expect(after.text).toContain('Open this workspace in opendoc-desktop to upgrade it.');
+    expect(after.text).toContain('Open this workspace in OpenDoc Desktop to upgrade it.');
     expect(after.text).not.toContain('workspace-read-only');
     await lock.unchanged();
     expect(await waitForNoElectron(5000)).toEqual([]);
@@ -567,7 +567,7 @@ test.describe.serial('the CLI next to the app: check works, a write is refused w
       expect(app.kind === 'readonly' ? app.reason : app.kind, `the app's answer for ${version}`).toBe(expected);
       const result = await writeAttempt(workspace, home);
       if (expected === 'open') { expect(result.text, version).not.toMatch(/workspace-read-only|desktop to upgrade|opendoc-desktop to upgrade/); }
-      else if (expected === 'upgrade') expect(result.text, version).toContain('Open this workspace in opendoc-desktop to upgrade it.');
+      else if (expected === 'upgrade') expect(result.text, version).toContain('Open this workspace in OpenDoc Desktop to upgrade it.');
       else { expect(result.text, version).toContain('workspace-read-only'); expect(result.text, version).toContain(app.message); }
       const check = await cli(workspace, ['check'], home);
       if (expected === 'upgrade') expect(check.code, version).not.toBe(0); else expect(check.code, `${version}: ${check.text}`).toBe(0);

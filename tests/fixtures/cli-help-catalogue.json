@@ -2220,7 +2220,7 @@
       "path": [
         "stop"
       ],
-      "summary": "Stop the OpenDoc service started with opendoc start; it does not stop opendoc-desktop.",
+      "summary": "Stop the OpenDoc service started with opendoc start; it does not stop OpenDoc Desktop.",
       "args": [],
       "options": [],
       "json": true

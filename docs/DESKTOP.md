@@ -275,7 +275,7 @@ A workspace's OpenDoc version is the `opendoc` pin in its `package.json` (`npm:@
 
 Read-only means a banner at the top, and no edits: documents, themes, templates, assets, comments, history and the pin cannot be changed. You can still read, search, present, preview and export. The buttons and menu items that would start something new, or send your agent to work here, are not offered. An agent you start yourself is told no by the `opendoc` command, but nothing stops it from editing a file.
 
-The `opendoc` command applies the same table: where the app would upgrade, it says "open this workspace in opendoc-desktop to upgrade it" and never tells you to run `npm install`.
+The `opendoc` command applies the same table: where the app would upgrade, it says "open this workspace in OpenDoc Desktop to upgrade it" and never tells you to run `npm install`.
 
 ### An upgrade
 

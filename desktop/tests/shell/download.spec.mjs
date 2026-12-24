@@ -37,9 +37,18 @@ test('a copy that cannot be written is said, with a way to choose another folder
   await download();
   await waitFor(async () => (await questions()).length === 1, { what: 'the message' });
   const [question] = await questions();
-  expect(question.message).toBe('Meeting notes.pdf was not saved.');
+  expect(question.message).toBe('\u200e\u2068Meeting notes.pdf\u2069 was not saved.');
   expect(question.detail).toBe('You do not have permission to write to that folder.');
   expect(question.buttons).toEqual(['Choose another folder', 'Cancel']);
+});
+
+test('an Arabic file name does not turn the sentence around', async () => {
+  // GTK takes a line's direction from its first letter, so the name is marked off and the line starts left to right.
+  const name = 'محضر الاجتماع.pdf';
+  await setNative(app, { saveDialog: { canceled: false, filePath: join(locked, name) }, messageChoice: 'Cancel' });
+  await download();
+  await waitFor(async () => (await questions()).length === 2, { what: 'the message' });
+  expect((await questions())[1].message).toBe(`\u200e\u2068${name}\u2069 was not saved.`);
 });
 
 test('choosing another folder asks where again, and saves there', async () => {

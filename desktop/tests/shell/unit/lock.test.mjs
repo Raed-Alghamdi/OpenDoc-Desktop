@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -113,4 +113,30 @@ test('a lock the app left is said as the app closing unexpectedly, not as a comm
   await assert.rejects(acquireWorkspaceLock(root), { code: 'stale-lock', byApp: true, message: 'OpenDoc Desktop closed unexpectedly while it had this workspace open.' });
   await writeFile(join(root, '.opendoc', 'update.lock'), JSON.stringify({ pid: 2 ** 22 - 3, id: 'x' }));
   await assert.rejects(acquireWorkspaceLock(root), { byApp: false, message: /OpenDoc command stopped/ });
+});
+
+test('a lock that was let go of while its folder was somewhere else is no obstacle when the folder is back', async () => {
+  const root = await workspace();
+  const lock = await acquireWorkspaceLock(root);
+  await rename(root, `${root}-away`);
+  await lock.release();
+  await rename(`${root}-away`, root);
+  const again = await acquireWorkspaceLock(root);
+  await assert.rejects(acquireWorkspaceLock(root), { code: 'locked' }); // this one is held
+  await again.release();
+  await assert.rejects(readFile(lockPath(root)), { code: 'ENOENT' });
+});
+
+test('a lock with the number of this process that it did not make is from before it started: stale, and cleared on request', async () => {
+  const root = await workspace();
+  await mkdir(join(root, '.opendoc'));
+  await writeFile(lockPath(root), JSON.stringify({ pid: process.pid, id: 'from-before', app: true }));
+  await assert.rejects(acquireWorkspaceLock(root), { code: 'stale-lock', byApp: true });
+  assert.equal(await clearStaleWorkspaceLock(root), 'cleared');
+});
+
+test('a folder that is gone is not made again by taking its lock', async () => {
+  const root = join(await workspace(), 'moved-away');
+  await assert.rejects(acquireWorkspaceLock(root), error => error instanceof WorkspaceLockError && error.code === 'missing' && error.message === `The folder ${root} was not found.`);
+  await assert.rejects(access(root), { code: 'ENOENT' });
 });

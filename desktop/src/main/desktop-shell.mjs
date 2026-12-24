@@ -335,6 +335,7 @@ export class DesktopShell {
         const question = await upgradeQuestion(root, runtime);
         const answer = question && await this.#workspaceUi(root, opening).askUpgrade({ ...question, offerRemember: !(await upgradesWithoutAsking(this.config)) });
         if (answer?.choice !== 'upgrade') { this.#focus(); return { ok: true }; } // it stays open as it is
+        if (!(await this.#isWorkspace(root)) && !(await this.#hasPackage(root))) return { ok: false, canceled: true }; // it went away meanwhile, which #folderGone says
         upgradeAnswer = answer;
         left = true; // the upgrade needs the folder to itself
         if (!(await this.#leaveCurrent())) return { ok: false, canceled: true };

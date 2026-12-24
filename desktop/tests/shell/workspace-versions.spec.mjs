@@ -4,7 +4,7 @@
 // tmp/shell-tests, never in the real data folder.
 import { expect, test } from '@playwright/test';
 import { createRequire } from 'node:module';
-import { lstat, mkdir, readFile, readdir, readlink, realpath, rm, symlink, writeFile, chmod } from 'node:fs/promises';
+import { access, lstat, mkdir, readFile, readdir, readlink, realpath, rm, symlink, writeFile, chmod } from 'node:fs/promises';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -385,6 +385,29 @@ test('an upgrade asked about again that cannot be made ends on the picker, which
     await chmod(backups, 0o700).catch(() => {});
     await app.close();
   }
+});
+
+test('a folder that goes away while its upgrade is asked about again is not made again, and the picker says that it is gone', async () => {
+  const workspace = await newWorkspace('reopen-gone');
+  await setPin(workspace, '0.5.0');
+  const { app, picker } = await pickerApp({ native: { messageChoice: { 'Upgrade this workspace?': 'Open read-only' } } });
+  try {
+    await chooseInPicker(app, picker, workspace);
+    await opened(app, workspace);
+    await libraryReady(workspaceWindow(app));
+    await setNative(app, { messageChoice: { 'Upgrade this workspace?': 'Upgrade' } });
+    await app.evaluate(({ dialog }, folder) => {
+      const answer = dialog.showMessageBox;
+      dialog.showMessageBox = async (...args) => {
+        if (args.at(-1).title === 'Upgrade this workspace?') process.getBuiltinModule('node:fs').renameSync(folder, `${folder}-moved`);
+        return answer(...args);
+      };
+    }, workspace);
+    await openByMenu(app, workspace);
+    const chooser = await waitFor(() => app.windows().find(window => window.url().startsWith('app://shell/picker.html')), { timeout: 60_000, what: 'the picker' });
+    await expect(chooser.getByText('The workspace folder is no longer there')).toBeVisible();
+    await expect(access(workspace)).rejects.toThrow();
+  } finally { await app.close(); }
 });
 
 test.describe.serial('read-only rows open read-only for real', () => {

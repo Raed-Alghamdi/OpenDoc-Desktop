@@ -241,6 +241,8 @@ test('a rehearsal never writes main or a real tag: fake upstream patch, minor an
   const patch = run('patch');
   assert.deepEqual([patch.action, patch.kind, patch.version, patch.rehearsal, patch.tag, patch.mirrorBranch], ['check', 'patch', '0.6.2', true, 'dryrun-desktop-v0.6.2-1', rehearsalMirror('91')]);
   assert.equal(ref(w.origin, `refs/heads/${rehearsalMirror('91')}`), git(w.origin, 'rev-parse', 'refs/heads/test/fake-upstream-patch'));
+  // Named apart from a real run's candidate, so that the tidying of one never reaches the other.
+  assert.equal(patch.candidateBranch, 'watch-rehearsal/v0.6.2-r91');
   const minor = run('minor');
   assert.deepEqual([minor.action, minor.kind, minor.version], ['check', 'minor', '0.7.0']);
   const conflict = run('conflict');

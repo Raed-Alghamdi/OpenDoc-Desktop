@@ -248,7 +248,7 @@ test('the command line: decide, notes and report write the files and outputs the
     const run = (...args) => {
       const result = spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', env: { ...process.env, GITHUB_OUTPUT: outputs } });
       assert.equal(result.status, 0, result.stderr);
-      return Object.fromEntries(readFileSync(outputs, 'utf8').trim().split('\n').slice(-6).map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
+      return Object.fromEntries(readFileSync(outputs, 'utf8').trim().split('\n').map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
     };
     const decision = path.join(scratch, 'decision.json');
     const decided = run('decide', '--kind', 'patch', '--version', '0.6.2', '--build', '1', '--gate', 'true', '--verify', 'success', '--desktop', 'success', '--minor-published', 'true', '--rehearsal', 'false', '--out', decision);

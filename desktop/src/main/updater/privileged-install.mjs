@@ -29,7 +29,10 @@ export const keyRelativePath = join('updater', 'release-key.pem');
 const sourceKeyFile = fileURLToPath(new URL('../../../resources/updater/release-key.pem', import.meta.url));
 
 export const installCommands = {
-  deb: 'dpkg -i "$pkg" || apt-get install -f -y',
+  // apt-get takes the file itself: with a dependency it cannot get, it changes nothing and fails. `dpkg -i` followed by
+  // `apt-get install -f -y` removed the app in that case, and exited 0.
+  deb: `if command -v apt-get >/dev/null 2>&1; then apt-get install -y --reinstall --no-install-recommends --no-remove "$pkg"
+  else dpkg -i "$pkg"; fi`,
   rpm: `if command -v zypper >/dev/null 2>&1; then zypper --non-interactive --no-refresh install --allow-unsigned-rpm -f "$pkg"
   elif command -v dnf >/dev/null 2>&1; then dnf install --nogpgcheck -y "$pkg"
   elif command -v yum >/dev/null 2>&1; then yum install --nogpgcheck -y "$pkg"

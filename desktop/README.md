@@ -500,7 +500,7 @@ If the signature cannot be had then, "Restart to Update" tries once more. If it 
 
 1. checks the file's SHA-512 again as root (the checksum comes from the metadata the app already verified);
 2. checks the signature against the release public key with `openssl pkeyutl -verify -pubin -inkey release-key.pem -rawin`;
-3. runs `dpkg -i` (and `apt-get install -f -y` to settle dependencies), the `zypper`, `dnf`, `yum` or `rpm` equivalent, or `pacman -U --noconfirm`.
+3. runs `apt-get install` on the file (`dpkg -i` where there is no apt-get; apt changes nothing when it cannot get a dependency), the `zypper`, `dnf`, `yum` or `rpm` equivalent, or `pacman -U --noconfirm`.
 
 Exit codes of the helper:
 

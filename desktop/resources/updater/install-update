@@ -58,7 +58,8 @@ command -v openssl >/dev/null 2>&1 || { echo 'opendoc-desktop: openssl is needed
 (
   case $ext in
     deb)
-      dpkg -i "$pkg" || apt-get install -f -y
+      if command -v apt-get >/dev/null 2>&1; then apt-get install -y --reinstall --no-install-recommends --no-remove "$pkg"
+      else dpkg -i "$pkg"; fi
       ;;
     rpm)
       if command -v zypper >/dev/null 2>&1; then zypper --non-interactive --no-refresh install --allow-unsigned-rpm -f "$pkg"

@@ -132,7 +132,7 @@ export function Reader({
   const bars = useRef<HTMLDivElement>(null);
   const composingText = useRef(false);
   const componentTrigger = useRef<HTMLElement | null>(null);
-  const readingPosition = useRef<{ blockId: string; offset: number } | null>(null);
+  const readingPosition = useRef<{ blockId: string; top: number; width: number } | null>(null);
   const previousPreview = useRef({ hash: artifact?.hash, revision: state.revision });
   const sheetLayout = useSyncExternalStore(subscribeSheetLayout, sheetLayoutNow, () => false);
   // The side panel reopens on its last tab, except as a bottom sheet over a newly opened document.
@@ -285,11 +285,9 @@ export function Reader({
     const anchor = readingPosition.current;
     if (anchor) {
       const frame = requestAnimationFrame(() => {
-        const fragmentPage = pages.findIndex(item => item.fragments.some(fragment => fragment.id === anchor.blockId));
-        const container = scroll.current;
-        const sheet = container?.querySelector<HTMLElement>(`[data-sheet="${fragmentPage + 1}"] .pdf-page`);
-        const fragment = pages[fragmentPage]?.fragments.find(item => item.id === anchor.blockId);
-        if (container && sheet && fragment) container.scrollTop += sheet.getBoundingClientRect().top + fragment.y * pageWidth(fragmentPage) / pages[fragmentPage].width - container.getBoundingClientRect().top - anchor.offset;
+        const now = blockPosition(anchor.blockId);
+        // By what the block moved: what was scrolled since stays, and useReaderPlace kept the place through another size.
+        if (now && Math.abs(now.width - anchor.width) < 1) scroll.current!.scrollTop += now.top - anchor.top;
         readingPosition.current = null;
       });
       return () => cancelAnimationFrame(frame);
@@ -605,12 +603,18 @@ export function Reader({
     setEditor(null); forgetOpenEditor();
     returnFocus.current = 'edit';
   }
-  function rememberReadingPosition(blockId: string) {
+  /** How far down the document a block stands, and how wide its page is drawn. */
+  function blockPosition(blockId: string) {
     const container = scroll.current;
     const index = pages.findIndex(item => item.fragments.some(fragment => fragment.id === blockId));
-    const sheet = container?.querySelector<HTMLElement>(`[data-sheet="${index + 1}"] .pdf-page`);
+    const sheet = container?.querySelector(`[data-sheet="${index + 1}"] .pdf-page`)?.getBoundingClientRect();
     const fragment = pages[index]?.fragments.find(item => item.id === blockId);
-    if (container && sheet && fragment) readingPosition.current = { blockId, offset: sheet.getBoundingClientRect().top + fragment.y * pageWidth(index) / pages[index].width - container.getBoundingClientRect().top };
+    if (!container || !sheet || !fragment) return null;
+    return { width: sheet.width, top: container.scrollTop + sheet.top - container.getBoundingClientRect().top + fragment.y * sheet.width / pages[index].width };
+  }
+  function rememberReadingPosition(blockId: string) {
+    const position = blockPosition(blockId);
+    if (position) readingPosition.current = { blockId, ...position };
   }
   async function saveAll() {
     if (editError || mutationPending.current || composingText.current) return;

@@ -1,7 +1,7 @@
 // The place being read stays on screen while the pages change size: zoom, the wheel, the window, the side panel, the
 // end of a presentation. The page box and what agents are told name the page that is really there.
 import { expect, test } from '@playwright/test';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { launchApp, newProfile, newWorkspace, stubNative } from './support/app.mjs';
 import { libraryReady, readJson, slow } from './support/helpers.mjs';
@@ -242,6 +242,42 @@ test.describe.serial('the reading place', () => {
     await expect(box()).toHaveValue('6');
     await zoom('Fit width');
     await expect(box()).toHaveValue('6');
+  });
+
+  test('a new render leaves the reader where they are by then, not where they were at the edit', async () => {
+    const file = join(workspace, 'documents/long-report/index.tsx');
+    const down = pixels => page.locator('.reader-scroll').evaluate((element, by) => { element.scrollTop += by; }, pixels);
+    const rendered = async change => {
+      const before = (await readJson(join(workspace, '.opendoc', 'current.json'))).renderHash;
+      await change();
+      await expect.poll(async () => (await readJson(join(workspace, '.opendoc', 'current.json'))).renderHash, slow).not.toBe(before);
+      await frames(page);
+    };
+    // Text typed on page 6 waits while page 20 is read, and an agent changes page 25.
+    await goTo(6);
+    await page.locator('[data-sheet="6"] .text-component').nth(1).click();
+    await page.getByRole('button', { name: 'Edit selected text' }).click();
+    const field = page.getByLabel('Text correction');
+    await field.fill(`Again. ${await field.inputValue()}`);
+    await page.getByRole('button', { name: 'Done' }).click();
+    await goTo(20);
+    await down(300);
+    await frames(page);
+    let there = await place(page);
+    await rendered(async () => writeFile(file, (await readFile(file, 'utf8')).replace('Part 25<', 'Part 25, changed<')));
+    expect(await place(page)).toEqual(there);
+    // Saved, and read on at once.
+    await page.getByRole('button', { name: 'Refresh draft' }).click();
+    await rendered(async () => { await page.getByRole('button', { name: /^Save all/ }).click(); await down(500); there = await place(page); });
+    expect(await place(page)).toEqual(there);
+    // Taken back, with a notch of the wheel at once.
+    await page.getByRole('button', { name: 'Document options' }).click();
+    await rendered(async () => { await page.getByRole('menuitem', { name: 'Undo saved changes' }).click(); await wheel(-1); });
+    const after = await place(page);
+    expect(after.width).not.toBe(there.width);
+    expect(after.sheet).toBe(there.sheet);
+    expect(Math.abs(after.down - there.down)).toBeLessThan(0.03);
+    await zoom('Fit width');
   });
 
   test('a slide stays in place, and the end of a presentation leaves the reader on its slide at any size', async () => {

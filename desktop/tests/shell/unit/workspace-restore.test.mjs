@@ -3,7 +3,7 @@
 // File contents are compared, not messages.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { chmod, lstat, mkdir, readFile, readdir, readlink, rm, symlink, truncate, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, readFile, readdir, readlink, realpath, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { createBackup, inspectBackups, listBackups, planRestore, recoverRestore, restoreBackup } from '../../../src/main/workspace/backup.mjs';
@@ -41,7 +41,7 @@ async function put(root, path, content) {
 const document = (title, body = 'one') => `export const meta: DocumentMeta = {\n  title: ${JSON.stringify(title)},\n  kind: 'memo',\n};\nexport default ${JSON.stringify(body)};\n`;
 
 async function fixture({ pin = '0.6.1', marker = true, ...options } = {}) {
-  const base = await scratch('restore');
+  const base = await realpath(await scratch('restore')); // as the app has it: a Mac's temporary folder is behind a link
   const root = join(base, 'Reports');
   await makeWorkspace(root, { pin, marker, documents: [], ...options });
   return { base, root, dataDir: join(base, 'data') };

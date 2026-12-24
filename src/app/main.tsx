@@ -355,7 +355,8 @@ function App() {
       </Suspense>
       </LoadBoundary>
     </main>
-    <CreateDocumentDialog open={creating} onOpenChange={setCreating} finalFocus={() => createOpener.current?.isConnected ? createOpener.current : true} preset={createPreset} projects={manifest.projects} themes={themes} themeFolders={themeOrganization.manifest} tags={tagState.manifest} generation={generation}
+    <CreateDocumentDialog open={creating} onOpenChange={setCreating} finalFocus={() => createOpener.current?.isConnected ? createOpener.current : true} preset={createPreset} projects={manifest.projects} themes={themes} themeFolders={themeOrganization.manifest} tags={tagState.manifest} generation={generation} connected={connected}
+      onSent={agent => { notifications.success(`Sent to ${agent}. Follow along in your terminal.`); }}
       onCopied={handoff => { if (loaded) recordHandoff({ ...handoff, knownIds: documents.map(document => document.id) }); }} />
     <ProjectDialog themes={themes} themeFolders={themeOrganization.manifest} open={Boolean(projectDialog)} project={projectDialog?.project ?? null} documentCount={documents.filter(document => document.projectId === projectDialog?.project?.id).length} connected={connected} onOpenChange={open => { if (!open) setProjectDialog(null); }} onSaved={saved => {
       setManifest(previous => ({ ...previous, projects: previous.projects.some(project => project.id === saved.id) ? previous.projects.map(project => project.id === saved.id ? saved : project) : [...previous.projects, saved] }));

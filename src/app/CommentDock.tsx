@@ -152,6 +152,6 @@ export function CommentDock({
       </div>}
       {footer}
     </div>
-    {openCount > 0 && agentPrompt && <CommentHandoff openCount={openCount} prompt={agentPrompt} />}
+    {openCount > 0 && agentPrompt && <CommentHandoff openCount={openCount} prompt={agentPrompt} connected={connected} />}
   </section>;
 }

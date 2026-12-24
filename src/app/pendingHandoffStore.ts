@@ -14,7 +14,7 @@ const storageKey = 'opendoc:pending-handoffs';
 
 export interface PendingHandoff {
   id: string;
-  /** When the prompt was copied, in milliseconds. */
+  /** When the prompt was first copied or sent, in milliseconds. */
   copiedAt: number;
   format: DocumentFormat;
   projectId?: string;
@@ -28,6 +28,9 @@ export interface PendingHandoff {
   knownIds: string[];
   documentId?: string;
   resolvedAt?: number;
+  /** The agent the app started with the prompt; absent for a copied one, and in cards an older version stored. */
+  sentTo?: 'claude' | 'codex';
+  sentAt?: number;
 }
 
 export type HandoffDocument = { id: string; projectId?: string | null; format?: DocumentFormat };

@@ -29,11 +29,13 @@
 .create-field.handoff-preview { min-width: 0; }
 .create-field.handoff-preview > .prompt-example { flex: 1; min-height: 240px; max-height: none; field-sizing: fixed; resize: none; overflow-y: auto; line-height: var(--body-leading); color: var(--ink); }
 
-.handoff-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
+.handoff-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
 .help-dialog .handoff-outcome { margin: 0; min-width: 0; font-size: var(--body-size); line-height: var(--body-leading); color: var(--muted); }
+.handoff-actions { display: flex; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; gap: 8px; max-width: 100%; }
+.help-dialog.agent-handoff-dialog p.agent-setup { flex-basis: 100%; justify-content: flex-end; }
 .agent-handoff-dialog .copy-prompt { flex-shrink: 0; min-width: 148px; }
 .agent-handoff-dialog .copy-prompt kbd { font: inherit; font-size: var(--tag-size); font-weight: 400; margin-inline-start: 2px; }
-.agent-handoff-dialog .comment-error { margin: 12px 0 0; }
+.help-dialog.agent-handoff-dialog p.comment-error { flex-basis: 100%; margin: 0; }
 
 @media (max-width: 760px) {
   .help-dialog.agent-handoff-dialog { padding: 28px 20px 20px; }
@@ -41,8 +43,20 @@
   .handoff-steps { gap: 8px 16px; }
   .handoff-layout { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .create-field.handoff-preview > .prompt-example { min-height: 180px; max-height: 40dvh; }
-  .handoff-footer { position: sticky; bottom: -20px; margin-bottom: -20px; padding-bottom: 20px; background: var(--popup-surface); flex-wrap: wrap; }
-  .agent-handoff-dialog .copy-prompt { width: 100%; }
+  .handoff-actions { width: 100%; }
+  .agent-handoff-dialog .copy-prompt, .handoff-actions .agent-send { flex: 1 1 200px; }
+  .handoff-actions .agent-send-main { flex: 1; justify-content: center; }
+  .help-dialog.agent-handoff-dialog p.agent-setup { justify-content: flex-start; }
+}
+
+/* The buttons stay in view while a long dialog scrolls under them, in a narrow window and in a low one. */
+@media (max-width: 760px), (max-height: 720px) {
+  .handoff-footer { position: sticky; bottom: -32px; margin: 16px 0 -32px; padding: 16px 0 20px; background: var(--popup-surface); box-shadow: -4px 0 var(--popup-surface), 4px 0 var(--popup-surface); }
+  /* What the keyboard moves to is not left behind the buttons. */
+  .help-dialog.agent-handoff-dialog { scroll-padding-bottom: 180px; }
+}
+@media (max-width: 760px) {
+  .handoff-footer { bottom: -20px; margin-bottom: -20px; }
 }
 
 /* Waiting cards sit between the page tools and the documents, where the result will land. */

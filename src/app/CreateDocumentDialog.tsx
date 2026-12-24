@@ -6,7 +6,9 @@ import { Button, Dialog, SelectControl } from "./ui";
 import { Icon } from "./ui/Icon";
 import "./handoffs.css";
 import { api } from "./api";
-import { createDocumentPrompt, type ProjectThemeChoice } from "./agentPrompts";
+import { createDocumentPrompt, withAppCommand, type ProjectThemeChoice } from "./agentPrompts";
+import { AgentSendButton, AgentSetupLine, useAgents, useAgentSend } from "./AgentSend";
+import type { AgentApp } from "./desktopBridge";
 import type { PendingHandoff } from "./pendingHandoffStore";
 import { projectDefaultTheme, type Project } from "../shared/projects";
 import type { TemplateItem } from "../shared/templates";
@@ -41,7 +43,7 @@ function rememberedProject(projects: Project[]) {
  * OpenDoc never authors documents itself: this dialog prepares a prompt for the user's own agent,
  * with the choices it should honor, and the library then waits for the result to appear.
  */
-export function CreateDocumentDialog({ open, onOpenChange, finalFocus, preset = {}, projects, themes = [], themeFolders, tags, generation = 0, onCopied }: {
+export function CreateDocumentDialog({ open, onOpenChange, finalFocus, preset = {}, projects, themes = [], themeFolders, tags, generation = 0, connected = true, onCopied, onSent }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Where focus goes when the dialog closes; by default, the element that had it before. */
@@ -53,7 +55,11 @@ export function CreateDocumentDialog({ open, onOpenChange, finalFocus, preset = 
   themeFolders?: ThemeFoldersManifest;
   tags?: TagsManifest;
   generation?: number;
+  connected?: boolean;
+  /** A prompt was copied, or sent to an agent (`sentTo`): the app starts waiting for the result. */
   onCopied?: (handoff: CopiedHandoff) => void;
+  /** It was sent: the dialog has closed and the app says so. */
+  onSent?: (agent: string) => void;
 }) {
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
@@ -66,6 +72,10 @@ export function CreateDocumentDialog({ open, onOpenChange, finalFocus, preset = 
   const handoffId = useRef('');
   const briefField = useRef<HTMLTextAreaElement>(null);
   const promptField = useRef<HTMLTextAreaElement>(null);
+  const { agents, chosen } = useAgents(open);
+  const agentSend = useAgentSend();
+  // With an agent to start, sending is the main action; without one the dialog is about copying.
+  const sendable = agents.length > 0;
 
   // Each opening starts from its entry point; an unsent brief survives closing by accident.
   useEffect(() => {
@@ -76,7 +86,7 @@ export function CreateDocumentDialog({ open, onOpenChange, finalFocus, preset = 
     setProjectId(preset.projectId ?? rememberedProject(projects));
     setThemeId(preset.themeId ?? projectDefault);
     setTemplate(preset.template);
-    setCopied(false); setError('');
+    setCopied(false); setError(''); agentSend.clear();
     // Presets are read once per opening; later catalog refreshes must not reset the user's choices.
   }, [open]);
   useEffect(() => {
@@ -94,7 +104,7 @@ export function CreateDocumentDialog({ open, onOpenChange, finalFocus, preset = 
   const missingDefault = Boolean(defaultId && themes.length && !defaultTheme);
   const projectThemes: ProjectThemeChoice[] = !explicitTheme && defaultTheme ? [{ format, id: defaultTheme.id, name: defaultTheme.name }] : [];
   const noun = format === 'presentation' ? 'presentation' : 'document';
-  const prompt = createDocumentPrompt({
+  const basePrompt = createDocumentPrompt({
     format,
     project,
     template: template && { id: template.id, name: template.name },
@@ -102,8 +112,9 @@ export function CreateDocumentDialog({ open, onOpenChange, finalFocus, preset = 
     projectThemes,
     brief,
   });
+  const prompt = sendable ? withAppCommand(basePrompt) : basePrompt;
   // A changed prompt needs copying again; the step strip and button say so.
-  useEffect(() => { setCopied(false); setError(''); }, [prompt]);
+  useEffect(() => { setCopied(false); setError(''); agentSend.clear(); }, [prompt]);
 
   function changeFormat(next: DocumentFormat) {
     setFormat(next);
@@ -113,21 +124,30 @@ export function CreateDocumentDialog({ open, onOpenChange, finalFocus, preset = 
     setProjectId(next);
     try { if (next) localStorage.setItem(lastProjectKey, next); } catch { /* A convenience only. */ }
   }
-  function record() {
+  function record(sentTo?: AgentApp['id']) {
     handoffId.current ||= `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     onCopied?.({
       id: handoffId.current, copiedAt: Date.now(), format, prompt, brief: brief.trim(),
       projectId: project?.id, projectName: project?.name,
       themeName: explicitTheme?.name ?? defaultTheme?.name, templateName: template?.name,
+      ...(sentTo ? { sentTo, sentAt: Date.now() } : {}),
     });
-    setCopied(true); setError('');
+    setError('');
+  }
+  async function send(agent: AgentApp) {
+    if (!connected || !await agentSend.send(agent, prompt)) return;
+    chosen(agent.id);
+    record(agent.id);
+    onOpenChange(false);
+    onSent?.(agent.name);
   }
   async function copy() {
-    try { await navigator.clipboard.writeText(prompt); record(); }
+    agentSend.clear();
+    try { await navigator.clipboard.writeText(prompt); record(); setCopied(true); }
     catch { setError("Copying isn’t available here. Select the prompt and copy it manually."); promptField.current?.focus(); promptField.current?.select(); }
   }
   function shortcutCopy(event: KeyboardEvent) {
-    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) { event.preventDefault(); void copy(); }
+    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) { event.preventDefault(); if (sendable) void send(agents[0]); else void copy(); }
   }
 
   const themeItems = [
@@ -146,7 +166,8 @@ export function CreateDocumentDialog({ open, onOpenChange, finalFocus, preset = 
     ...(template && !formatTemplates.some(item => item.id === template.id) ? [{ value: template.id, label: templateLabel(template.id, template.name) }] : []),
   ];
   const destination = project ? project.name : format === 'presentation' ? 'Presentations' : 'Documents';
-  const steps = ['Describe it', 'Copy the prompt', 'Paste into your agent'];
+  // Copying is still there beside sending; once copied, the steps are the ones for pasting.
+  const steps = sendable && !copied ? ['Describe it', 'Send it', 'Your agent writes it'] : ['Describe it', 'Copy the prompt', 'Paste into your agent'];
   const current = copied ? 2 : 0;
 
   return <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -200,15 +221,21 @@ export function CreateDocumentDialog({ open, onOpenChange, finalFocus, preset = 
           </div>
           <label className="create-field handoff-preview" htmlFor="create-prompt">
             <span>Prompt</span>
-            <textarea ref={promptField} id="create-prompt" className="prompt-example skill-invocation" readOnly value={prompt} onCopy={() => record()} />
+            <textarea ref={promptField} id="create-prompt" className="prompt-example skill-invocation" readOnly value={prompt} onCopy={() => { record(); setCopied(true); }} />
           </label>
         </div>
         <div className="handoff-footer">
-          <p className="handoff-outcome" aria-hidden="true">{copied ? `Copied. Paste it into your agent; ${destination} shows the ${noun} when it arrives.` : `Your ${noun} will appear in ${destination}.`}</p>
-          <Button className="primary copy-prompt" data-copied={copied || undefined} aria-keyshortcuts="Control+Enter Meta+Enter" onClick={() => void copy()}><Icon name={copied ? "check" : "copy"} size={16} />{copied ? "Copied" : "Copy prompt"}<kbd aria-hidden="true">{shortcut} Enter</kbd></Button>
+          {/* With the buttons, so it stays in view where they do in a small window. */}
+          {(error || agentSend.error) && <p className="comment-error" role="alert">{error || agentSend.error}</p>}
+          {/* Why Send is off is said here too: the banner that says so is behind the dialog. */}
+          <p className="handoff-outcome" aria-hidden={connected || !sendable || undefined}>{copied ? `Copied. Paste it into your agent; ${destination} shows the ${noun} when it arrives.` : sendable && !connected ? 'Connection lost. You can still copy the prompt.' : `Your ${noun} will appear in ${destination}.`}</p>
+          <div className="handoff-actions">
+            <Button className={`${sendable ? '' : 'primary '}copy-prompt`} data-copied={copied || undefined} aria-keyshortcuts={sendable ? undefined : "Control+Enter Meta+Enter"} onClick={() => void copy()}><Icon name={copied ? "check" : "copy"} size={16} />{copied ? "Copied" : "Copy prompt"}{!sendable && <kbd aria-hidden="true">{shortcut} Enter</kbd>}</Button>
+            <AgentSendButton agents={agents} sending={agentSend.sending} hint={connected ? undefined : 'Connection lost. Try again when OpenDoc is back.'} shortcut={`${shortcut} Enter`} onSend={agent => void send(agent)} />
+          </div>
+          {connected && !error && !agentSend.error && <AgentSetupLine agent={agents[0]} />}
         </div>
         <span className="sr-only" role="status">{copied ? `Prompt copied. Paste it into your agent. ${destination} shows the ${noun} when it arrives.` : ""}</span>
-        {error && <p className="comment-error" role="alert">{error}</p>}
       </Dialog.Popup>
     </Dialog.Portal>
   </Dialog.Root>;

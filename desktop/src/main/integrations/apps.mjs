@@ -23,7 +23,7 @@ export const appIds = apps.map(app => app.id);
 export const appById = id => apps.find(app => app.id === id) ?? null;
 
 /** The shell variables the module reads from the user's login shell. */
-export const loginVariables = ['PATH', ...apps.map(app => app.configVariable).filter(Boolean)];
+export const loginVariables = ['PATH', 'TERMINAL', ...apps.map(app => app.configVariable).filter(Boolean)];
 
 // What the integration files must contain; the copy step refuses a source that lacks any of them (a packaging step that drops
 // dot folders would otherwise install a marketplace that cannot be read).

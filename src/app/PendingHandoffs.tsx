@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { documentName, formatLabel, type DocumentSummary } from '../shared/types';
 import { textLang } from '../shared/language';
+import { agentName } from './agentChoice';
 import { briefExcerpt, dismissHandoff, type PendingHandoff } from './pendingHandoffStore';
 import { CommentTime } from './CommentTime';
 import { Button, IconButton } from './ui';
@@ -52,6 +53,8 @@ function HandoffCard({ handoff, document, now, showProject, onDismiss, onStatus 
     catch { setManual(true); }
   }
   const ready = Boolean(document);
+  // Cards stored by an older version, and copied prompts, do not say who got them.
+  const sentTo = handoff.sentTo === 'claude' || handoff.sentTo === 'codex' ? agentName(handoff.sentTo) : undefined;
   const excerpt = briefExcerpt(handoff.brief);
   const details = [formatLabel(handoff.format), handoff.themeName, handoff.templateName && `${handoff.templateName} template`, showProject && (handoff.projectName ?? 'Project to be chosen')].filter(Boolean) as string[];
   const titleId = `handoff-title-${handoff.id}`;
@@ -60,10 +63,10 @@ function HandoffCard({ handoff, document, now, showProject, onDismiss, onStatus 
     <div className="handoff-card-body">
       <p className="handoff-card-status" id={titleId}>{ready && document
         ? <>Ready: <bdi lang={textLang(documentName(document), document.language)}>{documentName(document)}</bdi></>
-        : 'Waiting for your agent'}</p>
+        : sentTo ? `Waiting for ${sentTo}` : 'Waiting for your agent'}</p>
       {/* The brief keeps its own direction but starts where the card's title does, as card titles do. */}
       {!ready && <p className="handoff-card-brief">{excerpt ? <bdi dir="auto" lang={textLang(excerpt)}>{excerpt}</bdi> : `A new ${handoff.format} with no brief`}</p>}
-      <p className="handoff-card-meta">{ready ? 'It updates here as your agent works' : details.map((detail, index) => <span key={detail}>{index > 0 && <span aria-hidden="true"> · </span>}<bdi>{detail}</bdi></span>)}<span aria-hidden="true"> · </span>{ready ? 'Arrived ' : 'Copied '}<CommentTime value={new Date(handoff.resolvedAt ?? handoff.copiedAt).toISOString()} now={now} /></p>
+      <p className="handoff-card-meta">{ready ? 'It updates here as your agent works' : details.map((detail, index) => <span key={detail}>{index > 0 && <span aria-hidden="true"> · </span>}<bdi>{detail}</bdi></span>)}<span aria-hidden="true"> · </span>{ready ? 'Arrived ' : sentTo ? `Sent to ${sentTo} ` : 'Copied '}<CommentTime value={new Date(handoff.resolvedAt ?? handoff.sentAt ?? handoff.copiedAt).toISOString()} now={now} /></p>
       {manual && <>
         <p className="comment-error" role="alert">Copying isn’t available here. Select the prompt and copy it manually.</p>
         <textarea ref={field} className="prompt-example handoff-card-prompt" aria-label="Prompt for your agent" readOnly rows={6} value={handoff.prompt} />
@@ -71,7 +74,7 @@ function HandoffCard({ handoff, document, now, showProject, onDismiss, onStatus 
     </div>
     <div className="handoff-card-actions">
       {ready && document ? <Button className="primary handoff-open" render={<a href={`#document/${document.id}`} />} nativeButton={false} onClick={() => dismissHandoff(handoff.id)}>Open</Button>
-        : <Button className="text-button" onClick={() => void copy()}><Icon name={copied ? 'check' : 'copy'} size={14} />{copied ? 'Copied' : 'Copy prompt again'}</Button>}
+        : <Button className="text-button" onClick={() => void copy()}><Icon name={copied ? 'check' : 'copy'} size={14} />{copied ? 'Copied' : sentTo ? 'Copy prompt' : 'Copy prompt again'}</Button>}
       <IconButton label="Dismiss" onClick={onDismiss}><Icon name="close" size={15} /></IconButton>
     </div>
   </li>;

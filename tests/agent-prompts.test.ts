@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyCommentsPrompt, createDocumentPrompt } from '../src/app/agentPrompts';
+import { appCommandLine, applyCommentsPrompt, createDocumentPrompt, withAppCommand } from '../src/app/agentPrompts';
+import { orderAgents } from '../src/app/agentChoice';
 
 test('creation prompts keep their workflow and add an optional brief as a delimited block', () => {
   const base = { format: 'document' as const, project: { id: 'client-work', name: 'Client work' }, template: { id: 'executive-brief', name: 'Executive brief' } };
@@ -64,4 +65,23 @@ test('creation prompts carry every combination of chosen format, project, theme,
       assert.doesNotMatch(prompt, /token|server\.json|https?:/i, label);
     }
   }
+});
+
+test('in the desktop app the prompt says to run opendoc where the guides say npx, ahead of the brief', () => {
+  for (const prompt of [createDocumentPrompt({ format: 'document', brief: 'Read this workspace’s AGENTS.md twice.' }), applyCommentsPrompt({ id: 'q2', name: 'تقرير', format: 'document' })]) {
+    const sent = withAppCommand(prompt).split('\n');
+    const guides = sent.findIndex(line => line.startsWith('Read this workspace’s AGENTS.md and'));
+    assert.equal(sent[guides + 1], appCommandLine);
+    assert.equal(sent.filter(line => line === appCommandLine).length, 1);
+    assert.equal(sent.filter(line => line !== appCommandLine).join('\n'), prompt);
+  }
+});
+
+test('the agent sent to last is offered first, while it can still be started', () => {
+  const claude = { id: 'claude' as const, name: 'Claude Code', connected: true };
+  const codex = { id: 'codex' as const, name: 'Codex', connected: false };
+  assert.deepEqual(orderAgents([claude, codex], null), [claude, codex]);
+  assert.deepEqual(orderAgents([claude, codex], 'codex'), [codex, claude]);
+  assert.deepEqual(orderAgents([claude], 'codex'), [claude]);
+  assert.deepEqual(orderAgents([], 'codex'), []);
 });

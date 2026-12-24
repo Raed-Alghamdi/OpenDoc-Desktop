@@ -45,3 +45,11 @@ export function applyCommentsPrompt({ id, name, format }: { id: string; name?: s
     presentation ? 'Deliver the reviewed PDF and editable PowerPoint.' : 'Deliver the reviewed PDF.',
   ].join('\n');
 }
+
+/** An app user has no `npx`: the app's own command is `opendoc`, and a workspace's guides are written for npm. */
+export const appCommandLine = 'Run `opendoc` wherever those guides say `npx opendoc`.';
+
+/** The prompt as the desktop app sends or copies it: the line about the command follows the one that names the guides. */
+export function withAppCommand(prompt: string) {
+  return prompt.replace(/^Read this workspace’s AGENTS\.md.*$/m, line => `${line}\n${appCommandLine}`);
+}

@@ -197,7 +197,7 @@ If you open a folder synced from another device (it has a `package.json` pinning
 - The app writes `.opendoc/desktop.json` in the workspace, so the `opendoc` command knows the app has it, and removes it when you quit or close the workspace.
 - A workspace in a folder or on a disk that cannot be written is not opened, and the app says so. Copy it to a folder you can write in and open the copy.
 - A workspace is open in only one place at a time. If a browser-edition `opendoc start` is running on the same folder, the app refuses and offers to run `opendoc stop`.
-- **File > Reveal Workspace** shows its folder in your file manager. **Help > Show Log** shows the service's log, the first place to look when something goes wrong.
+- **File > Show Workspace Folder** shows its folder in your file manager. **Help > Show Log** shows the service's log, the first place to look when something goes wrong.
 - **File > Close Workspace** (Ctrl+Shift+W, Cmd+Shift+W on macOS) closes the workspace and keeps the app open on "Choose a workspace", with the closed one selected, so Enter opens it again. The next start shows that screen too. Agents keep using the same default workspace.
 - Closing the window quits the app. The next start opens the workspace again.
 - Closing the workspace, closing the window or quitting while the page holds an unsaved text draft asks Leave or Stay. Stay keeps the window, the service and the draft.
@@ -672,11 +672,11 @@ The browser edition presents too, with the same button and keys.
 
 | Menu | Items |
 |---|---|
-| File | **New Document…** and **New Presentation…** (describe it for your agent, or choose a template); **Open Workspace…**, **New Workspace…** (a new or empty folder, made with the CLI's `init`), **Open Recent** and **Close Workspace**; **Import Design Pack…** (a `.opendoc.zip`); **Export…** and **Print…** for the open document (see [Printing](#printing)); **Reveal Workspace**; **Workspace Backups…**; Quit. |
+| File | **New Document…** and **New Presentation…** (describe it for your agent, or choose a template); **Open Workspace…**, **New Workspace…** (a new or empty folder, made with the CLI's `init`), **Open Recent** and **Close Workspace**; **Import Design Pack…** (a `.opendoc.zip`); **Export…** and **Print…** for the open document (see [Printing](#printing)); **Show Workspace Folder**; **Workspace Backups…**; Quit. |
 | Edit | Undo, copy, paste and the other standard items. In a document, **Find…**, **Find Next** and **Find Previous** (see [Find in a document](#find-in-a-document)). **Search All Documents…** goes to the library's search field, which also looks inside documents (see [Projects](PROJECTS.md#search)). |
 | View | Documents, Presentations, Templates, Themes, Media & Assets, and **Trash**, which lists deleted documents and restores them (see [Projects](PROJECTS.md#in-the-app)); **Present** (see [Present a presentation](#present-a-presentation)); zoom and full screen. There is no reload, and there are no developer tools. |
 | Window | Minimize and Close. |
-| Help | **Keyboard Shortcuts** (Ctrl+/, ⌘/ on macOS) lists the keys that work in the window; [**Report a Problem…**](#report-a-problem) and **Show Log**; a link to the original project. **About OpenDoc Desktop** shows the version, the build number and commit, and credits the original OpenDoc project with its link. |
+| Help | **Getting Started** shows the welcome again. **Keyboard Shortcuts** (Ctrl+/, ⌘/ on macOS) lists the keys that work in the window; [**Report a Problem…**](#report-a-problem) and **Show Log**; a link to the original project. **About OpenDoc Desktop** shows the version, the build number and commit, and credits the original OpenDoc project with its link. |
 
 An item with nothing to act on is gray: **Export…** without an open document, or **New Document…** without a workspace. The keys stand beside the items, and **Help > Keyboard Shortcuts** lists them all.
 
@@ -688,7 +688,7 @@ Where the install updates itself, the Help menu (the app menu on macOS) also has
 - the checkbox **Check for Updates Automatically**;
 - **Restart to Update**, while a downloaded update is waiting.
 
-**Connect AI Apps…** (see [AI apps](#ai-apps)) is the last item of the Help menu. On macOS it sits in the app menu after **Install Command-Line Tool…**.
+**Connect AI Apps…** (see [AI apps](#ai-apps)) stands under **Getting Started** in the Help menu, and **About OpenDoc Desktop** is last. On macOS it sits in the app menu after **Install Command-Line Tool…**.
 
 A right click in a text field offers Cut, Copy, Paste and Select All, and on selected words, Copy.
 

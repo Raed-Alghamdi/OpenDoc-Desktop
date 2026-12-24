@@ -27,6 +27,17 @@ const quit = app => app.evaluate(({ app: electron }) => { setImmediate(() => ele
 const fileMenu = (app, label) => app.evaluate(({ Menu }, name) => { Menu.getApplicationMenu().items.find(item => item.label === 'File').submenu.items.find(item => item.label === name).click(); }, label);
 
 const home = newHome('page-gone-home'); // one home, so that the next start finds what was kept
+/** Workspace Backups, with a backup of `workspace` that differs from it: its window, and the button that restores it. */
+async function withBackup(app, workspace) {
+  const { name } = await createBackup({ root: workspace, dataDir: app.dataFolder, from: '0.6.1', to: '0.6.1' });
+  await writeFile(join(workspace, 'assets', 'later.txt'), 'later');
+  await fileMenu(app, 'Workspace Backups…');
+  const list = await waitFor(() => app.windows().find(window => window.url() === 'app://shell/backups.html'), { what: 'the backups window' });
+  const restore = list.locator(`li[data-backup="${name}"]`).getByRole('button', { name: /^Restore/ });
+  await expect(restore).toBeVisible();
+  return { list, restore };
+}
+const closeWorkspaceWindow = app => app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows().find(window => window.webContents.getURL().startsWith('app://opendoc')).close(); });
 
 /** The end of a test: whatever is unsaved goes, so that no question keeps the app open. */
 async function leave(app) {
@@ -109,21 +120,34 @@ test('closing the window that a restore waits for ends the app', async () => {
   const { app, page } = await start(await newProfile('hang-restore-profile', { defaultWorkspace: workspace }));
   const child = app.process();
   try {
-    await createBackup({ root: workspace, dataDir: app.dataFolder, from: '0.6.1', to: '0.6.1' });
-    await writeFile(join(workspace, 'assets', 'later.txt'), 'later'); // something to restore
     await setNative(app, { messageChoice: 'Restore' });
-    await fileMenu(app, 'Workspace Backups…');
-    const list = await waitFor(() => app.windows().find(window => window.url() === 'app://shell/backups.html'), { what: 'the backups window' });
-    await expect(list.getByRole('button', { name: /^Restore/ })).toBeVisible();
+    const { restore } = await withBackup(app, workspace);
     await busy(page, 60_000);
-    await list.getByRole('button', { name: /^Restore/ }).click({ noWaitAfter: true });
+    await restore.click({ noWaitAfter: true });
     await waitFor(async () => (await nativeCalls(app)).messages.length === 1, { what: 'the question' });
     await new Promise(accept => setTimeout(accept, 1000));
-    await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows().find(window => window.webContents.getURL().startsWith('app://opendoc')).close(); });
+    await closeWorkspaceWindow(app);
     const ended = await waitForExit(child, 30_000);
     if (!ended) child.kill('SIGKILL'); // it takes no quit any more
     expect(ended, app.output.join('').slice(-2000)).toBe(true);
   } finally { await leave(app); }
+});
+
+test('the window closed while a backup of another workspace is being put back: that one opens then, as after any restore', async () => {
+  const hold = newHold(), other = await newWorkspace('restored-meanwhile');
+  const app = await launchApp({ profile: await newProfile('restored-meanwhile-profile', { defaultWorkspace: await newWorkspace('closed-meanwhile') }), args: hold.args, env: { HOME: home, ...hold.env } });
+  try {
+    await stubNative(app, { messageChoice: { 'Restore this backup?': 'Restore' } });
+    await libraryReady(await app.firstWindow());
+    const { list, restore } = await withBackup(app, other);
+    hold.hold('copy', other);
+    await restore.click({ noWaitAfter: true });
+    await expect(list.getByText('Keeping a copy of the files as they are').first()).toBeVisible(slow);
+    await closeWorkspaceWindow(app);
+    await waitFor(() => app.windows().length === 1, { what: 'the window to close' });
+    hold.let('copy');
+    await waitForOpen(other);
+  } finally { hold.let('copy'); await leave(app); }
 });
 
 test('a page that died is loaded again, the second time within a minute it is said, and the edits are there', async () => {

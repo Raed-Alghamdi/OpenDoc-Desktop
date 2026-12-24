@@ -551,11 +551,12 @@ export class DesktopShell {
     const current = this.current;
     if (!current) return true;
     this.switching = true;
+    const gone = current.window.window.isDestroyed(); // closed while a restore was writing, which refused the quit
     if (!(await current.window.requestClose())) { this.switching = false; return false; }
     this.current = null;
     this.leaving = (async () => { await left?.(); await this.#teardown(current); })(); // a quit and an open wait for this
     await this.leaving;
-    if (!current.window.quits) return true;
+    if (gone || !current.window.quits) return true;
     this.#quit();
     return false;
   }

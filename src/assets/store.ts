@@ -1,3 +1,4 @@
+import { opendocCommand } from '../shared/command';
 import { mkdir, readdir, writeFile, lstat, open, unlink, rm, realpath } from 'node:fs/promises';
 import { constants, lstatSync, unlinkSync, renameSync, readFileSync } from 'node:fs';
 import { resolve, relative } from 'node:path';
@@ -310,11 +311,11 @@ export class AssetStore {
       examples:
         kind === 'logo'
           ? [
-              `npx opendoc assets bind <document> logo ${id} --revision ${asset.revision}`,
+              `${opendocCommand()} assets bind <document> logo ${id} --revision ${asset.revision}`,
               '<Logo width={120} />',
               `<Logo variation="${asset.kind === 'logo' ? asset.variations[0].id : ''}" width={120} />`,
             ]
-          : [`npx opendoc assets bind <document> body-font ${id} --revision ${asset.revision}`],
+          : [`${opendocCommand()} assets bind <document> body-font ${id} --revision ${asset.revision}`],
     };
   }
   async createLogo(meta: Meta, file: UploadFile) {

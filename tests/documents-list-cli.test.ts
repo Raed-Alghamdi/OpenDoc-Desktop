@@ -198,3 +198,16 @@ test('beside opendoc-desktop, documents list and show read, even in a read-only 
   assert.equal(process.exitCode, 2);
   assert.equal(JSON.parse(lines.at(-1)!).code, 'usage');
 });
+
+test('under the desktop app the printed restore commands are ones that run there', async t => {
+  const f = await fixture();
+  Object.defineProperty(process.versions, 'electron', { value: '45.8.2', configurable: true });
+  t.after(async () => { delete (process.versions as Record<string, string | undefined>).electron; await f.cleanup(); });
+  const out = output(t);
+  await runDocumentsCli(['delete', 'proof'], f.root);
+  await runDocumentsCli(['trash'], f.root);
+  const printed = out.lines.join('\n');
+  assert.match(printed, /Restore with: opendoc documents restore /);
+  assert.match(printed, /Restore with opendoc documents restore <restore-id>/);
+  assert.doesNotMatch(printed, /npx/);
+});

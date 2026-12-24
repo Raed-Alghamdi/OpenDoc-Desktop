@@ -1,3 +1,4 @@
+import { opendocCommand } from '../shared/command';
 import { chmod, cp, lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { homedir } from 'node:os';
@@ -148,8 +149,8 @@ export async function runInit(args: string[]) {
     finally { prompt.close(); }
   }
   const result = await initializeWorkspace(destination);
-  if (edition === 'headless') console.log(values.json ? JSON.stringify(result) : `Created ${result.workspace}\nRead its AGENTS.md, then author, review, and deliver finished PDF or PowerPoint files with npx opendoc.`);
-  else if (values['no-start']) console.log(values.json ? JSON.stringify(result) : `Created ${result.workspace}\nOpen this folder in your coding agent.\nStart OpenDoc: npx opendoc start ${quote(result.workspace)}`);
+  if (edition === 'headless') console.log(values.json ? JSON.stringify(result) : `Created ${result.workspace}\nRead its AGENTS.md, then author, review, and deliver finished PDF or PowerPoint files with ${opendocCommand()}.`);
+  else if (values['no-start']) console.log(values.json ? JSON.stringify(result) : `Created ${result.workspace}\nOpen this folder in your coding agent.\nStart OpenDoc: ${opendocCommand()} start ${quote(result.workspace)}`);
   else {
     console.error(`Created ${result.workspace}. Open this folder in your coding agent.`);
     // Launch the installed runtime, including when init came from npm's temporary cache.

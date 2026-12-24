@@ -1,3 +1,4 @@
+import { opendocCommand } from '../shared/command';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -89,7 +90,7 @@ function searchText(query: string, { results, total, unsearched }: SearchAnswer)
   return [
     total ? `${counted(total, 'document contains', 'documents contain')} “${query}”${total > results.length ? `; the first ${results.length} follow` : ''}:` : `No document contains “${query}”.`,
     ...results.flatMap(result => [`${result.id}  ${result.name}  (${counted(result.matches, 'match', 'matches')})`, ...result.snippets.map(snippet => `  ${result.format === 'presentation' ? 'slide' : 'page'} ${snippet.page}: ${snippet.parts.map(part => part.text).join('')}`)]),
-    ...(missed ? [`${counted(missed, 'document')} could not be searched. Run npx opendoc check.`] : []),
+    ...(missed ? [`${counted(missed, 'document')} could not be searched. Run ${opendocCommand()} check.`] : []),
   ].join('\n');
 }
 
@@ -135,7 +136,7 @@ export async function runDocumentsCli(args: string[], root = process.cwd()): Pro
   }
   if (action === 'trash' && (!id || id === 'list') && !words.length) {
     const trash = await listTrash(root);
-    print({ trash }, trash.length ? ['Deleted documents, most recent first. Restore with npx opendoc documents restore <restore-id>:', ...trash.map(describe)].join('\n') : 'Trash is empty.');
+    print({ trash }, trash.length ? [`Deleted documents, most recent first. Restore with ${opendocCommand()} documents restore <restore-id>:`, ...trash.map(describe)].join('\n') : 'Trash is empty.');
     return;
   }
   if (!action || !id) throw new Error(usage);
@@ -164,7 +165,7 @@ export async function runDocumentsCli(args: string[], root = process.cwd()): Pro
     print({ ...copy, source: id, entry: `documents/${copy.id}/index.tsx` }, `Duplicated ${id} as ${copy.id} (“${copy.name}”) in project ${copy.projectId}\nEntry: documents/${copy.id}/index.tsx`);
   } else if (action === 'delete' && !words.length) {
     const removed = await withCommentLock(root, id, () => deleteDocument(root, id));
-    const restore = `npx opendoc documents restore ${removed.restoreId}`;
+    const restore = `${opendocCommand()} documents restore ${removed.restoreId}`;
     print({ ...removed, restore }, `Moved ${id} to Trash\nRestore with: ${restore}`);
   } else throw new Error(`Unknown documents command or missing arguments.\n${usage}`);
 }

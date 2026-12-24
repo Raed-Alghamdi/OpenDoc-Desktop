@@ -49,16 +49,32 @@ export function withRecentWorkspace(recent, path) {
   return [path, ...list].slice(0, maxRecentWorkspaces);
 }
 
-/** Record a workspace the user opened: it becomes the default and heads the recent list. */
+/** Record a workspace the user opened: it becomes the default, what the next launch opens, and heads the recent list. */
 export function rememberWorkspace(config, path) {
-  return config.update(current => ({ ...current, defaultWorkspace: path, recentWorkspaces: withRecentWorkspace(current.recentWorkspaces, path) }));
+  return config.update(current => ({ ...current, defaultWorkspace: path, lastWorkspace: path, recentWorkspaces: withRecentWorkspace(current.recentWorkspaces, path) }));
 }
 
-/** Drop a workspace from the recent list (and from the default when it was the default). */
+/**
+ * File > Close Workspace: the next launch shows the picker (`lastWorkspace: null`). The default, which agents read,
+ * stays as it is.
+ */
+export const forgetLastWorkspace = config => config.update({ lastWorkspace: null });
+
+/**
+ * The workspace a launch opens, or null for the picker. A config without `lastWorkspace` is from before there was one:
+ * its default is what was open last.
+ */
+export function startingWorkspace(config) {
+  const path = 'lastWorkspace' in config ? config.lastWorkspace : config.defaultWorkspace;
+  return typeof path === 'string' ? path : null;
+}
+
+/** Drop a workspace from the recent list (and from the default and the next launch when they name it). */
 export function forgetWorkspace(config, path) {
   return config.update(current => {
     const next = { ...current, recentWorkspaces: (Array.isArray(current.recentWorkspaces) ? current.recentWorkspaces : []).filter(item => item !== path) };
     if (next.defaultWorkspace === path) delete next.defaultWorkspace;
+    if (next.lastWorkspace === path) next.lastWorkspace = null;
     return next;
   });
 }

@@ -3,7 +3,7 @@ import { mkdtemp, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createConfig, forgetWorkspace, maxRecentWorkspaces, rememberWorkspace, setUpgradeWithoutAsking, upgradesWithoutAsking, withRecentWorkspace } from '../../../src/main/config.mjs';
+import { createConfig, forgetLastWorkspace, forgetWorkspace, maxRecentWorkspaces, rememberWorkspace, setUpgradeWithoutAsking, startingWorkspace, upgradesWithoutAsking, withRecentWorkspace } from '../../../src/main/config.mjs';
 
 const folder = () => mkdtemp(join(tmpdir(), 'opendoc-config-'));
 
@@ -25,7 +25,7 @@ test('unknown keys survive an update', async () => {
   await writeFile(file, JSON.stringify({ updateFeed: 'https://example.com/feed', somethingNew: { a: 1 } }));
   const config = createConfig(file);
   await rememberWorkspace(config, '/work/one');
-  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), { updateFeed: 'https://example.com/feed', somethingNew: { a: 1 }, defaultWorkspace: '/work/one', recentWorkspaces: ['/work/one'] });
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), { updateFeed: 'https://example.com/feed', somethingNew: { a: 1 }, defaultWorkspace: '/work/one', lastWorkspace: '/work/one', recentWorkspaces: ['/work/one'] });
 });
 
 test('the recent list is newest first, without duplicates, and capped at ten', () => {
@@ -43,7 +43,33 @@ test('forgetting a workspace removes it from the list and from the default', asy
   await rememberWorkspace(config, '/two');
   assert.equal((await config.read()).defaultWorkspace, '/two');
   const next = await forgetWorkspace(config, '/two');
-  assert.deepEqual(next, { recentWorkspaces: ['/one'] });
+  assert.deepEqual(next, { lastWorkspace: null, recentWorkspaces: ['/one'] });
+});
+
+test('a launch opens what was open last, and the picker after Close Workspace, which leaves the default alone', async () => {
+  const config = createConfig(join(await folder(), 'config.json'));
+  await rememberWorkspace(config, '/one');
+  assert.equal(startingWorkspace(await config.read()), '/one');
+  await forgetLastWorkspace(config);
+  assert.equal((await config.read()).defaultWorkspace, '/one', 'agents still use it');
+  assert.equal(startingWorkspace(await config.read()), null);
+  await rememberWorkspace(config, '/two');
+  assert.equal(startingWorkspace(await config.read()), '/two');
+});
+
+test('a config from before lastWorkspace opens its default', () => {
+  assert.equal(startingWorkspace({ defaultWorkspace: '/one' }), '/one');
+  assert.equal(startingWorkspace({ defaultWorkspace: '/one', lastWorkspace: '/two' }), '/two');
+  assert.equal(startingWorkspace({ defaultWorkspace: '/one', lastWorkspace: null }), null);
+  assert.equal(startingWorkspace({}), null);
+});
+
+test('forgetting a workspace clears only what names it', async () => {
+  const config = createConfig(join(await folder(), 'config.json'));
+  await config.update({ defaultWorkspace: '/one', lastWorkspace: '/two', recentWorkspaces: ['/two', '/one'] });
+  assert.deepEqual(await forgetWorkspace(config, '/two'), { defaultWorkspace: '/one', lastWorkspace: null, recentWorkspaces: ['/one'] });
+  await config.update({ lastWorkspace: '/three' });
+  assert.deepEqual(await forgetWorkspace(config, '/one'), { lastWorkspace: '/three', recentWorkspaces: [] });
 });
 
 test('concurrent updates are applied one after the other', async () => {

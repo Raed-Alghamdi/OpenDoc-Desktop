@@ -3,8 +3,8 @@
 // Arabic names and very long paths. The main process's answers to the pages are replaced here, so every window can be
 // shown with the same awkward data. Screenshots go to $OPENDOC_H1_SHOTS when it is set.
 import { expect, test } from '@playwright/test';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readFile, rename } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchApp, newProfile, newWorkspace, stubNative } from './support/app.mjs';
 import { isWorkspaceUrl, libraryReady, waitFor, waitForOpen } from './support/helpers.mjs';
@@ -317,6 +317,50 @@ test.describe.serial('the app\'s own windows', () => {
     await page.keyboard.press('Escape').catch(() => {});
     await closed;
   });
+});
+
+test('a long Arabic name of the library begins with its first words in the sidebar, and a short one stays at the left', async () => {
+  const workspace = await newWorkspace('look-name');
+  const named = join(dirname(workspace), 'مستندات الإدارة العامة لشؤون التبرع بالأعضاء وزراعتها والمتابعة السريرية للمرضى 2026');
+  await rename(workspace, named);
+  const app = await launchApp({ profile: await newProfile('look-name-profile', { defaultWorkspace: named }) });
+  await stubNative(app, {});
+  await waitFor(() => app.windows().find(item => isWorkspaceUrl(item.url())), { timeout: 120_000, what: 'the workspace page' });
+  const page = app.windows().find(item => isWorkspaceUrl(item.url()));
+  await libraryReady(page);
+  let name = page.locator('.workspace-name bdi').first();
+  /** Where the line of the name ends and where its first word stands. */
+  const edges = () => name.evaluate(element => {
+    const line = element.parentElement.getBoundingClientRect(), range = document.createRange();
+    range.setStart(element.firstChild, 0);
+    range.setEnd(element.firstChild, element.textContent.indexOf(' ') > 0 ? element.textContent.indexOf(' ') : element.textContent.length);
+    const word = range.getBoundingClientRect();
+    return { left: line.left + 12, right: line.right - 12, wordLeft: word.left, wordRight: word.right };
+  });
+  const firstWordShows = async () => {
+    const at = await edges();
+    expect(at.wordLeft).toBeGreaterThanOrEqual(at.left - 1);
+    expect(at.wordRight).toBeLessThanOrEqual(at.right + 1);
+  };
+  await firstWordShows();
+  await shoot(page, 'name-long-arabic');
+  // The other names, put in the page's own element: only the style is under test here.
+  for (const [label, text] of [['short-arabic', 'مستنداتي'], ['short-latin', 'My OpenDoc'], ['long-latin', 'Quarterly reports of the whole transplant department 2026'], ['mixed', 'تقارير 2026 Annual reports of the whole department in the central region']]) {
+    await name.evaluate((element, value) => { element.textContent = value; }, text);
+    if (label.startsWith('short')) {
+      const at = await edges();
+      expect(Math.abs(Math.min(at.wordLeft, await name.evaluate(element => { const range = document.createRange(); range.selectNodeContents(element); return range.getBoundingClientRect().left; })) - at.left), label).toBeLessThan(2);
+    } else await firstWordShows();
+    await shoot(page, `name-${label}`);
+  }
+  await resize(app, 640, 480);
+  await page.getByRole('button', { name: 'Open sidebar' }).click();
+  name = page.getByRole('dialog').locator('.workspace-name bdi');
+  await expect(name).toBeVisible();
+  await name.evaluate(element => { element.textContent = 'مستندات الإدارة العامة لشؤون التبرع بالأعضاء وزراعتها 2026'; });
+  await firstWordShows();
+  await shoot(page, 'name-small');
+  await app.close();
 });
 
 test.describe('the workspace page beside them', () => {

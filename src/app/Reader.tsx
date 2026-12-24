@@ -25,6 +25,7 @@ import { ExportMenu } from "./ExportMenu";
 import { getBlock, documentFormat, documentName, type Comment, type CommentTarget, type DocumentState } from "../shared/types";
 import { PageNumberInput } from "./PageNumberInput";
 import { useWheelZoom, zoomItems } from "./readerZoom";
+import { readerScrolled, readerSent, useReaderPlace } from "./readerPlace";
 import { FixWithAgent } from "./FixWithAgent";
 import { commentDraftKey, componentCommentDraftKey, multiCommentDraftKey, commentDrafts, type CommentDrafts } from "./commentDrafts";
 import { commentBlockIds, commentPlaces, selectionsByPlace } from "./commentPlaces";
@@ -131,7 +132,7 @@ export function Reader({
   const bars = useRef<HTMLDivElement>(null);
   const composingText = useRef(false);
   const componentTrigger = useRef<HTMLElement | null>(null);
-  const readingPosition = useRef<{ blockId: string; offset: number } | null>(null);
+  const readingPosition = useRef<{ blockId: string; top: number; width: number } | null>(null);
   const previousPreview = useRef({ hash: artifact?.hash, revision: state.revision });
   const sheetLayout = useSyncExternalStore(subscribeSheetLayout, sheetLayoutNow, () => false);
   // The side panel reopens on its last tab, except as a bottom sheet over a newly opened document.
@@ -192,6 +193,8 @@ export function Reader({
       ? Math.max(120, Math.min(availableWidth - pageGutter * 2, 920))
       : 595.28 * Number(zoom);
   useWheelZoom(scroll, width / (pages[0]?.width ?? 595.28), setZoom);
+  // "Fit width" follows the room there is; a chosen size follows only the choice.
+  useReaderPlace(scroll, zoom === "fit" ? width : zoom);
   const safePage = Math.min(page, pages.length || 1);
   const pageWidth = (index: number) => zoom === "fit" ? width : (pages[index]?.width ?? 595.28) * Number(zoom);
   const widestPage = zoom === "fit" ? width : Math.max(...pages.map((item) => item.width), 595.28) * Number(zoom);
@@ -282,11 +285,9 @@ export function Reader({
     const anchor = readingPosition.current;
     if (anchor) {
       const frame = requestAnimationFrame(() => {
-        const fragmentPage = pages.findIndex(item => item.fragments.some(fragment => fragment.id === anchor.blockId));
-        const container = scroll.current;
-        const sheet = container?.querySelector<HTMLElement>(`[data-sheet="${fragmentPage + 1}"] .pdf-page`);
-        const fragment = pages[fragmentPage]?.fragments.find(item => item.id === anchor.blockId);
-        if (container && sheet && fragment) container.scrollTop += sheet.getBoundingClientRect().top + fragment.y * pageWidth(fragmentPage) / pages[fragmentPage].width - container.getBoundingClientRect().top - anchor.offset;
+        const now = blockPosition(anchor.blockId);
+        // By what the block moved: what was scrolled since stays, and useReaderPlace kept the place through another size.
+        if (now && Math.abs(now.width - anchor.width) < 1) scroll.current!.scrollTop += now.top - anchor.top;
         readingPosition.current = null;
       });
       return () => cancelAnimationFrame(frame);
@@ -365,6 +366,7 @@ export function Reader({
   const goPage = useCallback(
     (number: number) => {
       const next = Math.max(1, Math.min(number, pages.length || 1));
+      if (scroll.current) readerSent(scroll.current);
       scroll.current
         ?.querySelector(`[data-sheet="${next}"]`)
         ?.scrollIntoView({ block: "start" });
@@ -408,6 +410,7 @@ export function Reader({
       scrollFrame.current = null;
       const container = scroll.current;
       if (!container) return;
+      readerScrolled(container);
       const top = container.getBoundingClientRect().top + 20;
       const elements = container.querySelectorAll<HTMLElement>("[data-sheet]");
       // At small zoom levels the last page cannot reach the top of the viewport.
@@ -600,12 +603,18 @@ export function Reader({
     setEditor(null); forgetOpenEditor();
     returnFocus.current = 'edit';
   }
-  function rememberReadingPosition(blockId: string) {
+  /** How far down the document a block stands, and how wide its page is drawn. */
+  function blockPosition(blockId: string) {
     const container = scroll.current;
     const index = pages.findIndex(item => item.fragments.some(fragment => fragment.id === blockId));
-    const sheet = container?.querySelector<HTMLElement>(`[data-sheet="${index + 1}"] .pdf-page`);
+    const sheet = container?.querySelector(`[data-sheet="${index + 1}"] .pdf-page`)?.getBoundingClientRect();
     const fragment = pages[index]?.fragments.find(item => item.id === blockId);
-    if (container && sheet && fragment) readingPosition.current = { blockId, offset: sheet.getBoundingClientRect().top + fragment.y * pageWidth(index) / pages[index].width - container.getBoundingClientRect().top };
+    if (!container || !sheet || !fragment) return null;
+    return { width: sheet.width, top: container.scrollTop + sheet.top - container.getBoundingClientRect().top + fragment.y * sheet.width / pages[index].width };
+  }
+  function rememberReadingPosition(blockId: string) {
+    const position = blockPosition(blockId);
+    if (position) readingPosition.current = { blockId, ...position };
   }
   async function saveAll() {
     if (editError || mutationPending.current || composingText.current) return;

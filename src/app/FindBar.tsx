@@ -112,7 +112,8 @@ const layers = new WeakMap<Element, { hash: string; width: number; mappings: (Pd
  */
 function paint(layer: HTMLElement, artifact: RenderArtifact, byPage: Map<number, FindMatch[]>, current: FindMatch | undefined) {
   const origin = layer.getBoundingClientRect();
-  const marks: HTMLElement[] = [];
+  // By place: two matches that could only be marked as their whole line must not paint it twice over its words.
+  const marks = new Map<string, HTMLElement>();
   const sheets = layer.parentElement!;
   for (const sheet of sheets.querySelectorAll<HTMLElement>('[data-sheet]')) {
     const number = Number(sheet.dataset.sheet);
@@ -145,15 +146,18 @@ function paint(layer: HTMLElement, artifact: RenderArtifact, byPage: Map<number,
       const near = whole ? [] : lineRects(spans, at, scale, match, number);
       const rects = whole ? exact : near.length ? near : layoutBoxes(artifact, match, number).map(box => new DOMRect(at.left + box.x * scale, at.top + box.y * scale, box.width * scale, box.height * scale));
       for (const rect of rects) {
+        const place = [rect.left, rect.top, rect.width, rect.height].map(Math.round).join();
+        const painted = marks.get(place);
+        if (painted) { if (match === current) painted.classList.add('current'); continue; }
         const mark = document.createElement('div');
         mark.className = match === current ? 'find-mark current' : 'find-mark';
         mark.dataset.exact = String(whole || near.length > 0);
         Object.assign(mark.style, { left: `${rect.left - origin.left}px`, top: `${rect.top - origin.top}px`, width: `${rect.width}px`, height: `${rect.height}px` });
-        marks.push(mark);
+        marks.set(place, mark);
       }
     }
   }
-  layer.replaceChildren(...marks);
+  layer.replaceChildren(...marks.values());
 }
 
 interface FindOptions {

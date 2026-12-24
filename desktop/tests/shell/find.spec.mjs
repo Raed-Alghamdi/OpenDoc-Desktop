@@ -137,6 +137,27 @@ test.describe.serial('find in a document', () => {
     expect(found.reduce((sum, mark) => sum + mark.width, 0)).toBeLessThan(width / 4);
   });
 
+  test('two matches on a line that can only be marked whole paint it once, and the current one shows', async () => {
+    await writeFile(entry, source('<Paragraph id="vowelled" style={{ direction: \'rtl\', textAlign: \'right\' }}>هذه فقرة عربية تتحدث عن المستشفى الجامعي. قَرَارُ اللَّجْنَةِ الطِّبِّيَّةِ بشأن الإحالة، وزيارةُ المُستشفى يوم الأحد. ثم عاد إلى المستشفى مرة أخرى.</Paragraph>'));
+    await search('مستشفي');
+    await expect(count()).toContainText('of 3', { timeout: 60_000 });
+    const boxes = () => page.locator('.find-mark').evaluateAll(found => found.map(mark => ({ current: mark.classList.contains('current'),
+      at: [mark.style.left, mark.style.top, mark.style.width, mark.style.height].map(value => Math.round(parseFloat(value))).join() })));
+    for (const at of ['1 of 3', '2 of 3']) {
+      await expect(count()).toHaveText(at);
+      await expect.poll(async () => (await boxes()).filter(mark => mark.current).length, { message: at }).toBe(1);
+      const found = await boxes();
+      expect(new Set(found.map(mark => mark.at)).size, at).toBe(found.length);
+      // Fewer boxes than matches: two of them share a line.
+      expect(found.length, at).toBeLessThan(3);
+      await page.screenshot({ path: join(process.env.SHOTS ?? test.info().outputDir, `find-vowelled-${at[0]}.png`) });
+      await field().press('Enter');
+    }
+    await writeFile(entry, source());
+    await search('lantern');
+    await expect(count()).toContainText('of 4', { timeout: 60_000 });
+  });
+
   test('no matches is said plainly, and nothing is highlighted', async () => {
     await search('quetzalcoatl');
     await expect(count()).toHaveText('No matches');

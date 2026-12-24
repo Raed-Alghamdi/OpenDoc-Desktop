@@ -35,10 +35,11 @@ export class UpdateController {
    * @param options.onChange called when the menu must be rebuilt
    * @param options.onAppImageMoved async (newPath): the AppImage got a new file name, so the opendoc command must follow it
    * @param options.helperLogs async () => lines the macOS swap helper left from the last run (and removes them)
+   * @param options.removeLeftovers async () => the names of what earlier updates left beside the app and that is now gone (macOS)
    * Everything else is for tests: platform, env, readText(path), createSchedule.
    */
-  constructor({ config, packaged, allowLoopbackFeed = false, resourcesDir, getVersion, getBuild, createUpdater, show, openExternal, relaunch = () => {}, quit = () => {}, onChange = () => {}, onAppImageMoved = async () => {}, helperLogs = async () => [], log = () => {}, platform = process.platform, env = process.env, readText = path => readFileSync(path, 'utf8'), scheduleFactory = createSchedule }) {
-    Object.assign(this, { config, packaged, allowLoopbackFeed, resourcesDir, getVersion, getBuild, createUpdater, show, openExternal, relaunch, quit, onChange, onAppImageMoved, helperLogs, log, platform, env, readText });
+  constructor({ config, packaged, allowLoopbackFeed = false, resourcesDir, getVersion, getBuild, createUpdater, show, openExternal, relaunch = () => {}, quit = () => {}, onChange = () => {}, onAppImageMoved = async () => {}, helperLogs = async () => [], removeLeftovers = async () => [], log = () => {}, platform = process.platform, env = process.env, readText = path => readFileSync(path, 'utf8'), scheduleFactory = createSchedule }) {
+    Object.assign(this, { config, packaged, allowLoopbackFeed, resourcesDir, getVersion, getBuild, createUpdater, show, openExternal, relaunch, quit, onChange, onAppImageMoved, helperLogs, removeLeftovers, log, platform, env, readText });
     this.schedule = scheduleFactory({ run: () => this.check({ manual: false }), log });
     this.kind = { type: 'inactive', active: false, reason: 'not started' };
     this.base = this.kind; // the install type with the user's switch left out: what a manual check works with
@@ -148,6 +149,7 @@ export class UpdateController {
     if (outcome.kind !== 'same') await this.config.update(value => ({ ...value, lastRun: outcome.current })); // before any dialog: shown once even if the app is closed while it is up
     if (outcome.kind !== 'updated') return;
     this.log(`updated from ${describeRun(outcome.previous)} to ${describeRun(outcome.current)}`);
+    this.#track(this.removeLeftovers().then(names => { if (names.length) this.log(`removed what earlier updates left: ${names.join(', ')}`); }));
     for (const hook of this.hooks) {
       try { await hook({ previous: outcome.previous, current: outcome.current }); }
       catch (error) { this.log(`an update hook failed: ${error?.message ?? error}`); }

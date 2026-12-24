@@ -1,11 +1,12 @@
 import { fork } from 'node:child_process';
-import { mkdir, readFile, realpath, rm } from 'node:fs/promises';
+import { readFile, realpath, rm } from 'node:fs/promises';
 import { resolve, relative, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { RenderFailure } from './render-error';
 import type { RenderArtifact, ReviewIssue } from '../shared/types';
 import type { SourceOverride } from './source-overrides';
 import { runtimeResolve, runtimeSource } from '../runtime/paths';
+import { runtimeFolder } from './files';
 
 export function validId(id: string) { return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id); }
 export async function documentEntry(root: string, id: string) {
@@ -24,8 +25,7 @@ export async function renderOnce(root: string, id: string, timeoutMs = 30_000, s
 
 /** Render another workspace entry through the same isolated PDF worker. */
 export async function renderEntry(root: string, entry: string, label: string, timeoutMs = 30_000, sourceOverrides?: SourceOverride[]): Promise<{ artifact: RenderArtifact; directory: string }> {
-  const directory = resolve(root, '.opendoc/renders', `${label}-${randomUUID()}`);
-  await mkdir(directory, { recursive: true });
+  const directory = await runtimeFolder(root, 'renders', `${label}-${randomUUID()}`);
   try {
     await new Promise<void>((accept, reject) => {
       const child = fork(runtimeSource('server/worker.ts'), [entry, directory, ...(sourceOverrides ? ['--source-overrides'] : [])], {

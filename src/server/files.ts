@@ -45,11 +45,14 @@ function releaseDeadLock(lock: string) {
   }
 }
 
-/** `.opendoc/`, never the workspace folder above it: a folder that was moved or lost gets nothing made at its old path. */
-export async function runtimeFolder(workspace: string) {
-  const runtime = resolve(workspace, '.opendoc');
-  await mkdir(runtime).catch(error => { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; });
-  return runtime;
+/** `.opendoc/` or a folder in it, never the workspace folder above it: a folder that was moved or lost gets nothing made at its old path. */
+export async function runtimeFolder(workspace: string, ...inside: string[]) {
+  let folder = workspace;
+  for (const name of ['.opendoc', ...inside]) {
+    folder = resolve(folder, name);
+    await mkdir(folder).catch(error => { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; });
+  }
+  return folder;
 }
 
 /** Serialize browser and CLI changes to one small workspace manifest through `.opendoc/<name>`. */

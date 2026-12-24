@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { resolve, dirname, relative, sep } from 'node:path';
 import { readFileSync, realpathSync } from 'node:fs';
 import { createTextSourceResolver, createJsonTextSourceResolver, type TextSourceResolver } from './text-source';
@@ -182,7 +182,6 @@ try {
   assertLayoutSafe(issues);
   if (capture.format === 'presentation') issues.push(...inspectPresentationCompatibility(result.doc, result.layout, capture.slides, capture.blocks));
   const artifact: RenderArtifact = { meta: capture.meta, format: capture.format, ...(capture.format === 'presentation' ? { slides: capture.slides } : {}), media: capture.media ?? [], assets, assetBindings: capture.assetBindings, assetDependencies, textTargets, blocks: capture.blocks, pages, provenance, issues, outline, hash: createHash('sha256').update(result.pdf).digest('hex'), renderedAt: new Date().toISOString() };
-  await mkdir(destination, { recursive: true });
   await writeFile(resolve(destination, 'document.pdf'), result.pdf);
   await writeFile(resolve(destination, 'artifact.json'), JSON.stringify(artifact, null, 2));
   await writeFile(resolve(destination, 'layout.json'), JSON.stringify(result.layout));

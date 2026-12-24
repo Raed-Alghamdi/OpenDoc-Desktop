@@ -13,7 +13,7 @@ import { CommandLineTool } from './command-line-tool.mjs';
 import { aiAppsOffered, createConfig, forgetLastWorkspace, forgetWorkspace, markAiAppsOffered, rememberWorkspace, setUpgradeWithoutAsking, startingWorkspace, upgradesWithoutAsking } from './config.mjs';
 import { createDraftKeeper, readDraftsScript } from './drafts.mjs';
 import { createFolderWorkspace, proposeFolder, suggestFolder } from './first-run.mjs';
-import { clearStaleDesktopRecord, removeDesktopRecord, writeDesktopRecord } from './desktop-record.mjs';
+import { clearStaleDesktopRecord, desktopRecordFile, removeDesktopRecord, writeDesktopRecord } from './desktop-record.mjs';
 import { appVersion, environment, serviceOrigin } from './identity.mjs';
 import { acquireWorkspaceLock, clearStaleWorkspaceLock, WorkspaceLockError, unwritable, unwritableMessage } from './lock.mjs';
 import { installMenu, updateMenuCommands } from './menu.mjs';
@@ -102,6 +102,7 @@ export class DesktopShell {
     this.creating = null; // while a workspace is being created: { abort, target, task }
     this.created = null; // the workspace this run created, whose first AI apps screen is a step of the first start
     this.stopped = false;
+    this.ending = false; // from #quit on
     this.healthInterval = Number(process.env[environment.healthInterval]) || 5000;
     this.restore = new RestoreFlow(this.#restoreHost());
   }
@@ -118,7 +119,7 @@ export class DesktopShell {
       done: () => own()?.close(),
       leave: () => this.#leaveCurrent().finally(() => { this.switching = false; }),
       open: (root, options) => this.openWorkspace(root, { ...options, fromRestore: true }),
-      ensureWindow: async () => { if (!this.stopped && !this.current && !this.picker) await this.showPicker(); },
+      ensureWindow: async () => { if (!this.stopped && !this.ending && !this.current && !this.picker) await this.showPicker(); },
       ask: (box, options) => ask(box, own() ?? this.#parent(), options),
       stopService: root => this.#stopService(root),
       clearLock: root => this.#clearLock(root),
@@ -238,7 +239,7 @@ export class DesktopShell {
     await this.#teardown(this.current).catch(error => console.error('Shutdown problem:', error.message));
     this.current = null;
     if (opening?.created) await removeCreatedOpendocFolders(opening.created.root, opening.created.folders).catch(() => {});
-    this.returning?.();
+    this.returning?.stop();
     this.updates.stop();
     // An AppImage update that was downloaded replaces the file now, with the service stopped (a no-op for everything else).
     await this.updates.installOnQuit();
@@ -249,7 +250,9 @@ export class DesktopShell {
     current.unwatch?.();
     current.unfollow?.();
     await current.supervisor?.stop();
-    await removeDesktopRecord(current.root);
+    const { root, record } = current;
+    // A folder that went away took its record along, and that says that the app has it open: it goes when the folder is back.
+    if (!(await removeDesktopRecord(root)) && record) whenWorkspaceFile(desktopRecordFile(root), 'there', () => void removeDesktopRecord(root, record).catch(() => {}));
     await current.lock?.release();
     if (current.folders) await removeCreatedOpendocFolders(current.root, current.folders).catch(() => {}); // what the app made empty and the folder had not
   }
@@ -335,6 +338,7 @@ export class DesktopShell {
         const question = await upgradeQuestion(root, runtime);
         const answer = question && await this.#workspaceUi(root, opening).askUpgrade({ ...question, offerRemember: !(await upgradesWithoutAsking(this.config)) });
         if (answer?.choice !== 'upgrade') { this.#focus(); return { ok: true }; } // it stays open as it is
+        if (!(await this.#isWorkspace(root)) && !(await this.#hasPackage(root))) return { ok: false, canceled: true }; // it went away meanwhile, which #folderGone says
         upgradeAnswer = answer;
         left = true; // the upgrade needs the folder to itself
         if (!(await this.#leaveCurrent())) return { ok: false, canceled: true };
@@ -382,6 +386,7 @@ export class DesktopShell {
       try { transport = await start(signal); }
       catch (error) {
         if (signal.aborted) return { ok: false, canceled: true };
+        if (!existsSync(root)) return await fail({ ok: false, code: 'missing', message: `The folder ${root} was not found.`, path: root }); // it went away at that moment
         if (error instanceof TransportError && error.code === 'read-only-unsupported') return await fail({ ok: false, code: 'read-only-unsupported', message: `${prepared.readOnly?.message ?? 'This workspace can only be opened read-only.'} The OpenDoc service in this app cannot open a workspace read-only yet, so it was not opened.`, path: root });
         const detail = error instanceof TransportError && error.tail.length ? ` ${lastLine(error.tail.join('\n'))}` : '';
         return await fail({ ok: false, code: 'start-failed', message: `${error.message}${detail} The log has details.`, path: root });
@@ -390,7 +395,7 @@ export class DesktopShell {
       const { partition, session: ses } = this.#sessionFor(root);
       const current = { root, partition, session: ses, log, crashed: null, readOnly: prepared.readOnly ?? null, folders, commands: new Set() };
       this.current = current;
-      this.returning?.(); // another one is open: an old folder that comes back stays closed
+      if (this.returning) this.returning.reopen = false; // another one is open: an old folder that comes back stays closed
       current.supervisor = superviseTransport({
         start,
         transport,
@@ -402,7 +407,7 @@ export class DesktopShell {
         onFailed: reason => void this.#showCrash(current, reason),
       });
       this.#follow(current, transport);
-      await writeDesktopRecord(root, { version: this.version, build: this.build?.build ?? null, readOnly: prepared.readOnly });
+      current.record = await writeDesktopRecord(root, { version: this.version, build: this.build?.build ?? null, readOnly: prepared.readOnly });
       // A config that cannot be written must not keep the workspace from opening.
       await rememberWorkspace(this.config, root).catch(error => console.error('Could not record the opened workspace:', error.message));
       current.window = this.#takeEarly(root) ?? new WorkspaceWindow({ session: ses, stateFile: this.windowStateFile });
@@ -443,7 +448,7 @@ export class DesktopShell {
       // An open that did not end with this workspace open (refused, declined, cancelled, failed to start, app quitting) leaves none of
       // the folders it made. A workspace that is open keeps them until it is closed (see #teardown).
       if (folders && root && this.current?.root !== root) await removeCreatedOpendocFolders(root, folders).catch(() => {});
-      this.switching = false;
+      if (left) this.switching = false; // Otherwise it is Close Workspace's, and the window that it closes would end the app.
     }
   }
 
@@ -539,18 +544,28 @@ export class DesktopShell {
   }
 
   /**
-   * Let go of the open workspace: ask about unsaved edits, close its window, stop its service. False if the user stays.
-   * `left` runs once the user has agreed, before the service is stopped.
+   * Let go of the open workspace: ask about unsaved edits, close its window, stop its service. False if the user stays, or quit
+   * meanwhile. `left` runs once the user has agreed, before the service is stopped.
    */
   async #leaveCurrent(left) {
     const current = this.current;
     if (!current) return true;
     this.switching = true;
+    const gone = current.window.window.isDestroyed(); // closed while a restore was writing, which refused the quit
     if (!(await current.window.requestClose())) { this.switching = false; return false; }
     this.current = null;
     this.leaving = (async () => { await left?.(); await this.#teardown(current); })(); // a quit and an open wait for this
     await this.leaving;
-    return true;
+    if (gone || !current.window.quits) return true;
+    this.#quit();
+    return false;
+  }
+
+  /** The app ends, with no workspace open. No window may open any more: Electron would wait for it, and take no other quit. */
+  #quit() {
+    this.switching = false;
+    this.ending = true;
+    app.quit();
   }
 
   #watchFolder(current, file) {
@@ -563,15 +578,22 @@ export class DesktopShell {
    */
   async #folderGone(current, file) {
     if (this.current !== current || this.stopped) return;
-    if (this.switching || this.opening || this.creating || this.closingWorkspace) return this.#watchFolder(current, file); // the user is leaving: look again later
+    // The user is leaving, or is asked about it: look again later.
+    if (this.switching || this.opening || this.creating || this.closingWorkspace || current.window.asking) return this.#watchFolder(current, file);
     this.switching = true;
     this.current = null;
     this.leaving = this.#teardown(current).catch(error => console.error('Could not let go of the workspace:', error.message));
     await this.leaving;
-    await this.showPicker({ ok: false, code: 'gone', path: current.root, message: folderGoneMessage(current.root) });
     const { window } = current.window;
+    // The user closed the window or quit in the meantime, which is seconds when the service does not answer.
+    if (window.isDestroyed() || await current.window.asking) { this.#quit(); return; }
+    await this.showPicker({ ok: false, code: 'gone', path: current.root, message: folderGoneMessage(current.root) });
     if (!window.isDestroyed()) window.destroy();
-    this.returning = whenWorkspaceFile(file, 'there', () => { if (!this.current && !this.opening && !this.creating && this.picker) void this.#report(this.openWorkspace(current.root)); });
+    const gone = { reopen: true };
+    this.returning = gone;
+    gone.stop = whenWorkspaceFile(file, 'there', () => {
+      if (gone.reopen && !this.current && !this.opening && !this.creating && this.picker) void this.#report(this.openWorkspace(current.root));
+    });
   }
 
   createWorkspace(path) {
@@ -683,7 +705,7 @@ export class DesktopShell {
       const window = this.status;
       this.status = null;
       this.statusDismissed = false;
-      if (window && !window.isDestroyed()) window.close();
+      if (window && !window.isDestroyed()) window.destroy(); // not close(), which the question below holds up
       return;
     }
     this.statusState = { title, text, ...shown };
@@ -691,6 +713,8 @@ export class DesktopShell {
     const window = createShellWindow(this.#shellSession(), { width: 520, height: 300, title: 'Upgrading the workspace', parent: this.#parent() });
     this.status = window;
     this.#trackShellWindow(window);
+    // Quitting closes every window. While the open workspace is asked about, this one stays: the answer can be "Stay".
+    window.on('close', event => { if (this.current?.window?.asking) event.preventDefault(); });
     window.on('closed', () => { if (this.status === window) { this.status = null; this.statusDismissed = true; onDismiss?.(); } });
     void window.loadURL(shellPageUrl('status.html')).catch(() => {});
   }
@@ -725,7 +749,7 @@ export class DesktopShell {
     const window = createShellWindow(this.#shellSession(), { width: 960, height: 560, title: 'Workspace backups', parent: this.#parent() });
     this.backupsWindow = window;
     this.#trackShellWindow(window);
-    window.on('close', event => { if (this.restore.writing) { event.preventDefault(); forgetRestart(); } }); // a quit ends here too: a later one is not the restart an update asked for
+    window.on('close', event => { if (this.restore.writing) { event.preventDefault(); forgetRestart(); this.ending = false; } }); // a quit ends here too: a later one is not the restart an update asked for
     window.on('closed', () => { if (this.backupsWindow === window) this.backupsWindow = null; });
     await window.loadURL(shellPageUrl('backups.html')).catch(() => {});
   }

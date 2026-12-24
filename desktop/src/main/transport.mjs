@@ -151,7 +151,13 @@ export async function startTransport({ root, location, logFile, startupTimeout =
     pending.clear();
   };
   const exited = new Promise(accept => {
-    child.once('error', error => { note('err', `spawn failed: ${error.message}`); });
+    child.once('error', error => {
+      note('err', `spawn failed: ${error.message}`);
+      if (child.pid) return; // it runs, and its exit is told below
+      ended = true; // it never ran (its folder went away, for one), so no exit follows
+      failed(new TransportError('The OpenDoc service could not be started.', tail.slice()));
+      accept({ code: null, signal: null });
+    });
     child.once('exit', (code, signal) => {
       ended = true;
       sweep();

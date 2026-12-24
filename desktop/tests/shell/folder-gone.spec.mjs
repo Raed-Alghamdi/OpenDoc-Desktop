@@ -3,8 +3,9 @@
 import { expect, test } from '@playwright/test';
 import { spawnSync } from 'node:child_process';
 import { access, readdir, rename } from 'node:fs/promises';
+import { join } from 'node:path';
 import { launchApp, newProfile, newWorkspace, stubNative, nativeCalls } from './support/app.mjs';
-import { isWorkspaceUrl, libraryReady, waitFor, waitForOpen } from './support/helpers.mjs';
+import { hostPid, isWorkspaceUrl, libraryReady, waitFor, waitForExit, waitForOpen } from './support/helpers.mjs';
 import { newHold } from './support/hold.mjs';
 import { waitForNoElectron } from './support/processes.mjs';
 
@@ -15,6 +16,7 @@ const workspacePage = async app => {
 };
 const picker = app => waitFor(() => app.windows().find(window => window.url().startsWith('app://shell/picker.html')), { timeout: 60_000, what: 'the picker' });
 const exists = path => access(path).then(() => true, () => false);
+const record = root => join(root, '.opendoc', 'desktop.json');
 
 async function editText(page) {
   await page.getByText('Welcome to OpenDoc').first().click();
@@ -100,6 +102,96 @@ test('a folder that moves away while a new workspace is being made does not end 
     hold.let('make');
     await waitForOpen(made);
   } finally { hold.let('make'); await app.close(); }
+  expect(await waitForNoElectron(5000)).toEqual([]);
+});
+
+test('a folder that goes away together with the service is said too, and the workspace opens again when it is back', async () => {
+  const workspace = await newWorkspace('gone-service');
+  const app = await launchApp({ profile: await newProfile('gone-service-profile', { defaultWorkspace: workspace }) });
+  try {
+    await workspacePage(app);
+    await waitForOpen(workspace);
+    await rename(workspace, `${workspace}-moved`);
+    process.kill(hostPid(app), 'SIGKILL'); // it is started again at once, in a folder that is not there
+    const chooser = await picker(app);
+    await expect(chooser.getByText('The workspace folder is no longer there')).toBeVisible();
+    await rename(`${workspace}-moved`, workspace);
+    await workspacePage(app);
+  } finally { await app.close(); }
+  expect(await waitForNoElectron(5000)).toEqual([]);
+});
+
+test('a quit while the app lets go of a folder that went away ends the app', async () => {
+  const workspace = await newWorkspace('gone-quit');
+  const app = await launchApp({ profile: await newProfile('gone-quit-profile', { defaultWorkspace: workspace }) });
+  const child = app.process();
+  try {
+    await workspacePage(app);
+    await waitForOpen(workspace);
+    process.kill(hostPid(app), 'SIGSTOP'); // such a service is given eight seconds to stop
+    await rename(workspace, `${workspace}-moved`);
+    await new Promise(done => setTimeout(done, 5000)); // it is seen after three seconds at most
+    await app.evaluate(({ app: electron }) => { setImmediate(() => electron.quit()); });
+    expect(await waitForExit(child, 30_000)).toBe(true);
+  } finally { if (!(await waitForExit(child, 0))) await app.close(); }
+  expect(await waitForNoElectron(5000)).toEqual([]);
+});
+
+test('a folder that is back after another workspace was opened stays closed, and does not say that the app has it open', async () => {
+  const workspace = await newWorkspace('gone-first');
+  const other = await newWorkspace('gone-other');
+  const app = await launchApp({ profile: await newProfile('gone-other-profile', { defaultWorkspace: workspace }) });
+  try {
+    await workspacePage(app);
+    await waitForOpen(workspace);
+    await stubNative(app, { openDialog: { canceled: false, filePaths: [other] } });
+    await rename(workspace, `${workspace}-moved`);
+    await (await picker(app)).getByRole('button', { name: 'Open existing workspace…' }).click();
+    await waitForOpen(other);
+    expect(await exists(record(`${workspace}-moved`))).toBe(true);
+    await rename(`${workspace}-moved`, workspace);
+    await waitFor(async () => !(await exists(record(workspace))), { what: 'the record to go' });
+    expect(await exists(record(other))).toBe(true);
+  } finally { await app.close(); }
+  expect(await waitForNoElectron(5000)).toEqual([]);
+});
+
+test('a folder that was moved right before Close Workspace does not say that the app has it open when it is back', async () => {
+  const workspace = await newWorkspace('gone-closed');
+  const app = await launchApp({ profile: await newProfile('gone-closed-profile', { defaultWorkspace: workspace }) });
+  try {
+    await workspacePage(app);
+    await waitForOpen(workspace);
+    await rename(workspace, `${workspace}-moved`);
+    await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.find(item => item.label === 'File').submenu.items.find(item => item.label === 'Close Workspace').click());
+    await picker(app);
+    await rename(`${workspace}-moved`, workspace);
+    expect(await exists(record(workspace))).toBe(true);
+    await waitFor(async () => !(await exists(record(workspace))), { what: 'the record to go' });
+  } finally { await app.close(); }
+  expect(await waitForNoElectron(5000)).toEqual([]);
+});
+
+test('a folder that goes away at the moment its service starts is said, not the program that did not start', async () => {
+  const workspace = await newWorkspace('gone-start');
+  const app = await launchApp({ profile: await newProfile('gone-start-profile') });
+  try {
+    await stubNative(app, { openDialog: { canceled: false, filePaths: [workspace] } });
+    const chooser = await picker(app);
+    await app.evaluate((_electron, folder) => {
+      const processes = process.getBuiltinModule('node:child_process');
+      const { spawn } = processes;
+      processes.spawn = (...args) => {
+        if (args[1]?.includes('opendoc-service-host')) process.getBuiltinModule('node:fs').renameSync(folder, `${folder}-moved`);
+        return spawn(...args);
+      };
+      process.getBuiltinModule('node:module').syncBuiltinESMExports();
+    }, workspace);
+    await chooser.getByRole('button', { name: /Open existing workspace/ }).click();
+    await expect(chooser.getByText('was not found.')).toBeVisible();
+    await expect(chooser.getByText(/spawn|service/)).toHaveCount(0);
+    expect(await exists(workspace)).toBe(false);
+  } finally { await app.close(); }
   expect(await waitForNoElectron(5000)).toEqual([]);
 });
 

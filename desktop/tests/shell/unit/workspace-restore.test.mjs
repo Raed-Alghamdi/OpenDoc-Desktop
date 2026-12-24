@@ -319,7 +319,7 @@ test('Restore…: Cancel writes nothing; Stay writes nothing; Leave restores, op
 
 test('Restore… while the workspace is busy: nothing is written and the open one is opened again', async () => {
   const made = await upgraded();
-  await put(made.root, '.opendoc/update.lock', JSON.stringify({ pid: process.pid, id: 'a command' }));
+  await put(made.root, '.opendoc/update.lock', JSON.stringify({ pid: process.ppid, id: 'a command' })); // any program that runs
   const before = await whole(made.root);
   const { flow, calls } = await setup({ made, open: true, answers: [yes] });
   const result = await flow.restore(made.backup.name);

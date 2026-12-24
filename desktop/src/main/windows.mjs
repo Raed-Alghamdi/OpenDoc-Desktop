@@ -123,6 +123,7 @@ export class WorkspaceWindow {
     this.approved = false; // The user chose Leave, so the page's own prompt is not asked again.
     this.checked = false; // The next close event has been through the draft check.
     this.asking = null;
+    this.quits = false; // The user closed the window or quit: the app ends, also when it was closing the window for something else.
     this.closed = new Promise(accept => { this.onClosed = accept; });
     this.ready = this.#create(session);
   }
@@ -149,7 +150,8 @@ export class WorkspaceWindow {
       this.#remember();
       if (this.checked) { this.checked = false; return; }
       event.preventDefault();
-      void this.requestClose();
+      this.quits = true;
+      void this.requestClose().then(closed => { this.quits = closed; });
     });
     let timer;
     const later = () => { clearTimeout(timer); timer = setTimeout(() => this.#remember(), 400); };
@@ -186,6 +188,7 @@ export class WorkspaceWindow {
         // Such a page answers neither a question nor close(), so the window goes. The copy of its unsaved edits on disk
         // stays (drafts.mjs), and they are back when the workspace is next opened.
         this.#remember();
+        this.asking = null; // no answer is waited for any more, and the quit that this leads to is not held up by it
         if (!this.window.isDestroyed()) this.window.destroy();
         return true;
       }

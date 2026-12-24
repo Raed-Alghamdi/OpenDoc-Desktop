@@ -563,7 +563,7 @@ Sending opens the agent in your terminal, in the workspace folder, with the requ
 
 ## Notifications
 
-While no OpenDoc window has the focus, the app can tell you that your agent's work is back. Click a notification to bring the window forward and open the document.
+While no OpenDoc window has the focus, the app can tell you that your agent's work is back. Click a notification to bring the window forward and open the document. On Linux the desktop may keep the window behind the others, also when you start the app again or open a pack file with it (seen on GNOME under Wayland); the app then says in a notification that it is ready, and you switch to it.
 
 | Notification | When |
 | --- | --- |

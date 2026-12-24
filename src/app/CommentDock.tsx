@@ -83,7 +83,12 @@ export function CommentDock({
   const resolved = items.filter(item => item.comment.status !== 'open');
 
   useEffect(() => { headingRef.current?.focus({ preventScroll: true }); }, [filtered]);
-  useEffect(() => { if (editing) editField.current?.focus({ preventScroll: true }); }, [editing?.id]);
+  const edited = useRef('');
+  useEffect(() => {
+    if (editing) { edited.current = editing.id; editField.current?.focus({ preventScroll: true }); return; }
+    // Cancel and Escape take the field away with the keyboard in it: it goes back to that comment's Edit button.
+    if (edited.current && document.activeElement === document.body) document.querySelector<HTMLElement>(`[data-comment-id="${CSS.escape(edited.current)}"] [aria-label="Edit comment"]`)?.focus({ preventScroll: true });
+  }, [editing?.id]);
 
   useEffect(() => {
     const dismiss = (event: KeyboardEvent) => {

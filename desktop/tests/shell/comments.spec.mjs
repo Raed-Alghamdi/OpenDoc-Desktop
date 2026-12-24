@@ -125,4 +125,14 @@ test.describe.serial('resolve and reopen comments', () => {
     await expect(openCards()).toHaveCount(2);
     await expect(card('three').getByRole('button', { name: 'Resolve comment' })).toBeFocused();
   });
+
+  test('Cancel and Escape on an edit give the keyboard back to Edit', async () => {
+    const edit = card('two').getByRole('button', { name: 'Edit comment' });
+    await card('two').getByRole('button', { name: 'Cancel' }).click();
+    await expect(edit).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(card('two').getByRole('textbox', { name: 'Edit comment' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(edit).toBeFocused();
+  });
 });

@@ -341,13 +341,13 @@ export class DesktopShell {
 
       // Check the workspace before letting go of the one that is open.
       const busy = await inUseProblem(root);
-      if (busy) return { ok: false, ...busy, path: root };
+      if (busy) return await fail({ ok: false, ...busy, path: root }); // after an upgrade asked again, nothing is open by now
       folders = await snapshotOpendocFolders(root);
       opening.created = { root, folders }; // quitting while a question is open still has to undo what the lock made
       try { lock = await acquireWorkspaceLock(root); }
       catch (error) {
-        if (error instanceof WorkspaceLockError) return { ok: false, code: error.byApp ? 'app-stopped' : error.code, message: error.message, path: root };
-        if (unwritable(error)) return { ok: false, code: 'not-writable', message: unwritableMessage(root), path: root };
+        if (error instanceof WorkspaceLockError) return await fail({ ok: false, code: error.byApp ? 'app-stopped' : error.code, message: error.message, path: root });
+        if (unwritable(error)) return await fail({ ok: false, code: 'not-writable', message: unwritableMessage(root), path: root });
         throw error;
       }
       opening.lock = lock;
@@ -365,7 +365,7 @@ export class DesktopShell {
       if (!prepared.ok) {
         await lock.release().catch(() => {});
         lock = null;
-        return prepared.canceled ? { ok: false, canceled: true } : { ok: false, code: prepared.code, message: prepared.message, path: root };
+        return prepared.canceled ? { ok: false, canceled: true } : await fail({ ok: false, code: prepared.code, message: prepared.message, path: root });
       }
       if (this.current) {
         left = true;

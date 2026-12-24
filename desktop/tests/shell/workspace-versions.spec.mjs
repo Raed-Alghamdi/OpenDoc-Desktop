@@ -4,7 +4,7 @@
 // tmp/shell-tests, never in the real data folder.
 import { expect, test } from '@playwright/test';
 import { createRequire } from 'node:module';
-import { lstat, mkdir, readFile, readdir, readlink, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, readlink, realpath, rm, symlink, writeFile, chmod } from 'node:fs/promises';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -362,6 +362,29 @@ test('a workspace opened read-only is asked about again when it is opened again,
     await expect(workspaceWindow(app).locator('.read-only-banner')).toHaveCount(0);
     expect((await asked(app, 'Upgrade this workspace?')).length).toBe(3);
   } finally { await app.close(); }
+});
+
+test('an upgrade asked about again that cannot be made ends on the picker, which says why, never on no window', async () => {
+  test.setTimeout(600_000);
+  const workspace = await newWorkspace('reopen-fails');
+  await setPin(workspace, '0.5.0');
+  const { app, picker } = await pickerApp({ native: { messageChoice: { 'Upgrade this workspace?': 'Open read-only' } } });
+  const backups = join(app.dataFolder, 'backups');
+  try {
+    await chooseInPicker(app, picker, workspace);
+    await opened(app, workspace);
+    await libraryReady(workspaceWindow(app));
+    await mkdir(backups, { recursive: true });
+    await chmod(backups, 0o500); // the backup before the upgrade cannot be written
+    await setNative(app, { messageChoice: { 'Upgrade this workspace?': 'Upgrade' } });
+    await openByMenu(app, workspace);
+    const chooser = await waitFor(() => app.windows().find(window => window.url().startsWith('app://shell/picker.html')), { timeout: 120_000, what: 'the picker' });
+    await expect(chooser.getByText('The backup could not be made, so nothing was changed')).toBeVisible();
+    expect(await pinOf(workspace)).toBe(pin('0.5.0'));
+  } finally {
+    await chmod(backups, 0o700).catch(() => {});
+    await app.close();
+  }
 });
 
 test.describe.serial('read-only rows open read-only for real', () => {

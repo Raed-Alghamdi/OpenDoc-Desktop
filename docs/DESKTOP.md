@@ -318,6 +318,10 @@ The app menu offers "Install Command-Line Tool". It writes a small launcher into
 
 It refuses to replace an `opendoc` that is not ours, refuses when the app runs translocated, and explains a PATH problem in the same dialog. At launch an installed command is pointed at the app's current place.
 
+### When another `opendoc` comes first
+
+Agents run whichever `opendoc` comes first on your PATH. At each start the app asks your shell for its PATH (as a login shell and as an interactive one) and looks at the first `opendoc` there, without running it. If it is not this app's command, the app says so once for that file: where it is, what it is when that can be told (an npm package, an older OpenDoc Desktop launcher and the file it points to, a file made by the version manager mise), and to remove or rename it. The app never changes or deletes it. A shell alias or function named `opendoc` is not seen.
+
 ### Check it
 
 1. `opendoc --version` prints the version and `opendoc --help` lists the commands.
@@ -325,7 +329,7 @@ It refuses to replace an `opendoc` that is not ours, refuses when the app runs t
 
 If it does not behave as you expect:
 
-- If `which -a opendoc` lists another `opendoc` first (one from `npm install -g`, for example), that one runs instead.
+- If `which -a opendoc` lists another `opendoc` first (one from `npm install -g`, for example), that one runs instead. The app [says so](#when-another-opendoc-comes-first) when it starts.
 - A package's `/usr/bin/opendoc` goes with the package. The file an AppImage or a Mac wrote stays until you delete it (see [Uninstall](#uninstall)).
 - If `/opt/opendoc-desktop` is gone, the package's command exits with 127 and says to reinstall the package.
 

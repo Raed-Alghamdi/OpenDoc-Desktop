@@ -3,10 +3,12 @@
 //   at this AppImage, and the user is told once if ~/.local/bin is not on their PATH.
 //   macOS: the menu item "Install Command-Line Tool" installs it; at launch an installed command is kept current.
 //   Linux packages: nothing to do here, /usr/bin/opendoc comes with the package.
+// Everywhere: after that, the user is told once when their shell runs another opendoc first (hidden-command.mjs).
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { commandOnPath, commandName, installAppImageShim, installMacCommand, pathNotice, refreshMacCommand, userBinDirectory } from './cli-shim.mjs';
+import { commandStatus, hiddenNotice } from './hidden-command.mjs';
 
 export class CommandLineTool {
   /**
@@ -14,10 +16,11 @@ export class CommandLineTool {
    * @param options.runtime the runtime folder (node_modules/opendoc inside)
    * @param options.templatePath resources/cli/opendoc-appimage.sh
    * @param options.parent () => the window dialogs belong to, or undefined
+   * @param options.packaged app.isPackaged: a development run has no command of its own to compare with
    * Everything else is for tests: home, env, platform, executable, macCandidates, show(options).
    */
-  constructor({ config, runtime, templatePath, parent = () => undefined, home, env = process.env, platform = process.platform, executable = process.execPath, macCandidates, show, log = line => console.log(`[command] ${line}`) }) {
-    Object.assign(this, { config, runtime, templatePath, parent, home, env, platform, executable, macCandidates, log });
+  constructor({ config, runtime, templatePath, parent = () => undefined, packaged = false, home, env = process.env, platform = process.platform, executable = process.execPath, macCandidates, show, log = line => console.log(`[command] ${line}`) }) {
+    Object.assign(this, { config, runtime, templatePath, parent, packaged, home, env, platform, executable, macCandidates, log });
     this.show = show ?? (async options => {
       const { dialog } = await import('electron'); // not at the top, so the file loads in plain Node for the unit tests
       const window = parent();
@@ -34,6 +37,37 @@ export class CommandLineTool {
       this.log(`could not set up the command: ${error.message}`);
     }
     return { action: 'none' };
+  }
+
+  /** This install, as commandStatus compares commands with it. */
+  #install() {
+    if (this.platform === 'darwin') return this.packaged ? { kind: 'mac', executable: this.executable } : { kind: 'none' };
+    if (this.platform !== 'linux') return { kind: 'none' };
+    if (this.env.APPIMAGE) return { kind: 'appimage', appImage: this.env.APPIMAGE };
+    return this.packaged ? { kind: 'package', launcher: join(dirname(this.templatePath), commandName) } : { kind: 'none' };
+  }
+
+  /** What the user's shell runs as `opendoc`, as plain data (hidden-command.mjs, commandStatus). */
+  status() {
+    return commandStatus({ install: this.#install(), env: this.env });
+  }
+
+  /**
+   * After launch(): say once for each file when another `opendoc` comes before this app's. Never throws.
+   * @param launched what launch() answered: a file it has just reported as in the way is not reported twice.
+   */
+  async warnIfHidden(launched) {
+    try {
+      const status = await this.status();
+      if (status.state !== 'other') return status;
+      this.log(`another ${commandName} comes first: ${status.path} (${status.kind})`);
+      if (launched?.action === 'foreign' && launched.path === status.path) return status;
+      await this.#noticeOnce(status.path, hiddenNotice(status, { install: this.#install(), home: this.home }));
+      return status;
+    } catch (error) {
+      this.log(`could not check the command: ${error.message}`);
+      return { state: 'unchecked' };
+    }
   }
 
   async #appImage() {

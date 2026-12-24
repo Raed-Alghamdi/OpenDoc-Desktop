@@ -7,6 +7,8 @@ import { readFile } from 'node:fs/promises';
 export const appName = 'opendoc-desktop';
 export const displayName = 'OpenDoc Desktop';
 export const originalProject = { name: 'OpenDoc', author: 'RyanYahya', url: 'https://github.com/RyanYahya/OpenDoc' };
+// Where this app is developed: problem reports go there.
+export const fork = { url: 'https://github.com/Raed-Alghamdi/OpenDoc-Desktop' };
 
 // The app's own pages (workspace picker, crash screen) are served from this origin, never from file://.
 export const shellScheme = 'app';

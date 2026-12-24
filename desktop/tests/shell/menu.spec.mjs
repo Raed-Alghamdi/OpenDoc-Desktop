@@ -33,11 +33,12 @@ test.describe.serial('menus', () => {
   test('the menu has Open, New, Reveal, Help and the Edit roles, and no reload or developer tools', async () => {
     expect(await menuLabels(app)).toEqual(['File', 'Edit', 'View', 'Window', 'Help']);
     const file = await menuLabels(app, ['File']);
-    expect(file).toEqual(expect.arrayContaining(['New Document…', 'New Presentation…', 'Open Workspace…', 'New Workspace…', 'Open Recent', 'Reveal Workspace', 'Workspace Backups…', 'Show Log', 'Quit']));
+    expect(file).toEqual(expect.arrayContaining(['New Document…', 'New Presentation…', 'Open Workspace…', 'New Workspace…', 'Open Recent', 'Reveal Workspace', 'Workspace Backups…', 'Quit']));
+    expect(file).not.toContain('Show Log');
     expect(await menuLabels(app, ['Edit'])).toEqual(expect.arrayContaining(['Undo', 'Redo', 'Cut', 'Copy', 'Paste', 'Select All']));
     const view = (await menuLabels(app, ['View'])).join(' ');
     expect(view).not.toMatch(/reload|devtools|developer/i);
-    expect(await menuLabels(app, ['Help'])).toEqual(expect.arrayContaining(['OpenDoc on GitHub', 'About OpenDoc Desktop']));
+    expect(await menuLabels(app, ['Help'])).toEqual(expect.arrayContaining(['Report a Problem…', 'Show Log', 'OpenDoc on GitHub', 'About OpenDoc Desktop']));
   });
 
   test('New Document and New Presentation open Create in the page, and wait while a dialog is open or the page is gone', async () => {

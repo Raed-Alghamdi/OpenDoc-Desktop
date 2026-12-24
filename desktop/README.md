@@ -262,6 +262,7 @@ Tests of a packaged app (the updater specs against a real package, the AppImage 
 | `config.mjs`, `desktop-record.mjs`, `lock.mjs`, `service-session.mjs`, `window-state.mjs` | The files the app reads and writes, each with its own tests. |
 | `menu.mjs`, `about.mjs` | The application menu and the About dialog. The menu items are listed in [Menus](../docs/DESKTOP.md#menus) in the user guide. |
 | `workspace/` | Linking a workspace to the app's OpenDoc, the version table, the upgrade, backups and the AppImage's runtime copy (see [Workspaces and versions](#workspaces-and-versions)). |
+| `report-problem.mjs` | Help > Report a Problem…: the question and the GitHub address, with only checked versions and names in it. |
 | `runtime.mjs`, `process-info.mjs`, `identity.mjs`, `shell-pages.mjs` | Where the runtime is and how to run its CLI; questions about other processes; names; the app's own pages. |
 
 `desktop/src/renderer/` holds the app's own pages (workspace picker, crash screen, upgrade progress and result, the backups list). They are served from `app://shell/` by the main process, never from `file://`, and get a small API from `desktop/src/preload/shell.cjs`. The workspace page (`app://opendoc/`, top frame only) gets only the two bridge functions described below.
@@ -572,6 +573,8 @@ The AI apps screen has three test files:
 - `ai-apps.spec.mjs` (the screen in the app: first run, Skip, the menu item, the list showing while a fake vendor command is slow, Claude Code with two folders, Try it, the Other app page, Connect and Disconnect, a blocked result).
 
 Every one of those runs keeps the module away from the real home, config folders and login shell (`support/integrations.mjs`); the tests' own `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are scratch folders too.
+
+Help > Report a Problem has `unit/report-problem.test.mjs` (the address, and what may never be in it) and `report-problem.spec.mjs` (the question); the crash screen's button is in `robustness.spec.mjs`.
 
 Help > Keyboard Shortcuts has `shortcuts.spec.mjs` (the app and the browser edition) and `unit/shortcut-list.test.mjs`, which holds the list (`src/app/shortcuts.ts`) and the menu's accelerators equal: a new accelerator needs an entry there.
 

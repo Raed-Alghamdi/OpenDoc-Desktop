@@ -133,6 +133,8 @@ ul.list > li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12p
 
 /* ---- actions and footer ---- */
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+/* A side step, on a line of its own under the ways forward. */
+.aside { margin: 10px 0 0; }
 .footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 24px; padding-top: 12px; border-top: 1px solid var(--line); }
 #message { min-height: var(--body-leading); margin-top: 16px; }
 

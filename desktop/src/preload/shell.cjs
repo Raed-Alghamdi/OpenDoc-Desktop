@@ -17,6 +17,7 @@ if (location.protocol === 'app:' && location.host === 'shell') {
     clearLock: call('clear-lock'),
     stopService: call('stop-service'),
     showLog: call('show-log'),
+    reportProblem: call('report-problem'),
     retry: call('retry'),
     picker: call('picker'),
     crashInfo: call('crash-info'),

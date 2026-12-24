@@ -187,7 +187,7 @@ If you open a folder synced from another device (it has a `package.json` pinning
 
 - The app writes `.opendoc/desktop.json` in the workspace, so the `opendoc` command knows the app has it, and removes it when you quit or close the workspace.
 - A workspace is open in only one place at a time. If a browser-edition `opendoc start` is running on the same folder, the app refuses and offers to run `opendoc stop`.
-- The File menu has Reveal Workspace, Workspace Backups... and Show Log. The log is the service's log, the first place to look when something goes wrong.
+- The File menu has Reveal Workspace and Workspace Backups.... Help > Show Log shows the service's log, the first place to look when something goes wrong.
 - **File > Close Workspace** (Ctrl+Shift+W, Cmd+Shift+W on macOS) closes the workspace and keeps the app open on "Choose a workspace", with the closed one selected, so Enter opens it again. The next start shows that screen too. Agents keep using the same default workspace.
 - Closing the window quits the app. The next start opens the workspace again.
 - Closing the workspace, closing the window or quitting while the page holds an unsaved text draft asks Leave or Stay. Stay keeps the window, the service and the draft.
@@ -591,10 +591,10 @@ The app opens the PDF in its own window and brings up your system's print dialog
 
 | Menu | Items |
 |---|---|
-| File | Open Workspace; New Workspace (a new or empty folder, made with the CLI's `init`); Open Recent; Close Workspace (while one is open); Import Design Pack… (a `.opendoc.zip`, while a workspace is open); Reveal Workspace; Workspace Backups…; Show Log; Quit. |
+| File | Open Workspace; New Workspace (a new or empty folder, made with the CLI's `init`); Open Recent; Close Workspace (while one is open); Import Design Pack… (a `.opendoc.zip`, while a workspace is open); Reveal Workspace; Workspace Backups…; Quit. |
 | Edit | The standard roles (macOS needs them for copy and paste). |
 | View | Zoom and full screen only, with no reload and no developer tools. |
-| Help | **Keyboard Shortcuts** (Ctrl+/, ⌘/ on macOS) lists the keys that work in the window; a link to the original project. **About OpenDoc Desktop** shows the version, the build number and commit, and credits the original OpenDoc project with its link. |
+| Help | **Keyboard Shortcuts** (Ctrl+/, ⌘/ on macOS) lists the keys that work in the window; [**Report a Problem…**](#report-a-problem) and **Show Log**; a link to the original project. **About OpenDoc Desktop** shows the version, the build number and commit, and credits the original OpenDoc project with its link. |
 
 The menu bar also has a Window menu.
 
@@ -609,6 +609,14 @@ Where the install updates itself, the Help menu (the app menu on macOS) also has
 - **Restart to Update**, while a downloaded update is waiting.
 
 **Connect AI Apps…** (see [AI apps](#ai-apps)) is the last item of the Help menu. On macOS it sits in the app menu after **Install Command-Line Tool…**.
+
+## Report a problem
+
+**Help > Report a Problem…**, and **Report this problem…** on the screen that shows when OpenDoc stopped, ask first, then open a new report on this project's GitHub page in your browser. Nothing is sent until you submit it there, and you need a GitHub account.
+
+The report has headings for what happened, what you expected and the steps, and a folded block with the app's version, build and commit, how it was installed, your system and desktop, the Electron and Chrome versions and the processor type. After a stop it also says which kind of stop it was. It never holds a folder, document, user or computer name, or any log text.
+
+Reports are public. Leave out private text from your documents. The question also offers **Show Log**: a log can name your folders and files, so read it before you attach it.
 
 ## Files the app writes
 

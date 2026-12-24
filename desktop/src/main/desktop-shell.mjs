@@ -2,7 +2,7 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, Notification, screen, session, shell } from 'electron';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { readFile, realpath, stat } from 'node:fs/promises';
+import { mkdir, readFile, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { showAbout } from './about.mjs';
 import { createAppearance } from './appearance.mjs';
@@ -20,6 +20,7 @@ import { createPackInbox, readPackFile } from './pack-import.mjs';
 import { offeredCommands } from './page-commands.mjs';
 import { outputFile, printablePdf } from './output-files.mjs';
 import { printFile } from './print-file.mjs';
+import { offerReport, reportFacts } from './report-problem.mjs';
 import { isShellUrl, originOf } from './policy.mjs';
 import { cliPath, readBuildInfo, runCli } from './runtime.mjs';
 import { inspectService } from './service-session.mjs';
@@ -621,6 +622,7 @@ export class DesktopShell {
         importPack: () => void this.#importFromDialog(),
         connectAiApps: () => void this.#showAiApps(),
         about: () => void showAbout(this.#parent(), this.build),
+        reportProblem: () => void this.#reportProblem(),
         installCommand: () => void this.commandLine.installFromMenu(),
         checkForUpdates: () => void this.updates.checkNow(),
         setAutomaticUpdates: enabled => void this.updates.setAutomatic(enabled),
@@ -635,7 +637,23 @@ export class DesktopShell {
   #showLog() {
     const log = this.current?.log;
     if (log && existsSync(log)) shell.showItemInFolder(log);
-    else void shell.openPath(this.logsDir);
+    else void mkdir(this.logsDir, { recursive: true }).then(() => shell.openPath(this.logsDir)).catch(error => console.error('Could not show the log:', error.message)); // none yet before a first workspace
+  }
+
+  /** Help > Report a Problem…, and the crash screen's button. One question at a time. */
+  async #reportProblem() {
+    if (this.reporting) return;
+    this.reporting = true;
+    try {
+      await offerReport({
+        show: options => ask('showMessageBox', this.#parent(), options),
+        openExternal,
+        showLog: () => this.#showLog(),
+        facts: () => reportFacts({ version: this.version, build: this.build, packaged: app.isPackaged, resourcesDir: app.isPackaged ? process.resourcesPath : null, systemVersion: process.getSystemVersion() }),
+        crashed: this.current?.crashed,
+      });
+    } catch (error) { console.error('Could not open a problem report:', error.message); }
+    finally { this.reporting = false; }
   }
 
   async #chooseExisting() {
@@ -783,6 +801,7 @@ export class DesktopShell {
     handle('clear-lock', async path => { const result = await this.#clearLock(String(path)); return result.ok ? this.openWorkspace(String(path)) : result; });
     handle('stop-service', async path => { const result = await this.#stopService(String(path)); return result.ok ? this.openWorkspace(String(path)) : result; });
     handle('show-log', () => { this.#showLog(); return { ok: true }; });
+    handle('report-problem', async () => { await this.#reportProblem(); return { ok: true }; });
     handle('crash-info', () => ({ workspace: this.current?.root ?? '', reason: this.current?.crashed ?? '' }));
     handle('retry', async () => {
       const current = this.current;

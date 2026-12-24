@@ -374,7 +374,7 @@ If it does not behave as you expect:
 
 ## AI apps
 
-Coding agents (Claude Code, Codex and others) drive OpenDoc through the `opendoc` command. To let an agent find your workspace from any folder, each app gets one small "router skill". It does this, in order:
+Coding agents (Claude Code, Codex and others) drive OpenDoc through the `opendoc` command. The window calls such a program your AI app, and in shorter places your agent; they are the same thing, and there is only one to set up. To let an agent find your workspace from any folder, each app gets one small "router skill". It does this, in order:
 
 1. It reads `defaultWorkspace` from the app's `config.json`: `${XDG_CONFIG_HOME:-$HOME/.config}/opendoc-desktop/config.json` on Linux, `~/Library/Application Support/opendoc-desktop/config.json` on macOS.
 2. It asks you when there is none.

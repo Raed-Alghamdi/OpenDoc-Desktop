@@ -152,6 +152,8 @@ test('one button makes the workspace, one connects the AI app, and the card lead
     expect(await fill(create)).not.toBe(await fill(card.getByRole('button', { name: 'Describe a document…' })));
     await card.getByRole('button', { name: 'Describe a document…' }).click();
     await expect(page.getByRole('dialog').getByRole('textbox', { name: /Brief/ })).toBeVisible();
+    // The card says "AI app" and the dialog "agent": the dialog says once that they are one.
+    await expect(page.getByRole('dialog')).toContainText('Your agent, the AI app you use');
     await page.keyboard.press('Escape');
 
     // Closed, it stays closed, and the Help menu brings it back.

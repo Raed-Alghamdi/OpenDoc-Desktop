@@ -2,38 +2,28 @@ import { useState } from 'react';
 import { DOCUMENT_ID_MAX_LENGTH } from '../shared/starters';
 import type { TextTarget } from '../shared/selection';
 import type { DocumentState } from '../shared/types';
-import { documentKey, earlierKeys } from './documentKey';
+import { documentKey, keptInMemory, takeOver } from './documentKey';
 
 // A document made from a template by hand. Until the tab closes, one click on its text opens the text editor, and a line says
 // so until it is dismissed for good.
 
-const openKey = 'opendoc:fill-in';
+const kind = 'opendoc:filling-in:';
 const dismissedKey = 'opendoc:fill-in-line';
 
 /** The documents being filled in, for this tab; kept here too where storage is unavailable. */
-const filling = new Set<string>();
-function stored(): string[] {
-  try { const value: unknown = JSON.parse(sessionStorage.getItem(openKey) ?? '[]'); return Array.isArray(value) ? value : []; } catch { return []; }
-}
-function keep(ids: string[]) {
-  try { sessionStorage.setItem(openKey, JSON.stringify([...new Set(ids)])); } catch { /* This page load still knows. */ }
-}
+const filling = keptInMemory<true>(kind);
 export function startFillingIn(id: string) {
-  filling.add(id);
-  keep([...stored(), id]);
+  filling.set(id, true);
+  try { sessionStorage.setItem(kind + id, 'yes'); } catch { /* This page load still knows. */ }
 }
-export const isFillingIn = (id: string) => filling.has(id) || stored().includes(id);
+export function isFillingIn(key: string) {
+  try { return filling.has(key) || sessionStorage.getItem(kind + key) !== null; } catch { return false; }
+}
 
 /** A new document is noted by its ID, which is all there is then; the reader that opens it moves that to its key. */
 export function claimFillingIn(document: Pick<DocumentState, 'id' | 'made' | 'trashed'>) {
-  const key = documentKey(document);
-  const before = earlierKeys(document, [...new Set([...filling, ...stored()])]);
-  if (before.length) {
-    for (const item of before) filling.delete(item);
-    filling.add(key);
-    keep([...stored().filter(item => !before.includes(item)), key]);
-  }
-  return isFillingIn(key);
+  takeOver(document);
+  return isFillingIn(documentKey(document));
 }
 
 export function useFillIn(document: DocumentState) {

@@ -66,47 +66,62 @@ test.describe.serial('unsaved edits across a lost session', () => {
     await expect(page.getByText('1 unsaved change')).toHaveCount(0);
   });
 
-  test('a new document with the ID of a deleted one starts with none of its edits or comments, and they come back with it', async () => {
-    const same = 'يلتزم الطرفان بأحكام هذا العقد';
-    const write = title => writeDocument(workspace, 'document', { title, paragraphs: [same], arabic: true });
-    const library = () => page.evaluate(() => { location.hash = 'library'; });
-    const paragraph = () => page.locator('button[data-text-target][aria-label^="Paragraph:"]').first();
-    const open = async title => {
-      await library();
-      await page.getByRole('link', { name: new RegExp(title) }).first().click(slow);
-      await expect(paragraph()).toBeVisible(slow);
-    };
-    const comment = async () => {
-      await paragraph().click();
-      await page.locator('button').filter({ hasText: /^Comment$/ }).click();
-      return page.getByRole('textbox', { name: 'Comment' });
-    };
-    const remove = async title => {
-      await library();
-      await page.getByRole('button', { name: `Options for ${title} (document)` }).click();
-      await page.getByRole('menuitem', { name: 'Delete' }).click();
-      const dialog = page.getByRole('dialog', { name: 'Delete document?' });
-      await dialog.getByRole('button', { name: 'Delete document' }).click();
-      await expect(dialog).toHaveCount(0);
-      await expect(page.getByRole('link', { name: new RegExp(title) })).toHaveCount(0);
-    };
-
-    await write('العقد الأول');
-    await open('العقد الأول');
+  const same = 'يلتزم الطرفان بأحكام هذا العقد';
+  const write = title => writeDocument(workspace, 'document', { title, paragraphs: [same], arabic: true });
+  const library = () => page.evaluate(() => { location.hash = 'library'; });
+  const paragraph = () => page.locator('button[data-text-target][aria-label^="Paragraph:"]').first();
+  const open = async title => {
+    await library();
+    await page.getByRole('link', { name: new RegExp(title) }).first().click(slow);
+    await expect(paragraph()).toBeVisible(slow);
+  };
+  const edit = async text => {
     await paragraph().click();
     await page.getByRole('button', { name: 'Edit selected text' }).click();
-    await page.getByLabel('Text correction').fill('words of the first contract');
+    await page.getByLabel('Text correction').fill(text);
     await expect(page.getByText('1 unsaved change').first()).toBeVisible(slow);
+  };
+  const comment = async () => {
+    await paragraph().click();
+    await page.locator('button').filter({ hasText: /^Comment$/ }).click();
+    return page.getByRole('textbox', { name: 'Comment' });
+  };
+  const nothingIn = async title => {
+    await open(title);
+    await expect(await comment()).toHaveValue('');
+    await expect(page.getByText('1 unsaved change')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Close comment composer' }).click();
+  };
+  const remove = async title => {
+    await library();
+    await page.getByRole('button', { name: `Options for ${title} (document)` }).click();
+    await page.getByRole('menuitem', { name: 'Delete' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Delete document?' });
+    await dialog.getByRole('button', { name: 'Delete document' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole('link', { name: new RegExp(title) })).toHaveCount(0);
+  };
+  /** The same document in a new folder, as git, a sync program and a copy make it. */
+  const makeFolderAgain = async () => {
+    const made = () => page.evaluate(async () => (await (await fetch('/api/documents')).json()).find(item => item.id === 'document')?.made);
+    const folder = join(workspace, 'documents', 'document'), before = await made();
+    await cp(folder, join(workspace, 'again'), { recursive: true });
+    await rm(folder, { recursive: true });
+    await rename(join(workspace, 'again'), folder);
+    return waitFor(async () => { const now = await made(); return now && now !== before && now; }, { what: 'the new folder' });
+  };
+
+  test('a new document with the ID of a deleted one starts with none of its edits or comments, and they come back with it', async () => {
+    await write('العقد الأول');
+    await open('العقد الأول');
+    await edit('words of the first contract');
     await page.keyboard.press('Escape');
     await (await comment()).fill('a remark on the first contract');
     await page.getByRole('button', { name: 'Close comment composer' }).click();
 
     await remove('العقد الأول');
     await write('العقد الثاني');
-    await open('العقد الثاني');
-    await expect(await comment()).toHaveValue('');
-    await expect(page.getByText('1 unsaved change')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Close comment composer' }).click();
+    await nothingIn('العقد الثاني');
 
     await remove('العقد الثاني');
     // Back from Trash under its own ID.
@@ -118,19 +133,33 @@ test.describe.serial('unsaved edits across a lost session', () => {
       await expect(page.getByText('1 unsaved change').first()).toBeVisible(slow);
       await expect(await comment()).toHaveValue('a remark on the first contract');
       await page.getByRole('button', { name: 'Close comment composer' }).click();
+      await library();
     };
     await all();
 
-    // The same document in a new folder, as git, a sync program and a copy make it: nothing that was typed is lost from sight.
-    const made = () => page.evaluate(async () => (await (await fetch('/api/documents')).json()).find(item => item.id === 'document')?.made);
-    const folder = join(workspace, 'documents', 'document'), before = await made();
-    await library();
-    await cp(folder, join(workspace, 'again'), { recursive: true });
-    await rm(folder, { recursive: true });
-    await rename(join(workspace, 'again'), folder);
-    await waitFor(async () => { const now = await made(); return now && now !== before; }, { what: 'the new folder' });
+    // Nothing that was typed is lost from sight when its folder is made again.
+    await makeFolderAgain();
+    await all();
     await page.reload();
     await libraryReady(page);
     await all();
+
+    // It goes to Trash with its new folder, on disk too, and not to the next document either.
+    const made = await makeFolderAgain();
+    await waitFor(async () => (await kept(app)).some(text => text.includes(`document%40${made}`)), { what: 'the draft on disk under its new key' });
+    await remove('العقد الأول');
+    await write('العقد الثالث');
+    await nothingIn('العقد الثالث');
+  });
+
+  test('typing goes on while the document’s folder is made again', async () => {
+    await write('العقد الرابع');
+    await open('العقد الرابع');
+    await edit('one two');
+    await makeFolderAgain();
+    // The page has the document from the new folder.
+    await expect(page.getByRole('button', { name: 'Refresh draft' })).toBeVisible(slow);
+    await page.keyboard.type(' three');
+    await expect(page.getByLabel('Text correction')).toHaveValue('one two three');
   });
 });

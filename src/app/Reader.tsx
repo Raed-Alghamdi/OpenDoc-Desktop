@@ -9,7 +9,7 @@ import { usePresent } from "./PresentMode";
 import { useReaderPreview } from "./useReaderPreview";
 import { useTextEditing } from "./useTextEditing";
 import { replaceableRange, useFillIn } from "./fillIn";
-import { documentKey, takeOver } from "./documentKey";
+import { documentKey, keptInMemory } from "./documentKey";
 import { FillInLine } from "./FillInLine";
 import { CommentDock } from "./CommentDock";
 import { DeletedComments } from "./DeletedComments";
@@ -61,7 +61,7 @@ const historyLoading = <section className="history-panel" aria-busy="true"><div 
 /** The most places one comment can cover (the service's limit). */
 const maxPlaces = 200;
 type CorrectionDraft = { selection: DocumentSelection; text: string; linked: number; baseline?: EditorBaseline };
-const openEditors = new Map<string, OpenEditorRecord>();
+const openEditors = keptInMemory<OpenEditorRecord>('opendoc:open-editor:');
 /** Narrow screens show the side panel, editor, and comment composer as bottom sheets, one at a time. */
 const sheetQuery = '(max-width: 620px)';
 function sheetLayoutNow() {
@@ -103,9 +103,8 @@ export function Reader({
   const [responseState, setResponseState] = useState<DocumentState | null>(null);
   const state = responseState && responseState.revision > incomingState.revision ? responseState : incomingState;
   const { id } = state;
-  /** What this page keeps for the document is kept under `key`; the service is asked by `id`. */
-  const key = documentKey(state);
-  useState(() => takeOver(state));
+  /** What this page keeps for the document is kept under `key()`; the service is asked by `id`. */
+  const key = () => documentKey(state);
   const presentation = documentFormat(state) === 'presentation';
   const pageLabel = presentation ? 'Slide' : 'Page';
   const formatLabel = presentation ? 'Presentation' : 'Document';
@@ -147,7 +146,7 @@ export function Reader({
   const [navigation, setNavigation] = useState(false);
   const [navigationMode, setNavigationMode] = useState("pages");
   const [comments, setComments] = useState<Comment[]>([]);
-  const [drafts, setDrafts] = useState<CommentDrafts>(() => commentDrafts.read(key));
+  const [drafts, setDrafts] = useState<CommentDrafts>(() => commentDrafts.read(key()));
   const selectedPhrase = isPhrase(selection, getTextTarget(artifact, selection?.targetId));
   // Phrase drafts stay with their phrase; component drafts follow edited wording; several components share one draft.
   const firstDraftKey = selectedPhrase ? commentDraftKey(selection) : componentCommentDraftKey(selection);
@@ -156,8 +155,8 @@ export function Reader({
   const draft = draftKey && Object.hasOwn(drafts, draftKey) ? drafts[draftKey] : drafts[legacyDraftKey] ?? "";
   function setDraft(value: string) {
     if (draftKey) {
-      if (legacyDraftKey) commentDrafts.set(key, legacyDraftKey, '');
-      setDrafts(commentDrafts.set(key, draftKey, value));
+      if (legacyDraftKey) commentDrafts.set(key(), legacyDraftKey, '');
+      setDrafts(commentDrafts.set(key(), draftKey, value));
     }
   }
   const [zoom, setZoom] = useState("fit");
@@ -301,12 +300,13 @@ export function Reader({
     if (restoredEditor.current || !artifact || state.status !== 'ready') return;
     restoredEditor.current = true;
     try {
-      const value = readOpenEditor(openEditors.get(key) ?? JSON.parse(sessionStorage.getItem(`opendoc:open-editor:${key}`) ?? 'null'));
+      const value = readOpenEditor(openEditors.get(key()) ?? JSON.parse(sessionStorage.getItem(`opendoc:open-editor:${key()}`) ?? 'null'));
       const target = editing.target(value?.targetId);
       const recovery = value && reconcileEditor(value);
       if (target && recovery) {
         const next = { blockId: target.blockId, targetId: target.id, start: 0, end: target.text.length, quote: target.text, page: target.lines[0]?.page ?? 1, revision: state.revision, renderHash: artifact.hash };
         holdSelection(next);
+        editorCaret.current = { start: recovery.record.text.length, end: recovery.record.text.length }; // typing goes on, not in front
         setEditor({ selection: next, text: recovery.record.text, baseline: recovery.record.baseline, linked: Math.max(1, ...target.runs.map(run => run.source?.linkedOccurrences ?? 1)) });
         rememberOpenEditor(target.id, recovery.record.text, recovery.record.baseline);
         setEditError(recovery.error ?? (recovery.stage ? editing.change(target.id, recovery.record.text) : undefined) ?? '');
@@ -543,12 +543,12 @@ export function Reader({
   }
   function rememberOpenEditor(targetId: string, text: string, baseline?: EditorBaseline) {
     const value = { targetId, text, baseline };
-    openEditors.set(key, value);
-    try { sessionStorage.setItem(`opendoc:open-editor:${key}`, JSON.stringify(value)); } catch { /* The in-memory editor stays available. */ }
+    openEditors.set(key(), value);
+    try { sessionStorage.setItem(`opendoc:open-editor:${key()}`, JSON.stringify(value)); } catch { /* The in-memory editor stays available. */ }
   }
   function forgetOpenEditor() {
-    openEditors.delete(key);
-    try { sessionStorage.removeItem(`opendoc:open-editor:${key}`); } catch { /* Storage may be unavailable. */ }
+    openEditors.delete(key());
+    try { sessionStorage.removeItem(`opendoc:open-editor:${key()}`); } catch { /* Storage may be unavailable. */ }
   }
   function selectComponent(next: DocumentSelection) {
     if (mutationPending.current || editPending || editError) return;
@@ -724,8 +724,8 @@ export function Reader({
           }),
         }),
       );
-      commentDrafts.clearSubmitted(key, legacyDraftKey, draft);
-      setDrafts(commentDrafts.clearSubmitted(key, draftKey, draft));
+      commentDrafts.clearSubmitted(key(), legacyDraftKey, draft);
+      setDrafts(commentDrafts.clearSubmitted(key(), draftKey, draft));
       clearSelection();
       componentTrigger.current?.focus();
     } catch (e) {

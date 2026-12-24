@@ -29,7 +29,7 @@ const fake = {
   'result-info': { failures: [{ label: `Document ${arabic}`, message: 'تعذر عرض الصفحة 3: the table does not fit on one page.' }, { label: 'Document quarterly-review', message: `Could not read ${long}/documents/quarterly-review/index.tsx` }], to: '0.7.0', backup: { directory: `${long}/.local/share/opendoc-desktop/backups/upgrade-${arabic}-2026-12-24` }, canOpen: true },
   backups: { notices: [`${arabic}: a restore that was interrupted was undone.`], rows: [
     { name: `upgrade-${arabic}-20261224-101500`, source: long, time: '2026-12-24T07:15:00Z', dateText: '24 December at 10:15', kind: 'upgrade', title: 'Before an upgrade to OpenDoc 0.7', versionText: 'OpenDoc 0.6', sizeText: '12.4 MB, 310 files', folder: 'gone', problem: null },
-    { name: 'before-restore-reports-20261201-090000', source: '/home/someone/Reports', time: '2026-12-01T06:00:00Z', dateText: '1 December at 09:00', kind: 'before-restore', title: 'Before a restore: the files it changed (it restored 30 November at 18:20)', versionText: 'OpenDoc 0.7', sizeText: '1.1 MB, 42 files', folder: 'workspace', problem: null },
+    { name: 'before-restore-reports-20261201-090000', source: '/home/someone/Reports', time: '2026-12-01T06:00:00Z', dateText: '1 December at 09:00', kind: 'before-restore', title: 'Before restoring the backup of 30 November at 18:20', versionText: 'OpenDoc 0.7', sizeText: '1.1 MB, 42 files', folder: 'workspace', problem: null },
     { name: 'reports-20261102-080000', source: '/home/someone/Reports', time: '2026-11-02T05:00:00Z', dateText: '2 November at 08:00', kind: 'upgrade', title: 'Before an upgrade to OpenDoc 0.6', versionText: 'OpenDoc 0.5', sizeText: '900 KB, 40 files', folder: 'workspace', problem: 'It is incomplete: some of its files are missing or cut short.' },
     { name: 'broken-20261001-080000', source: null, time: null, dateText: null, kind: null, title: 'broken-20261001-080000', versionText: null, sizeText: null, folder: null, problem: 'It is damaged: its description cannot be read.' },
   ] },
@@ -225,11 +225,15 @@ test.describe.serial('the app\'s own windows', () => {
     await expect(page.getByRole('status').filter({ hasText: 'Putting the files back…' })).toBeVisible();
     await expect(page.getByRole('progressbar', { name: 'Restore progress' })).toHaveAttribute('value', '0.375');
     for (const button of await page.locator('li button').all()) await expect(button).toBeDisabled();
+    // The keyboard is not dropped while every button is off.
+    await expect(page.getByRole('group', { name: 'Putting the files back…' })).toBeFocused();
     await page.keyboard.press('Escape'); // not while files are being put back
     await expect(page.locator('li[data-backup]')).toHaveCount(4);
     await shoot(page, 'backups-restoring');
-    await app.evaluate((_electron, message) => globalThis.__finish({ ok: true, copy: 'before-restore-reports-20261201-090000', message }), `"Reports" is restored. It was not opened. The files from just before are in ${long}/backups/before-restore.`);
+    await app.evaluate((_electron, path) => globalThis.__finish({ ok: true, copy: 'before-restore-reports-20261201-090000', path, message: '"Reports" is restored. It was not opened. The files from just before are in this folder:' }), `${long}/backups/before-restore`);
     await expect(page.locator('#message')).toContainText('is restored');
+    await expect(page.locator('#message .mono')).toHaveAttribute('dir', 'ltr');
+    await expect(page.locator('#message .mono')).toHaveText(`${long}/backups/before-restore`);
     await expect(page.getByRole('button', { name: 'Show the files from just before the restore' })).toBeVisible();
     await expect(restore).toBeFocused();
     await expect(page.locator('#working')).toBeHidden();
@@ -249,8 +253,13 @@ test.describe.serial('the app\'s own windows', () => {
     await expect(page.locator('.empty')).toContainText('No backups yet.');
     await set('backups', "() => { throw new Error('the folder cannot be read'); }");
     await show(app, page, 'backups', '.empty');
-    await expect(page.locator('.empty')).toContainText('could not be read');
+    await expect(page.getByRole('alert')).toHaveText('The backups could not be read: the folder cannot be read');
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    // A workspace whose folder is gone and whose only backup cannot be restored is not told that Restore… helps.
+    const stuck = { notices: [], rows: [{ ...fake.backups.rows[2], folder: 'gone' }] };
+    await set('backups', `() => (${JSON.stringify(stuck)})`);
+    await show(app, page, 'backups', 'li[data-backup]');
+    await expect(page.locator('.folder-note')).toHaveText('The folder is not there any more.');
     await set('backups', `() => (${JSON.stringify(fake.backups)})`);
     await set('backup-restore-state', '() => null');
     await theme(app, page, 'light');

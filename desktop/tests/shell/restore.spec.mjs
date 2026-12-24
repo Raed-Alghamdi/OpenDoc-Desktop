@@ -207,6 +207,20 @@ test.describe('Restore…', () => {
     expect((await listBackups(app.dataFolder)).map(item => item.manifest.kind)).toEqual(['upgrade']);
   });
 
+  test('Delete asks in the list\'s words, says what it did, and leaves the keyboard on the next backup', async () => {
+    const root = await newWorkspace('Deleted');
+    ({ app } = await start({ 'Delete this backup?': 'Move to trash' }));
+    const older = await backUp(app, root, new Date(2026, 9, 1, 8, 0));
+    const newer = await backUp(app, root, new Date(2026, 10, 12, 14, 2));
+    const list = await openBackups(app);
+    await list.locator(`li[data-backup="${newer.name}"] button[data-action="delete"]`).focus();
+    await list.keyboard.press('Enter');
+    await expect(list.getByRole('status').filter({ hasText: 'moved to the trash' })).toBeVisible();
+    const [question] = await asked(app, 'Delete this backup?');
+    expect(plain(question.message)).toMatch(/^Move the backup of "Deleted-\d+" from 12 November at 14:02 to the trash\?$/);
+    await expect(restoreButton(list, older.name)).toBeFocused();
+  });
+
   test('files edited after a restore was killed: the list undoes it, keeps them as a backup, and restoring that brings them back', async () => {
     const root = await newWorkspace('Stopped');
     ({ app } = await start({ 'Restore this backup?': 'Restore' }));

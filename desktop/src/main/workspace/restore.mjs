@@ -150,7 +150,7 @@ export function goneQuestion(summary, { path, empty = false, appVersion, now = n
   const { manifest, back, others } = summary;
   const workspace = isolate(basename(manifest.source));
   const lines = [path];
-  if (back.length) lines.push(`Restoring brings back ${back.length} ${plural(back.length, 'document', 'documents')}: ${named(back)}.${others ? ` ${others} other ${plural(others, 'file comes', 'files come')} with ${plural(back.length, 'it', 'them')}.` : ''}`);
+  if (back.length) lines.push(`Restoring brings back ${back.length} ${plural(back.length, 'document', 'documents')}: ${named(back)}.${others ? ` Themes, templates and other files come back with ${plural(back.length, 'it', 'them')}.` : ''}`);
   const kind = summary.versionAfter && appVersion ? decideVersion(summary.versionAfter, appVersion).kind : 'open';
   if (kind === 'upgrade') lines.push(`The workspace will be on OpenDoc ${summary.versionAfter}. It opens read-only, and you are asked before it is upgraded again.`);
   else if (kind === 'readonly') lines.push(`The workspace will be on OpenDoc ${summary.versionAfter}, newer than this app, so it opens read-only.`);
@@ -160,6 +160,12 @@ export function goneQuestion(summary, { path, empty = false, appVersion, now = n
     detail: lines.join('\n\n'),
     buttons: [empty ? 'Restore into it' : 'Create it there again', 'Choose another folder…', 'Cancel'],
   };
+}
+
+/** The question before Delete names the backup as the list does; one that cannot be read has only its folder's name. */
+export function deleteQuestion(manifest, name, now = new Date()) {
+  if (!manifest?.time || typeof manifest.source !== 'string') return `Move the backup "${isolate(name)}" to the trash?`;
+  return `Move the backup of "${isolate(basename(manifest.source))}" from ${dateWords(manifest.time, now)} to the trash?`;
 }
 
 /** What a restore that changed nothing to ask about says. */

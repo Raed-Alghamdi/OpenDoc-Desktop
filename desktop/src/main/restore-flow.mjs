@@ -67,17 +67,18 @@ export class RestoreFlow {
         dateText: manifest?.time ? dateWords(manifest.time, now) : null,
         kind: manifest?.kind ?? null,
         title: !manifest ? name : manifest.interrupted ? 'Files changed after a restore was interrupted' : before
-          ? `Before a restore: the files it changed${manifest.restoredTime ? ` (it restored ${dateWords(manifest.restoredTime, now)})` : ''}`
+          ? manifest.restoredTime ? `Before restoring the backup of ${dateWords(manifest.restoredTime, now)}` : 'Before a restore'
           : `Before an upgrade to OpenDoc ${versionWords(manifest.to)}`,
         versionText: version ? `OpenDoc ${versionWords(version)}` : null,
-        sizeText: Number.isFinite(manifest?.bytes) ? `${humanBytes(manifest.bytes)}, ${manifest.files} ${manifest.files === 1 ? 'file' : 'files'}` : null,
+        // A number stays on the line of its unit (no-break spaces).
+        sizeText: Number.isFinite(manifest?.bytes) ? `${humanBytes(manifest.bytes).replace(' ', '\u00a0')}, ${manifest.files}\u00a0${manifest.files === 1 ? 'file' : 'files'}` : null,
       };
     }));
   }
 
   /**
    * Restore… on one backup. Resolves `{ ok: true }` when there is nothing more for the list to say, `{ ok: false, message }`,
-   * or `{ ok: true, message, copy }` when the files are back and the workspace did not open.
+   * or `{ ok: true, message, copy, path }` when the files are back and the workspace did not open.
    */
   async restore(name) {
     if (this.busy) return refusal('A backup is being restored. Wait a moment.');
@@ -200,7 +201,7 @@ export class RestoreFlow {
     const opened = await host.open(root, { justRestored: true });
     if (opened.ok) { host.done(); return stopped; }
     const why = opened.canceled ? 'It was not opened.' : `It could not be opened: ${opened.message}`;
-    return { ok: true, copy: done.before?.name, message: `"${isolate(root.split(sep).at(-1))}" is restored. ${why}${done.before ? ` The files from just before are in ${done.before.directory}.` : ''}` };
+    return { ok: true, copy: done.before?.name, path: done.before?.directory, message: `"${isolate(root.split(sep).at(-1))}" is restored. ${why}${done.before ? ' The files from just before are in this folder:' : ''}` };
   }
 
   async #lock(root) {

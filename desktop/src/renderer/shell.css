@@ -113,7 +113,7 @@ ul.list > li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12p
 .empty { padding: 28px 24px; text-align: center; color: var(--muted); border: 1px dashed var(--line-strong); border-radius: 8px; }
 .empty strong { display: block; color: var(--ink); font-weight: 500; margin-bottom: 4px; }
 .empty p:last-child { margin-bottom: 0; }
-.empty button { margin-top: 4px; }
+.empty button { margin-top: 4px; color: var(--ink); }
 
 /* ---- notices: words and an icon, never colour alone ---- */
 .notice, .error:not(:empty) {
@@ -172,9 +172,9 @@ ul.list .list-problem::before { content: ''; display: inline-block; width: 13px;
 #message:empty { min-height: 0; margin: 0; }
 #working ~ #message { margin-top: 0; }
 /* The progress and the answer stay in view, wherever in the list the button was. */
-.said { position: sticky; top: 0; z-index: 1; background: var(--background); }
+.said { position: sticky; top: 0; z-index: 1; margin-top: -8px; padding-top: 8px; background: var(--background); }
 .said > .working, .said > #message:not(:empty) { margin-bottom: 12px; }
-body:has(.said) button { scroll-margin-top: 96px; }
+body:has(.said) button { scroll-margin-top: calc(var(--said, 0px) + 12px); }
 
 /* ---- AI apps ---- */
 .checking { display: flex; align-items: center; gap: 10px; color: var(--muted); margin: 0 0 12px; }

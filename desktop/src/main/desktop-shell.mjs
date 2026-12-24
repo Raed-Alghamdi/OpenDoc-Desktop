@@ -24,6 +24,7 @@ import { fitToWorkArea } from './window-fit.mjs';
 import { superviseTransport } from './supervisor.mjs';
 import { serviceLocation, startTransport, TransportError } from './transport.mjs';
 import { RestoreFlow } from './restore-flow.mjs';
+import { deleteQuestion } from './workspace/restore.mjs';
 import { createUpdates } from './updater/electron.mjs';
 import { prepareAppImageRuntime } from './workspace/appimage-runtime.mjs';
 import { cleanPartials, deleteBackup, inspectBackup, journalName, listBackups, recoverRestore } from './workspace/backup.mjs';
@@ -561,12 +562,12 @@ export class DesktopShell {
   async #deleteBackup(name) {
     if (this.restore.busy) return { ok: false, message: 'A backup is being restored. Wait a moment.' };
     const choice = await ask('showMessageBox', this.backupsWindow, {
-      type: 'warning', title: 'Delete this backup?', message: `Move the backup ${name} to the trash?`,
+      type: 'warning', title: 'Delete this backup?', message: deleteQuestion((await inspectBackup(this.dataDir, name))?.manifest, name),
       detail: 'It is a copy the app made of this workspace. Once the trash is emptied it cannot be brought back.',
       buttons: ['Move to trash', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true,
     });
     if (choice.response !== 0) return { ok: true };
-    try { await deleteBackup({ dataDir: this.dataDir, name: String(name), trash: path => shell.trashItem(path) }); return { ok: true }; }
+    try { await deleteBackup({ dataDir: this.dataDir, name: String(name), trash: path => shell.trashItem(path) }); return { ok: true, message: 'The backup was moved to the trash.' }; }
     catch (error) { return { ok: false, message: error.message }; }
   }
 

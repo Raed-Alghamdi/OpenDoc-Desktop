@@ -10,11 +10,11 @@
 <body>
 <main class="wide">
   <header class="page-header">
-    <h1>Workspace backups</h1>
+    <h1 tabindex="-1">Workspace backups</h1>
     <p class="lede">The app copies a workspace here before it upgrades it, and keeps a copy of the files a restore changes. Nothing here is deleted unless you choose Delete.</p>
   </header>
   <div class="said">
-  <div id="working" class="working" hidden>
+  <div id="working" class="working" role="group" aria-labelledby="working-text" tabindex="-1" hidden>
     <span class="spinner" aria-hidden="true"></span>
     <div>
       <p id="working-text" role="status" aria-live="polite"></p>

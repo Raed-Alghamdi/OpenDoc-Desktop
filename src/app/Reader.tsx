@@ -25,6 +25,7 @@ import { ExportMenu } from "./ExportMenu";
 import { getBlock, documentFormat, documentName, type Comment, type CommentTarget, type DocumentState } from "../shared/types";
 import { PageNumberInput } from "./PageNumberInput";
 import { useWheelZoom, zoomItems } from "./readerZoom";
+import { FixWithAgent } from "./FixWithAgent";
 import { commentDraftKey, componentCommentDraftKey, multiCommentDraftKey, commentDrafts, type CommentDrafts } from "./commentDrafts";
 import { commentBlockIds, commentPlaces, selectionsByPlace } from "./commentPlaces";
 import type { DocumentSelection, TextAnchor } from "../shared/selection";
@@ -916,6 +917,7 @@ export function Reader({
               : "Your preview will appear here."}
           </span>
           {state.error && <pre>{state.error}</pre>}
+          {state.status === "error" && state.error && <FixWithAgent key={state.error} id={id} name={documentName(state)} format={documentFormat(state)} error={state.error} connected={connected} />}
         </div>
       )}
 

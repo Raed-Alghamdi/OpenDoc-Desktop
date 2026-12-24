@@ -357,7 +357,7 @@ test('a workspace opened read-only is asked about again when it is opened again,
     await expect(workspaceWindow(app).locator('.read-only-banner')).toHaveText(declinedMessage);
     await setNative(app, { messageChoice: { 'Upgrade this workspace?': 'Upgrade' } });
     await openByMenu(app, workspace);
-    await waitFor(async () => (await pinOf(workspace)) === pin('0.6.1') && await desktopRecord(workspace).then(record => !record.readOnly, () => false), { timeout: 300_000, what: 'the upgraded workspace to be open' });
+    await waitFor(async () => workspaceWindow(app) && (await pinOf(workspace)) === pin('0.6.1') && await desktopRecord(workspace).then(record => !record.readOnly, () => false), { timeout: 300_000, what: 'the upgraded workspace to be open' });
     await libraryReady(workspaceWindow(app));
     await expect(workspaceWindow(app).locator('.read-only-banner')).toHaveCount(0);
     expect((await asked(app, 'Upgrade this workspace?')).length).toBe(3);

@@ -35,23 +35,28 @@ test('the app does not speak of a browser after "Download a copy", and says when
 });
 
 test('a selection that cannot be shared is sent once more, then said in one line that goes away when it works again', async () => {
-  let failures = 1, seen = 0;
-  await page.route('**/api/context', route => {
-    seen++;
-    if (failures-- > 0) return route.fulfill({ status: 500, json: { error: 'no' } });
-    return route.continue();
+  // The app's own scheme cannot be intercepted from outside, so the page's fetch fails in its place.
+  await page.evaluate(() => {
+    const real = window.fetch;
+    window.__context = { failures: 1, seen: 0 };
+    window.fetch = (input, init) => {
+      if (String(input) !== '/api/context') return real(input, init);
+      window.__context.seen++;
+      return window.__context.failures-- > 0 ? Promise.resolve(Response.json({ error: 'no' }, { status: 500 })) : real(input, init);
+    };
   });
+  const fail = times => page.evaluate(value => { window.__context.failures = value; }, times);
+  const seen = () => page.evaluate(() => window.__context.seen);
   const notice = page.getByText('Your agent may not see the current selection.');
   const next = page.getByRole('button', { name: 'Next page' });
   await next.click();
-  await expect.poll(() => seen, { timeout: 10_000 }).toBe(2);
+  await expect.poll(seen, { timeout: 10_000 }).toBe(2);
   await expect(notice).toHaveCount(0);
-  failures = Infinity;
+  await fail(1000);
   await next.click();
   await expect(notice).toBeVisible();
   await expect(notice.locator('..')).toHaveAttribute('role', 'status');
-  failures = 0;
+  await fail(0);
   await next.click();
   await expect(notice).toHaveCount(0);
-  await page.unroute('**/api/context');
 });

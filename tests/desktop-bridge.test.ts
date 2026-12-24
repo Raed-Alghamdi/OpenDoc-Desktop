@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { connectDesktop, desktopBridge, hostStateMessage, type DesktopBridge, type HostState } from '../src/app/desktopBridge';
+import { hearDesktop, tellDesktop } from '../src/app/desktopAppearance';
 
 function fakeBridge(withState = true) {
   const changes = new Set<() => void>();
@@ -62,4 +63,27 @@ test('the notices are short and say what is happening', () => {
   assert.match(hostStateMessage.restarting, /^Reconnecting to OpenDoc/);
   assert.match(hostStateMessage.failed, /stopped/);
   assert.ok(Object.values(hostStateMessage).every(message => message.length < 100));
+});
+
+test('light or dark: the page tells the app its choice and keeps one made elsewhere in it; the browser edition does nothing', () => {
+  const told: string[] = [];
+  let listener: ((event: { value: string }) => void) | undefined;
+  const bridge: DesktopBridge = {
+    onChange: () => () => {},
+    setAppearance: async value => { told.push(value); },
+    onAppearance: next => { listener = next; return () => { listener = undefined; }; },
+  };
+  tellDesktop('dark', bridge);
+  assert.deepEqual(told, ['dark']);
+  const kept: string[] = [];
+  const stop = hearDesktop(value => kept.push(value), bridge);
+  listener?.({ value: 'light' });
+  listener?.({ value: 'sepia' });
+  assert.deepEqual(kept, ['light']);
+  stop?.();
+  assert.equal(listener, undefined);
+  // An older app has no such members: nothing happens and nothing throws. (The browser edition has no bridge at all.)
+  const older: DesktopBridge = { onChange: () => () => {} };
+  tellDesktop('dark', older);
+  assert.equal(hearDesktop(() => {}, older), undefined);
 });

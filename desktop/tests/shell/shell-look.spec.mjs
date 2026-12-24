@@ -1,0 +1,280 @@
+// The look of the app's own windows: the pieces of renderer/shell.css work by keyboard without scripts, text and control
+// edges have the contrast they need in light, dark and increased contrast, and the six windows fit a small screen with
+// Arabic names and very long paths. The main process's answers to the pages are replaced here, so every window can be
+// shown with the same awkward data. Screenshots go to $OPENDOC_H1_SHOTS when it is set.
+import { expect, test } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { launchApp, newProfile, newWorkspace, stubNative } from './support/app.mjs';
+import { isWorkspaceUrl, libraryReady, waitFor, waitForOpen } from './support/helpers.mjs';
+
+const shots = process.env.OPENDOC_H1_SHOTS;
+const shoot = async (page, name, options = {}) => { if (shots) await page.screenshot({ path: join(shots, `${name}.png`), ...options }); };
+const specimen = fileURLToPath(new URL('./support/specimen.html', import.meta.url));
+
+const arabic = 'مستندات مركز زراعة الأعضاء';
+const long = `/home/someone/Documents/Shared with the whole department/2026/Quarter four/${arabic}/a-very-long-folder-name-with-no-spaces-anywhere-in-it-to-force-wrapping-0123456789`;
+
+const claude = {
+  id: 'claude', name: 'Claude Code', installed: true, executable: `${long}/bin/claude`, canConnect: true,
+  targets: [{ id: 'claude', label: '~/.claude', state: 'available', note: 'The claude command in a terminal uses this folder.' }, { id: 'claude@w', label: `~/.claude-${arabic}`, state: 'connected', managed: true, stale: true, note: 'OpenDoc is set up here.' }],
+};
+
+const fake = {
+  recent: [{ name: arabic, path: long, exists: true }, { name: 'Reports', path: '/home/someone/Reports', exists: true }, { name: 'تقارير 2026 Annual', path: `/media/disk/${arabic}/تقارير 2026 Annual`, exists: false }],
+  'pending-pack': null,
+  'crash-info': { workspace: long, reason: '' },
+  'status-info': { title: `Upgrading ${arabic}`, text: 'Copying the workspace to a backup (1,240 of 3,900 files)…' },
+  'result-info': { failures: [{ label: `Document ${arabic}`, message: 'تعذر عرض الصفحة 3: the table does not fit on one page.' }, { label: 'Document quarterly-review', message: `Could not read ${long}/documents/quarterly-review/index.tsx` }], to: '0.7.0', backup: { directory: `${long}/.local/share/opendoc-desktop/backups/upgrade-${arabic}-2026-12-24` }, canOpen: true },
+  backups: { notices: [`${arabic}: a restore that was interrupted was undone.`], rows: [{ name: `upgrade-${arabic}-20261224-101500`, source: long, time: '2026-12-24T07:15:00Z', from: '0.6.1', to: '0.7.0', kind: 'upgrade', sizeText: '12.4 MB, 310 files' }, { name: 'before-restore-reports-20261201-090000', source: '/home/someone/Reports', time: '2026-12-01T06:00:00Z', kind: 'before-restore', sizeText: '1.1 MB, 42 files' }] },
+  'ai-apps-overview': { apps: [{ ...claude, badges: [{ kind: 'installed', text: 'Installed' }, { kind: 'connected', text: 'Connected in 1 of 2 folders' }] }, { id: 'codex', name: 'Codex', badges: [{ kind: 'broken', text: 'Needs attention' }] }, { id: 'cursor', name: 'Cursor', badges: [{ kind: 'absent', text: 'Not installed' }] }], tryPrompt: 'Make a one-page PDF with OpenDoc: a short memo titled Test.', other: { skillFolder: `${long}/integrations/skills/opendoc`, skillFolderExists: true, command: '/usr/bin/opendoc' } },
+};
+const ready = async page => { await page.evaluate(() => document.fonts.ready); };
+/** The one shell window of this launch loads `name`; resolves its page once the script has filled it. */
+async function show(app, page, name, filled) {
+  await app.evaluate(({ BrowserWindow }, url) => BrowserWindow.getAllWindows()[0].loadURL(url), `app://shell/${name}.html`);
+  await page.waitForURL(`app://shell/${name}.html`);
+  await expect(page.locator(filled).first()).toBeVisible();
+  await ready(page);
+}
+const resize = (app, width, height) => app.evaluate(({ BrowserWindow }, size) => { const window = BrowserWindow.getAllWindows()[0]; window.setMinimumSize(320, 240); window.setContentSize(...size); }, [width, height]);
+const theme = async (app, page, value) => {
+  await app.evaluate(({ nativeTheme }, next) => { nativeTheme.themeSource = next; }, value);
+  await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(value === 'dark');
+};
+/** Nothing is wider than the window, and nothing scrolls sideways. */
+const sideways = page => page.evaluate(() => {
+  const wide = [...document.querySelectorAll('main *')].filter(node => { const box = node.getBoundingClientRect(); return box.width && !node.closest('.sr-only') && (box.right > innerWidth + 1 || box.left < -1); });
+  return { page: document.documentElement.scrollWidth - document.documentElement.clientWidth, elements: wide.map(node => `${node.tagName}.${node.className}`).slice(0, 5) };
+});
+
+/** Contrast of every visible piece of text against what is behind it, and of the edges that show a control or its state. */
+const contrast = page => page.evaluate(() => {
+  const parse = value => { const n = value.match(/[\d.]+/g)?.map(Number) ?? [0, 0, 0, 0]; return { rgb: n.slice(0, 3), alpha: n[3] ?? 1 }; };
+  const light = rgb => { const [r, g, b] = rgb.map(v => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const ratio = (a, b) => { const [high, low] = [light(a), light(b)].sort((x, y) => y - x); return (high + 0.05) / (low + 0.05); };
+  const behind = node => { for (let at = node; at; at = at.parentElement) { const { rgb, alpha } = parse(getComputedStyle(at).backgroundColor); if (alpha) return rgb; } return parse(getComputedStyle(document.documentElement).backgroundColor).rgb; };
+  const text = []; const controls = [];
+  for (const node of document.querySelectorAll('body *')) {
+    const style = getComputedStyle(node);
+    if (!node.checkVisibility() || node.closest('.sr-only, :disabled')) continue;
+    if (![...node.childNodes].some(child => child.nodeType === 3 && child.textContent.trim()) && node.tagName !== 'SELECT') continue;
+    text.push({ what: `${node.tagName}.${node.className} ${node.textContent.trim().slice(0, 30)}`, ratio: ratio(parse(style.color).rgb, behind(node)) });
+  }
+  const edge = (node, value, against, what) => controls.push({ what, ratio: ratio(parse(value).rgb, against) });
+  for (const node of document.querySelectorAll('input.switch:not(:disabled)')) {
+    const style = getComputedStyle(node); const thumb = getComputedStyle(node, '::before').backgroundColor;
+    edge(node, style.borderTopColor, behind(node.parentElement), `switch edge ${node.checked}`);
+    edge(node, thumb, parse(style.backgroundColor).rgb, `switch thumb ${node.checked}`);
+  }
+  for (const node of document.querySelectorAll('fieldset.segmented, select, input[type=text]')) edge(node, getComputedStyle(node).borderTopColor, behind(node.parentElement), `${node.tagName} edge`);
+  for (const node of document.querySelectorAll('.segmented input:checked + span')) edge(node, getComputedStyle(node).borderTopColor, behind(node), 'chosen segment edge');
+  const root = getComputedStyle(document.documentElement);
+  const probe = document.body.appendChild(document.createElement('i'));
+  for (const surface of ['--background', '--surface-raised']) {
+    probe.style.background = root.getPropertyValue(surface); probe.style.color = root.getPropertyValue('--focus-ring');
+    edge(probe, getComputedStyle(probe).color, parse(getComputedStyle(probe).backgroundColor).rgb, `focus ring on ${surface}`);
+  }
+  probe.remove();
+  return { text, controls };
+});
+async function expectContrast(page, where) {
+  const found = await contrast(page);
+  expect(found.text.length, where).toBeGreaterThanOrEqual(3);
+  expect(found.text.filter(item => item.ratio < 4.5), `${where}: text under 4.5:1`).toEqual([]);
+  expect(found.controls.filter(item => item.ratio < 3), `${where}: control edges under 3:1`).toEqual([]);
+  return { text: Math.min(...found.text.map(item => item.ratio)), controls: Math.min(...found.controls.map(item => item.ratio)) };
+}
+
+test.describe.serial('the app\'s own windows', () => {
+  let app; let page;
+
+  test.beforeAll(async () => {
+    app = await launchApp({ profile: await newProfile('look'), colorScheme: null });
+    await stubNative(app, {});
+    page = await app.firstWindow();
+    await app.evaluate(({ ipcMain }, { answers, one }) => {
+      const set = (name, run) => { ipcMain.removeHandler(`shell:${name}`); ipcMain.handle(`shell:${name}`, run); };
+      for (const [name, value] of Object.entries(answers)) set(name, () => value);
+      set('ai-apps-app', () => ({ ok: true, app: one }));
+    }, { answers: fake, one: claude });
+  });
+
+  test.afterAll(async () => { await app?.close().catch(() => {}); });
+
+  test('the pieces work by keyboard without scripts, in the workspace\'s faces', async () => {
+    await resize(app, 700, 900);
+    await theme(app, page, 'light');
+    await show(app, page, 'picker', 'ul.recent li');
+    const html = await readFile(specimen, 'utf8');
+    await page.evaluate(body => { document.querySelector('main').innerHTML = body; }, html);
+    await ready(page);
+    const toggle = page.getByRole('switch', { name: 'Notifications' });
+    await toggle.focus();
+    await page.keyboard.press('Space');
+    await expect(toggle).not.toBeChecked();
+    await page.keyboard.press('Space');
+    await expect(toggle).toBeChecked();
+    await page.getByRole('radio', { name: 'System' }).focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByRole('radio', { name: 'Light' })).toBeChecked();
+    await expect(page.getByRole('radio', { name: 'Light' })).toBeFocused();
+    await page.getByRole('combobox', { name: 'Workspace for agents' }).focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.getByRole('combobox', { name: 'Workspace for agents' })).toHaveValue('Reports');
+    expect(await page.evaluate(() => [...document.fonts].filter(face => face.status === 'loaded').map(face => face.family.replaceAll('"', '')))).toEqual(expect.arrayContaining(['OpenDoc UI', 'OpenDoc UI Arabic']));
+    expect(await page.evaluate(() => getComputedStyle(document.body).fontSize)).toBe('13px');
+  });
+
+  test('text and control edges have their contrast in light, dark and increased contrast', async () => {
+    // No transitions, so a colour is never measured half way from one theme to the other.
+    await page.emulateMedia({ colorScheme: null, reducedMotion: 'reduce' });
+    for (const scheme of ['light', 'dark']) {
+      await theme(app, page, scheme);
+      await page.evaluate(() => document.activeElement?.blur());
+      await shoot(page, `pieces-${scheme}`, { fullPage: true, animations: 'disabled' });
+      console.log(`contrast ${scheme}, lowest:`, JSON.stringify(await expectContrast(page, `pieces ${scheme}`)));
+      await page.emulateMedia({ contrast: 'more' });
+      console.log(`contrast ${scheme} more, lowest:`, JSON.stringify(await expectContrast(page, `pieces ${scheme}, more contrast`)));
+      await shoot(page, `pieces-${scheme}-more-contrast`, { fullPage: true });
+      await page.emulateMedia({ contrast: null });
+    }
+    await page.emulateMedia({ reducedMotion: null });
+  });
+
+  test('reduced motion stops every transition, and forced colours keep the switch and the choice visible', async () => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector('button')).transitionDuration)).toBe('0s');
+    await page.emulateMedia({ reducedMotion: null, forcedColors: 'active' });
+    const seen = await page.evaluate(() => {
+      const chosen = document.querySelector('.segmented input:checked + span'); const other = document.querySelector('.segmented input:not(:checked) + span');
+      return { chosen: getComputedStyle(chosen).backgroundColor, other: getComputedStyle(other).backgroundColor };
+    });
+    expect(seen.chosen).not.toBe(seen.other);
+    await shoot(page, 'pieces-forced-colors');
+    await page.emulateMedia({ forcedColors: null });
+  });
+
+  const windows = [
+    ['picker', 'ul.recent li', [760, 660]],
+    ['crash', '#workspace bdi', [1100, 760]],
+    ['status', '#text', [520, 300]],
+    ['result', '#failures li', [720, 700]],
+    ['backups', 'tr[data-backup]', [960, 560]],
+    ['ai-apps', 'li.app', [800, 760]],
+  ];
+  for (const [name, filled, normal] of windows) {
+    test(`${name}: light and dark, at its own size and small, fits and keeps its contrast`, async () => {
+      for (const scheme of ['light', 'dark']) {
+        await theme(app, page, scheme);
+        for (const [label, size] of [['normal', normal], ['small', name === 'status' ? [420, 300] : [640, 480]]]) {
+          await resize(app, ...size);
+          await show(app, page, name, filled);
+          await expect.poll(() => page.evaluate(() => innerWidth)).toBe(size[0]);
+          expect(await sideways(page), `${name} ${scheme} ${label}`).toEqual({ page: 0, elements: [] });
+          await shoot(page, `${name}-${scheme}-${label}`);
+          await expectContrast(page, `${name} ${scheme}`);
+        }
+      }
+      if (name !== 'ai-apps') return;
+      // An app's page and the "Other app" page, small.
+      await page.locator('li.app[data-app="claude"] button').click();
+      await expect(page.locator('li.target')).toHaveCount(2);
+      expect(await sideways(page)).toEqual({ page: 0, elements: [] });
+      await shoot(page, 'ai-apps-claude-dark-small');
+      await theme(app, page, 'light');
+      await resize(app, 800, 760);
+      await shoot(page, 'ai-apps-claude-light-normal');
+      await page.getByRole('button', { name: /all AI apps/i }).click();
+      await page.locator('li.app[data-app="other"] button').click();
+      await expect(page.locator('#other-skill')).toBeVisible();
+      expect(await sideways(page)).toEqual({ page: 0, elements: [] });
+      await shoot(page, 'ai-apps-other-light-normal');
+    });
+  }
+
+  test('Arabic names and paths take their own direction, and a path reads left to right', async () => {
+    await show(app, page, 'picker', 'ul.recent li');
+    const first = page.locator('ul.recent li').first();
+    await expect(first.locator('.name bdi')).toHaveAttribute('dir', 'auto');
+    await expect(first.locator('.name bdi')).toHaveAttribute('lang', 'ar');
+    // The name reads right to left and still starts where the English ones do.
+    const [name, path] = await Promise.all([first.locator('.name bdi').boundingBox(), first.locator('.path').boundingBox()]);
+    expect(Math.abs(name.x - path.x)).toBeLessThan(2);
+    await expect(first.locator('.path')).toHaveAttribute('dir', 'ltr');
+    await expect(first.locator('.path')).toHaveText(long);
+    expect(await first.locator('.path bdi').allTextContents()).toContain(arabic);
+  });
+  test('the keyboard is never dropped, and Escape goes one step back', async () => {
+    await theme(app, page, 'light');
+    await resize(app, 800, 600);
+    const answer = (name, value) => app.evaluate(({ ipcMain }, next) => { ipcMain.removeHandler(`shell:${next.name}`); ipcMain.handle(`shell:${next.name}`, () => next.value); }, { name, value });
+    // A workspace that did not open: the keyboard is on what the message offers.
+    await answer('open', { ok: false, code: 'stale-lock', message: 'The workspace has a stale lock.' });
+    await show(app, page, 'picker', 'ul.recent li');
+    await page.locator('ul.recent .open').first().focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('button', { name: 'Clear stale lock' })).toBeFocused();
+
+    // A slow answer on the crash page: its buttons were disabled, and the one that was used has the keyboard again.
+    await app.evaluate(({ ipcMain }) => { ipcMain.removeHandler('shell:retry'); ipcMain.handle('shell:retry', () => new Promise(resolve => setTimeout(resolve, 500, { ok: false, message: 'It stopped again.' }))); });
+    await show(app, page, 'crash', '#workspace bdi');
+    const retry = page.getByRole('button', { name: 'Try again' });
+    await retry.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('status')).toHaveText('It stopped again.');
+    await expect(retry).toBeFocused();
+
+    // Connecting and disconnecting: the keyboard goes to the result.
+    const outcome = { results: [{ app: 'claude', target: 'claude', name: 'Claude Code', ok: true, code: 'connected', summary: 'Done.', steps: [] }] };
+    await answer('ai-apps-disconnect', outcome);
+    await show(app, page, 'ai-apps', 'li.app');
+    await page.locator('li.app[data-app="claude"] button').focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: /^Disconnect Claude Code/ }).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { name: 'Result' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('li.app[data-app="claude"] button')).toBeFocused();
+
+    // Nothing left to connect: there is no dead Connect button.
+    await answer('ai-apps-app', { ok: true, app: { ...claude, targets: claude.targets.filter(target => target.state === 'connected') } });
+    await page.keyboard.press('Enter');
+    await expect(page.locator('li.target')).toHaveCount(1);
+    await expect(page.locator('#connect')).toBeHidden();
+    await answer('ai-apps-app', { ok: true, app: claude });
+
+    // The backups table is named, each of its buttons says which backup, and Escape closes the window.
+    await show(app, page, 'backups', 'tr[data-backup]');
+    await expect(page.getByRole('table', { name: 'Backups' })).toBeVisible();
+    await expect(page.getByRole('button', { name: `Reveal the backup ${fake.backups.rows[1].name}` })).toBeVisible();
+    const closed = page.waitForEvent('close');
+    // The window can be gone before the key is let go, which the driver reports as an error.
+    await page.keyboard.press('Escape').catch(() => {});
+    await closed;
+  });
+});
+
+test.describe('the workspace page beside them', () => {
+  test.skip(!shots, 'screenshots only');
+  test('light and dark', async () => {
+    const workspace = await newWorkspace('look-workspace');
+    const app = await launchApp({ profile: await newProfile('look-beside', { defaultWorkspace: workspace }), colorScheme: null });
+    await stubNative(app, {});
+    await waitFor(() => app.windows().find(item => isWorkspaceUrl(item.url())), { timeout: 120_000, what: 'the workspace page' });
+    const page = app.windows().find(item => isWorkspaceUrl(item.url()));
+    await waitForOpen(workspace);
+    await libraryReady(page);
+    for (const scheme of ['light', 'dark']) {
+      await app.evaluate(({ nativeTheme }, next) => { nativeTheme.themeSource = next; }, scheme);
+      for (const [label, size] of [['normal', [1100, 760]], ['small', [640, 480]]]) {
+        await resize(app, ...size);
+        await expect.poll(() => page.evaluate(() => innerWidth)).toBe(size[0]);
+        await page.waitForTimeout(400);
+        await shoot(page, `workspace-${scheme}-${label}`);
+      }
+    }
+    await app.close();
+  });
+});

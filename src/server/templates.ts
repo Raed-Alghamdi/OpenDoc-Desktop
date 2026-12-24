@@ -10,6 +10,7 @@ import { renderEntry, validId } from './render';
 import { createDocumentFromFiles } from './create';
 import { sourceLanguage } from './language';
 import { sourceFiles, sourceUpdatedAt } from './source-files';
+import { templateHand } from './template-hand';
 
 export async function templateFile(root: string, id: string, name: string) {
   if (!validId(id)) throw new Error('Invalid template ID.');
@@ -81,7 +82,7 @@ export class TemplateCatalog {
         return Promise.all(entries.filter(folder => folder.isDirectory() && validId(folder.name)).sort((a, b) => a.name.localeCompare(b.name)).map(async folder => {
           try {
             const files = await sourceFiles(this.root, 'templates', folder.name);
-            return { id: folder.name, descriptor: await readTemplate(this.root, folder.name), revision: this.revision(folder.name), language: await sourceLanguage(this.root, 'templates', folder.name, files), updatedAt: sourceUpdatedAt(files) };
+            return { id: folder.name, descriptor: await readTemplate(this.root, folder.name), revision: this.revision(folder.name), language: await sourceLanguage(this.root, 'templates', folder.name, files), updatedAt: sourceUpdatedAt(files), hand: await templateHand(this.root, folder.name) };
           }
           catch (error) { return { id: folder.name, descriptor: { name: folder.name, description: 'This template needs attention.', format: '', structure: [] }, revision: this.revision(folder.name), error: error instanceof Error ? error.message : String(error) }; }
         }));

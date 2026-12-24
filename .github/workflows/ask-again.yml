@@ -1,0 +1,69 @@
+name: Ask again for a machine
+
+# GitHub drops a job that no machine picked up within 15 minutes, which under a shortage of Macs is no fault of the code. This has
+# the failed jobs of such a run run again, and nothing else: every condition is in desktop/release/machines.mjs (askAgain).
+# upstream-watch.yml starts it after a try that only lacked machines, so its chain goes on until the tries are used up. A person may
+# start it for any run of "Desktop", "Verify OpenDoc" or "Upstream watch"; for the first two it asks once.
+# It runs the default branch's own scripts, never the code of the run it looks at. If it fails, the next daily run starts afresh.
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: The number of the run (the digits at the end of its address)
+        required: true
+      try:
+        description: The try that asks, so that a try started meanwhile is left alone (empty when a person asks)
+        default: ''
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  ask:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - name: Look at the run
+        id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.run }}
+          TRY: ${{ inputs.try }}
+        run: |
+          set -euo pipefail
+          case "$RUN" in ''|*[!0-9]*) echo "\"$RUN\" is not the number of a run." >&2; exit 1 ;; esac
+          api="repos/$GITHUB_REPOSITORY"
+          # The run that asked is still ending: wait for it, ten minutes at most, unless another try has started.
+          for _ in $(seq 1 60); do
+            gh api "$api/actions/runs/$RUN" > "$RUNNER_TEMP/run.json"
+            if [ "$(jq -r .status "$RUNNER_TEMP/run.json")" = completed ]; then break; fi
+            if [ -n "$TRY" ] && [ "$(jq -r .run_attempt "$RUNNER_TEMP/run.json")" != "$TRY" ]; then break; fi
+            sleep 10
+          done
+          attempt=$(jq -r .run_attempt "$RUNNER_TEMP/run.json")
+          workflow=$(jq -r .workflow_id "$RUNNER_TEMP/run.json")
+          branch=$(jq -r '.head_branch // "" | split("/") | map(@uri) | join("/")' "$RUNNER_TEMP/run.json")
+          gh api --paginate --slurp "$api/actions/runs/$RUN/attempts/$attempt/jobs?per_page=100" > "$RUNNER_TEMP/jobs.json"
+          # Where the run's branch (or its tag) points now. Gone means the run is not the newest state of anything.
+          gh api "$api/commits/heads/$branch" > "$RUNNER_TEMP/head.json" || gh api "$api/commits/tags/$branch" > "$RUNNER_TEMP/head.json" || echo '{}' > "$RUNNER_TEMP/head.json"
+          gh api "$api/actions/workflows/$workflow/runs?per_page=30" > "$RUNNER_TEMP/runs.json"
+          node desktop/release/machines.mjs ask --run "$RUNNER_TEMP/run.json" --jobs "$RUNNER_TEMP/jobs.json" --head "$RUNNER_TEMP/head.json" \
+            --runs "$RUNNER_TEMP/runs.json" --repository "$GITHUB_REPOSITORY" --try "$TRY"
+      - name: Ask for the failed jobs again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.run }}
+          ACTION: ${{ steps.look.outputs.action }}
+          SAY: ${{ steps.look.outputs.say }}
+        run: |
+          set -euo pipefail
+          if [ "$ACTION" = ask ]; then gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/rerun-failed-jobs"; fi
+          echo "$SAY" | tee -a "$GITHUB_STEP_SUMMARY"

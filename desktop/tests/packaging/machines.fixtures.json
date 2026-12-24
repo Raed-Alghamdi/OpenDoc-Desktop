@@ -1,0 +1,784 @@
+{
+ "about": "Answers of GitHub’s API about runs of this repository (November and December 2026), trimmed to the fields that are read.",
+ "dropped": {
+  "run": {
+   "id": 51525599293,
+   "path": ".github/workflows/desktop.yml",
+   "status": "completed",
+   "conclusion": "failure",
+   "run_attempt": 1,
+   "run_number": 107,
+   "workflow_id": 423764640,
+   "head_branch": "next",
+   "head_sha": "3da85890bb1daf9aa7b9d7ced0d0b3e8e73a10af",
+   "repository": {
+    "full_name": "owner/OpenDoc-Desktop"
+   },
+   "head_repository": {
+    "full_name": "owner/OpenDoc-Desktop"
+   }
+  },
+  "jobs": {
+   "total_count": 4,
+   "jobs": [
+    {
+     "name": "linux",
+     "status": "completed",
+     "conclusion": "success",
+     "runner_id": 1000001366,
+     "runner_name": "GitHub Actions 1000001366",
+     "started_at": "2026-12-24T06:20:25Z",
+     "completed_at": "2026-12-24T06:30:21Z",
+     "run_attempt": 1,
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "integrations",
+     "status": "completed",
+     "conclusion": "success",
+     "runner_id": 1000001364,
+     "runner_name": "GitHub Actions 1000001364",
+     "started_at": "2026-12-24T06:20:23Z",
+     "completed_at": "2026-12-24T06:20:34Z",
+     "run_attempt": 1,
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "mac",
+     "status": "completed",
+     "conclusion": "cancelled",
+     "runner_id": 0,
+     "runner_name": "",
+     "started_at": "2026-12-24T06:20:18Z",
+     "completed_at": "2026-12-24T06:35:18Z",
+     "run_attempt": 1,
+     "labels": [
+      "macos-latest"
+     ],
+     "steps": []
+    },
+    {
+     "name": "release",
+     "status": "completed",
+     "conclusion": "skipped",
+     "runner_id": null,
+     "runner_name": null,
+     "started_at": "2026-12-24T06:35:19Z",
+     "completed_at": "2026-12-24T06:35:18Z",
+     "run_attempt": 1,
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "steps": []
+    }
+   ]
+  }
+ },
+ "fiveTries": {
+  "first": {
+   "total_count": 4,
+   "jobs": [
+    {
+     "name": "mac",
+     "status": "completed",
+     "conclusion": "cancelled",
+     "runner_id": 0,
+     "runner_name": "",
+     "started_at": "2026-12-16T09:11:48Z",
+     "completed_at": "2026-12-16T09:26:49Z",
+     "run_attempt": 1,
+     "labels": [
+      "macos-latest"
+     ],
+     "steps": []
+    },
+    {
+     "name": "linux",
+     "status": "completed",
+     "conclusion": "success",
+     "runner_id": 1000001089,
+     "runner_name": "GitHub Actions 1000001089",
+     "started_at": "2026-12-16T09:11:50Z",
+     "completed_at": "2026-12-16T09:20:15Z",
+     "run_attempt": 1,
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "integrations",
+     "status": "completed",
+     "conclusion": "success",
+     "runner_id": 1000001088,
+     "runner_name": "GitHub Actions 1000001088",
+     "started_at": "2026-12-16T09:11:50Z",
+     "completed_at": "2026-12-16T09:12:06Z",
+     "run_attempt": 1,
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "release",
+     "status": "completed",
+     "conclusion": "skipped",
+     "runner_id": null,
+     "runner_name": null,
+     "started_at": "2026-12-16T09:26:49Z",
+     "completed_at": "2026-12-16T09:26:49Z",
+     "run_attempt": 1,
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "steps": []
+    }
+   ]
+  },
+  "second": {
+   "total_count": 4,
+   "jobs": [
+    {
+     "name": "mac",
+     "status": "completed",
+     "conclusion": "cancelled",
+     "runner_id": 0,
+     "runner_name": "",
+     "started_at": "2026-12-16T09:27:16Z",
+     "completed_at": "2026-12-16T09:42:16Z",
+     "run_attempt": 2,
+     "labels": [
+      "macos-latest"
+     ],
+     "steps": []
+    },
+    {
+     "name": "integrations",
+     "status": "completed",
+     "conclusion": "success",
+     "runner_id": 1000001088,
+     "runner_name": "GitHub Actions 1000001088",
+     "started_at": "2026-12-16T09:11:50Z",
+     "completed_at": "2026-12-16T09:12:06Z",
+     "run_attempt": 2,
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "linux",
+     "status": "completed",
+     "conclusion": "success",
+     "runner_id": 1000001089,
+     "runner_name": "GitHub Actions 1000001089",
+     "started_at": "2026-12-16T09:11:50Z",
+     "completed_at": "2026-12-16T09:20:15Z",
+     "run_attempt": 2,
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "release",
+     "status": "completed",
+     "conclusion": "skipped",
+     "runner_id": null,
+     "runner_name": null,
+     "started_at": "2026-12-16T09:42:17Z",
+     "completed_at": "2026-12-16T09:42:17Z",
+     "run_attempt": 2,
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "steps": []
+    }
+   ]
+  },
+  "last": {
+   "total_count": 4,
+   "jobs": [
+    {
+     "name": "mac",
+     "status": "completed",
+     "conclusion": "success",
+     "runner_id": 1000001108,
+     "runner_name": "GitHub Actions 1000001108",
+     "started_at": "2026-12-16T10:13:09Z",
+     "completed_at": "2026-12-16T10:16:14Z",
+     "run_attempt": 5,
+     "labels": [
+      "macos-latest"
+     ],
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "linux",
+     "status": "completed",
+     "conclusion": "success",
+     "runner_id": 1000001089,
+     "runner_name": "GitHub Actions 1000001089",
+     "started_at": "2026-12-16T09:11:50Z",
+     "completed_at": "2026-12-16T09:20:15Z",
+     "run_attempt": 5,
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "integrations",
+     "status": "completed",
+     "conclusion": "success",
+     "runner_id": 1000001088,
+     "runner_name": "GitHub Actions 1000001088",
+     "started_at": "2026-12-16T09:11:50Z",
+     "completed_at": "2026-12-16T09:12:06Z",
+     "run_attempt": 5,
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "release",
+     "status": "completed",
+     "conclusion": "skipped",
+     "runner_id": null,
+     "runner_name": null,
+     "started_at": "2026-12-16T10:16:15Z",
+     "completed_at": "2026-12-16T10:16:15Z",
+     "run_attempt": 5,
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "steps": []
+    }
+   ]
+  }
+ },
+ "pools": {
+  "total_count": 5,
+  "jobs": [
+   {
+    "name": "probe (macos-latest)",
+    "status": "completed",
+    "conclusion": "cancelled",
+    "runner_id": 0,
+    "runner_name": "",
+    "started_at": "2026-12-24T06:52:12Z",
+    "completed_at": "2026-12-24T07:07:12Z",
+    "run_attempt": 1,
+    "labels": [
+     "macos-latest"
+    ],
+    "steps": []
+   },
+   {
+    "name": "probe (macos-26)",
+    "status": "completed",
+    "conclusion": "cancelled",
+    "runner_id": 0,
+    "runner_name": "",
+    "started_at": "2026-12-24T06:52:12Z",
+    "completed_at": "2026-12-24T07:07:12Z",
+    "run_attempt": 1,
+    "labels": [
+     "macos-26"
+    ],
+    "steps": []
+   },
+   {
+    "name": "probe (macos-15-intel)",
+    "status": "completed",
+    "conclusion": "success",
+    "runner_id": 1000001380,
+    "runner_name": "GitHub Actions 1000001380",
+    "started_at": "2026-12-24T06:57:20Z",
+    "completed_at": "2026-12-24T06:57:26Z",
+    "run_attempt": 1,
+    "labels": [
+     "macos-15-intel"
+    ],
+    "steps": [
+     {
+      "name": "Set up job",
+      "conclusion": "success"
+     }
+    ]
+   },
+   {
+    "name": "probe (macos-14)",
+    "status": "completed",
+    "conclusion": "cancelled",
+    "runner_id": 0,
+    "runner_name": "",
+    "started_at": "2026-12-24T06:52:12Z",
+    "completed_at": "2026-12-24T06:52:12Z",
+    "run_attempt": 1,
+    "labels": [
+     "macos-14"
+    ],
+    "steps": []
+   },
+   {
+    "name": "probe (macos-15)",
+    "status": "completed",
+    "conclusion": "success",
+    "runner_id": 1000001381,
+    "runner_name": "GitHub Actions 1000001381",
+    "started_at": "2026-12-24T06:57:16Z",
+    "completed_at": "2026-12-24T06:57:18Z",
+    "run_attempt": 1,
+    "labels": [
+     "macos-15"
+    ],
+    "steps": [
+     {
+      "name": "Set up job",
+      "conclusion": "success"
+     }
+    ]
+   }
+  ]
+ },
+ "chain": [
+  {
+   "total_count": 7,
+   "jobs": [
+    {
+     "name": "desktop / linux",
+     "status": "completed",
+     "conclusion": "success",
+     "runner_id": 1000001400,
+     "runner_name": "GitHub Actions 1000001400",
+     "started_at": "2026-12-24T08:47:26Z",
+     "completed_at": "2026-12-24T08:47:29Z",
+     "run_attempt": 1,
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "desktop / mac",
+     "status": "completed",
+     "conclusion": "cancelled",
+     "runner_id": 0,
+     "runner_name": "",
+     "started_at": "2026-12-24T08:47:21Z",
+     "completed_at": "2026-12-24T08:47:21Z",
+     "run_attempt": 1,
+     "labels": [
+      "macos-14"
+     ],
+     "steps": []
+    },
+    {
+     "name": "verify / verify (ubuntu-latest)",
+     "status": "completed",
+     "conclusion": "success",
+     "runner_id": 1000001399,
+     "runner_name": "GitHub Actions 1000001399",
+     "started_at": "2026-12-24T08:47:27Z",
+     "completed_at": "2026-12-24T08:47:30Z",
+     "run_attempt": 1,
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "verify / verify (macos-latest)",
+     "status": "completed",
+     "conclusion": "cancelled",
+     "runner_id": 0,
+     "runner_name": "",
+     "started_at": "2026-12-24T08:47:21Z",
+     "completed_at": "2026-12-24T08:47:21Z",
+     "run_attempt": 1,
+     "labels": [
+      "macos-14"
+     ],
+     "steps": []
+    },
+    {
+     "name": "desktop / release",
+     "status": "completed",
+     "conclusion": "skipped",
+     "runner_id": null,
+     "runner_name": null,
+     "started_at": "2026-12-24T08:47:29Z",
+     "completed_at": "2026-12-24T08:47:29Z",
+     "run_attempt": 1,
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "steps": []
+    },
+    {
+     "name": "finish",
+     "status": "completed",
+     "conclusion": "success",
+     "runner_id": 1000001401,
+     "runner_name": "GitHub Actions 1000001401",
+     "started_at": "2026-12-24T08:47:44Z",
+     "completed_at": "2026-12-24T08:47:51Z",
+     "run_attempt": 1,
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "again",
+     "status": "completed",
+     "conclusion": "success",
+     "runner_id": 1000001402,
+     "runner_name": "GitHub Actions 1000001402",
+     "started_at": "2026-12-24T08:48:02Z",
+     "completed_at": "2026-12-24T08:48:09Z",
+     "run_attempt": 1,
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "total_count": 7,
+   "jobs": [
+    {
+     "name": "desktop / mac",
+     "status": "completed",
+     "conclusion": "cancelled",
+     "runner_id": 0,
+     "runner_name": "",
+     "started_at": "2026-12-24T08:48:18Z",
+     "completed_at": "2026-12-24T08:48:19Z",
+     "run_attempt": 2,
+     "labels": [
+      "macos-14"
+     ],
+     "steps": []
+    },
+    {
+     "name": "verify / verify (macos-latest)",
+     "status": "completed",
+     "conclusion": "success",
+     "runner_id": 1000001405,
+     "runner_name": "GitHub Actions 1000001405",
+     "started_at": "2026-12-24T08:48:21Z",
+     "completed_at": "2026-12-24T08:48:26Z",
+     "run_attempt": 2,
+     "labels": [
+      "ubuntu-24.04"
+     ],
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "verify / verify (ubuntu-latest)",
+     "status": "completed",
+     "conclusion": "success",
+     "runner_id": 1000001399,
+     "runner_name": "GitHub Actions 1000001399",
+     "started_at": "2026-12-24T08:47:27Z",
+     "completed_at": "2026-12-24T08:47:30Z",
+     "run_attempt": 2,
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "desktop / linux",
+     "status": "completed",
+     "conclusion": "success",
+     "runner_id": 1000001400,
+     "runner_name": "GitHub Actions 1000001400",
+     "started_at": "2026-12-24T08:47:26Z",
+     "completed_at": "2026-12-24T08:47:29Z",
+     "run_attempt": 2,
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "desktop / release",
+     "status": "completed",
+     "conclusion": "skipped",
+     "runner_id": null,
+     "runner_name": null,
+     "started_at": "2026-12-24T08:48:19Z",
+     "completed_at": "2026-12-24T08:48:19Z",
+     "run_attempt": 2,
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "steps": []
+    },
+    {
+     "name": "finish",
+     "status": "completed",
+     "conclusion": "success",
+     "runner_id": 1000001408,
+     "runner_name": "GitHub Actions 1000001408",
+     "started_at": "2026-12-24T08:48:33Z",
+     "completed_at": "2026-12-24T08:48:37Z",
+     "run_attempt": 2,
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "again",
+     "status": "completed",
+     "conclusion": "success",
+     "runner_id": 1000001409,
+     "runner_name": "GitHub Actions 1000001409",
+     "started_at": "2026-12-24T08:48:54Z",
+     "completed_at": "2026-12-24T08:49:04Z",
+     "run_attempt": 2,
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "total_count": 7,
+   "jobs": [
+    {
+     "name": "desktop / mac",
+     "status": "completed",
+     "conclusion": "success",
+     "runner_id": 1000001411,
+     "runner_name": "GitHub Actions 1000001411",
+     "started_at": "2026-12-24T08:49:28Z",
+     "completed_at": "2026-12-24T08:49:31Z",
+     "run_attempt": 3,
+     "labels": [
+      "ubuntu-24.04"
+     ],
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "desktop / linux",
+     "status": "completed",
+     "conclusion": "success",
+     "runner_id": 1000001400,
+     "runner_name": "GitHub Actions 1000001400",
+     "started_at": "2026-12-24T08:47:26Z",
+     "completed_at": "2026-12-24T08:47:29Z",
+     "run_attempt": 3,
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "verify / verify (macos-latest)",
+     "status": "completed",
+     "conclusion": "success",
+     "runner_id": 1000001405,
+     "runner_name": "GitHub Actions 1000001405",
+     "started_at": "2026-12-24T08:48:21Z",
+     "completed_at": "2026-12-24T08:48:26Z",
+     "run_attempt": 3,
+     "labels": [
+      "ubuntu-24.04"
+     ],
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "desktop / release",
+     "status": "completed",
+     "conclusion": "success",
+     "runner_id": 1000001412,
+     "runner_name": "GitHub Actions 1000001412",
+     "started_at": "2026-12-24T08:49:36Z",
+     "completed_at": "2026-12-24T08:49:39Z",
+     "run_attempt": 3,
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "verify / verify (ubuntu-latest)",
+     "status": "completed",
+     "conclusion": "success",
+     "runner_id": 1000001399,
+     "runner_name": "GitHub Actions 1000001399",
+     "started_at": "2026-12-24T08:47:27Z",
+     "completed_at": "2026-12-24T08:47:30Z",
+     "run_attempt": 3,
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "finish",
+     "status": "completed",
+     "conclusion": "success",
+     "runner_id": 1000001413,
+     "runner_name": "GitHub Actions 1000001413",
+     "started_at": "2026-12-24T08:49:47Z",
+     "completed_at": "2026-12-24T08:49:52Z",
+     "run_attempt": 3,
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "again",
+     "status": "completed",
+     "conclusion": "skipped",
+     "runner_id": null,
+     "runner_name": null,
+     "started_at": "2026-12-24T08:49:52Z",
+     "completed_at": "2026-12-24T08:49:52Z",
+     "run_attempt": 3,
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "steps": []
+    }
+   ]
+  }
+ ]
+}

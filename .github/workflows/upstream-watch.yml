@@ -11,10 +11,15 @@ name: Upstream watch
 #   desktop  desktop.yml on the candidate: every installer, the smoke tests and a DRAFT release desktop-v<version>-<build>.
 #   finish   decides (desktop/release/decide.mjs). Only when verify and desktop are green does the merge move into the target branch,
 #            by fast-forward. It publishes the draft only if all of these hold: the repository variable DESKTOP_AUTO_PUBLISH is `true`,
+#            no newer release is out (this may be an old run that was run again),
 #            it is an upstream patch release, the merge was clean, every check is green, and an earlier release of the same x.y line has
 #            gone out. A new minor, a rebuild, a hand-merged conflict, a red check and a conflict never publish. A published release
 #            then calls aur-bump.yml. Whatever happens that needs the repository owner, an issue in this repository says so (and mentions the owner),
 #            and a run that stopped is also red, so GitHub's failure mail reaches the same person.
+#            When the only thing wrong is that GitHub had no machine for a job (desktop/release/machines.mjs), the run is "waiting":
+#            nothing moves and nobody is told.
+#   again    after a waiting try: starts ask-again.yml, which has the failed jobs of this run run again. Up to 30 tries; then one
+#            notice per version, and the next daily run starts afresh.
 #   electron apart from the release: says in an issue when the Electron the app ships has fallen behind its line (desktop/release/electron-check.mjs).
 #            It runs on the daily and on real hand-started `auto` runs only, and its failure never turns the run red.
 #   keepalive, quiet   the daily schedule only: GitHub switches it off after 60 quiet days, so one job enables this workflow again and,
@@ -24,7 +29,8 @@ name: Upstream watch
 # in for upstream. A rehearsal mirrors to its own `watch-rehearsal/` branch, never writes `main`, tags and titles everything `dryrun-`
 # or `[rehearsal]`, and publishes only as a pre-release. Make the fake upstream with desktop/release/fake-upstream.mjs.
 #
-# A push made with the workflow's token starts no other workflow, so this one calls the checks itself. If upstream ever changes a file
+# A push made with the workflow's token starts no other workflow (a workflow_dispatch does), so this one calls the checks itself.
+# If upstream ever changes a file
 # under .github/workflows/, GitHub refuses the token's push (it has no `workflows` permission): the run stops and says so, and the
 # maintainer merges that release by hand and runs this workflow with mode "hand-merged".
 on:
@@ -176,10 +182,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
+      actions: read
       contents: write
       issues: write
     outputs:
       published: ${{ steps.report.outputs.published }}
+      again: ${{ steps.report.outputs.again }}
     env:
       GH_TOKEN: ${{ github.token }}
       TARGET_BRANCH: ${{ inputs.target_branch || 'roadmap' }}
@@ -187,6 +195,8 @@ jobs:
       CANDIDATE_BRANCH: ${{ needs.prepare.outputs.candidate_branch }}
       CANDIDATE_SHA: ${{ needs.prepare.outputs.candidate_sha }}
       REHEARSAL: ${{ needs.prepare.outputs.rehearsal }}
+      KIND: ${{ needs.prepare.outputs.kind }}
+      VERSION: ${{ needs.prepare.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -194,11 +204,15 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
+      # What each job of this try came to: a job no machine picked up is not a red check (machines.mjs). A list that does not
+      # arrive whole changes nothing.
+      - name: List this run's jobs
+        if: needs.prepare.outputs.action == 'check'
+        continue-on-error: true
+        run: gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" > "$RUNNER_TEMP/jobs.json"
       - name: Decide
         id: decide
         env:
-          KIND: ${{ needs.prepare.outputs.kind }}
-          VERSION: ${{ needs.prepare.outputs.version }}
           BUILD: ${{ needs.prepare.outputs.build }}
           GATE: ${{ vars.DESKTOP_AUTO_PUBLISH }}
           VERIFY: ${{ needs.verify.result }}
@@ -207,7 +221,7 @@ jobs:
         run: |
           node desktop/release/decide.mjs decide --kind "$KIND" --version "$VERSION" --build "${BUILD:-0}" --gate "$GATE" \
             --verify "$VERIFY" --desktop "$DESKTOP" --minor-published "${MINOR_PUBLISHED:-false}" --rehearsal "$REHEARSAL" \
-            --out "$RUNNER_TEMP/decision.json"
+            --jobs "$RUNNER_TEMP/jobs.json" --attempt "$GITHUB_RUN_ATTEMPT" --out "$RUNNER_TEMP/decision.json"
       # Only a green run moves the merge into the target branch, and only by fast-forward: if the branch moved meanwhile, this fails
       # and the publication is held back.
       - name: Move the merge into the target branch
@@ -215,6 +229,9 @@ jobs:
         if: steps.decide.outputs.promote == 'true'
         continue-on-error: true
         run: |
+          # An earlier try of this job may have moved it already, and removed the candidate.
+          git fetch --quiet origin "refs/heads/$TARGET_BRANCH"
+          if git merge-base --is-ancestor "$CANDIDATE_SHA" FETCH_HEAD 2>/dev/null; then exit 0; fi
           git fetch --quiet origin "refs/heads/$CANDIDATE_BRANCH"
           test "$(git rev-parse FETCH_HEAD)" = "$CANDIDATE_SHA"
           git push origin "$CANDIDATE_SHA:refs/heads/$TARGET_BRANCH"
@@ -231,6 +248,9 @@ jobs:
         if: steps.decide.outputs.publish == 'true' && steps.promote.outcome == 'success'
         continue-on-error: true
         run: |
+          # This run may be an old one that was run again: never put an older release in front of one that is out.
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName,isDraft --jq '.[] | select(.isDraft | not) | .tagName' > "$RUNNER_TEMP/published.txt"
+          node desktop/release/decide.mjs newer --tag "$TAG" --tags "$RUNNER_TEMP/published.txt"
           if [ "$REHEARSAL" = true ]; then
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease
           else
@@ -251,6 +271,7 @@ jobs:
         env:
           PROMOTE: ${{ steps.promote.outcome }}
           PUBLISH: ${{ steps.publish.outcome }}
+          NEWER: ${{ steps.publish.outputs.newer }}
           OWNER: ${{ github.repository_owner }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           DETAIL: ${{ needs.prepare.outputs.reason }} ${{ needs.prepare.outputs.detail }}
@@ -258,33 +279,66 @@ jobs:
           detail=()
           if [ -n "${DETAIL//[[:space:]]/}" ]; then detail=(--detail "$DETAIL"); fi
           if [ -f "$RUNNER_TEMP/window/window-warnings.md" ]; then detail+=(--window "$RUNNER_TEMP/window/window-warnings.md"); fi
-          node desktop/release/decide.mjs report --decision "$RUNNER_TEMP/decision.json" --promotion "$PROMOTE" --publication "$PUBLISH" \
+          gh issue list --repo "$GITHUB_REPOSITORY" --state all --limit 1000 --json number,title,state,author > "$RUNNER_TEMP/notices.json" || echo '[]' > "$RUNNER_TEMP/notices.json"
+          node desktop/release/decide.mjs report --decision "$RUNNER_TEMP/decision.json" --promotion "$PROMOTE" --publication "$PUBLISH" --newer "$NEWER" \
             --out-dir "$RUNNER_TEMP/report" --owner "$OWNER" --run-url "$RUN_URL" --target "$TARGET_BRANCH" \
-            --candidate-branch "$CANDIDATE_BRANCH" "${detail[@]}"
+            --candidate-branch "$CANDIDATE_BRANCH" --issues "$RUNNER_TEMP/notices.json" "${detail[@]}"
           cat "$RUNNER_TEMP/report/issue.md" >> "$GITHUB_STEP_SUMMARY"
-      # The candidate branch has done its job once the target branch has it. A red or stopped run leaves it for a maintainer.
-      - name: Delete the candidate branch
-        if: steps.promote.outcome == 'success'
+      # Candidate branches have done their job once the target branch has their version (a hand-merged run and a rebuild build what
+      # the branch already has). Until then they stay: a later try of this run promotes its candidate, and a maintainer may want one.
+      - name: Delete the candidate branches that are done
+        if: steps.promote.outcome == 'success' || (needs.prepare.outputs.rehearsal != 'true' && (needs.prepare.outputs.kind == 'rebuild' || needs.prepare.outputs.kind == 'hand-merged'))
         continue-on-error: true
-        run: git push --quiet origin --delete "$CANDIDATE_BRANCH"
-      # One issue per outcome that needs the repository owner: a draft waiting, a stop, a red check, and a notice of what published itself. A second
-      # run with the same title adds a comment instead of a second issue.
-      - name: Open the issue
-        env:
-          TITLE: ${{ steps.report.outputs.title }}
         run: |
           set -euo pipefail
-          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --json number,title --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')
-          if [ -n "$existing" ]; then
-            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/report/issue.md"
-          else
+          git ls-remote --heads origin 'refs/heads/watch/*' > "$RUNNER_TEMP/branches.txt"
+          node desktop/release/decide.mjs leftovers --branches "$RUNNER_TEMP/branches.txt" --version "$VERSION" --rehearsal "$REHEARSAL" \
+            --own "$CANDIDATE_BRANCH" | while read -r branch; do git push --quiet origin --delete "$branch"; done
+      # One issue per outcome that needs the repository owner: a draft waiting, a stop, a red check, and a notice of what published itself. A second
+      # run with the same title adds a comment instead of a second issue. The notice that a version waits for a machine never gets one,
+      # and anyone can open an issue under its title, so only this repository's own, or its owner's, counts as that notice.
+      - name: Open the issue
+        if: steps.report.outputs.issue != 'none'
+        env:
+          TITLE: ${{ steps.report.outputs.title }}
+          ISSUE: ${{ steps.report.outputs.issue }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --json number,title,author --jq 'map(select(.title == env.TITLE and (env.ISSUE != "notice" or .author.is_bot or .author.login == env.OWNER))) | .[0].number // empty')
+          if [ -z "$existing" ]; then
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file "$RUNNER_TEMP/report/issue.md"
+          elif [ "$ISSUE" != notice ]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/report/issue.md"
           fi
+      - name: Close the notices this run has settled
+        if: steps.report.outputs.close != ''
+        continue-on-error: true
+        env:
+          NUMBERS: ${{ steps.report.outputs.close }}
+          COMMENT: ${{ steps.report.outputs.closing }}
+        run: |
+          for number in $NUMBERS; do gh issue close "$number" --repo "$GITHUB_REPOSITORY" --comment "$COMMENT"; done
       - name: Fail the run when it stopped
         if: steps.report.outputs.fail == 'true'
         run: |
           echo "This run stopped or a check was red; nothing was published. The issue has the details." >&2
           exit 1
+
+  # A try that only lacked machines is asked again, by another workflow: a run cannot ask for its own jobs while it is running.
+  # `always()` because a job further up was cancelled.
+  again:
+    needs: [prepare, finish]
+    if: always() && needs.finish.outputs.again == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Ask for another try
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ask-again.yml --repo "$GITHUB_REPOSITORY" -f run="$GITHUB_RUN_ID" -f try="$GITHUB_RUN_ATTEMPT"
 
   # A release that published itself updates the AUR package. A rehearsal does not (run aur-bump.yml by hand on its pre-release instead).
   aur:

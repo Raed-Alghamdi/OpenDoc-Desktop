@@ -9,6 +9,7 @@ import { api } from "./api";
 import { createDocumentPrompt, withAppCommand, type ProjectThemeChoice } from "./agentPrompts";
 import { AgentSendButton, AgentSetupLine, useAgents, useAgentSend } from "./AgentSend";
 import { desktopBridge, type AgentApp } from "./desktopBridge";
+import type { FillPreset } from "./FillTemplateDialog";
 import type { PendingHandoff } from "./pendingHandoffStore";
 import { projectDefaultTheme, type Project } from "../shared/projects";
 import type { TemplateItem } from "../shared/templates";
@@ -33,7 +34,10 @@ const noTemplate = '__no_template__';
 const lastProjectKey = 'opendoc:create-project';
 const shortcut = typeof navigator !== 'undefined' && navigator.platform.includes('Mac') ? '⌘' : 'Ctrl';
 
-function rememberedProject(projects: Project[]) {
+export function rememberProject(id: string) {
+  try { if (id) localStorage.setItem(lastProjectKey, id); } catch { /* A convenience only. */ }
+}
+export function rememberedProject(projects: Project[]) {
   let id: string | null = null;
   try { id = localStorage.getItem(lastProjectKey); } catch { /* Fall back to the only project, if any. */ }
   return projects.find(project => project.id === id)?.id ?? (projects.length === 1 ? projects[0].id : '');
@@ -43,7 +47,7 @@ function rememberedProject(projects: Project[]) {
  * OpenDoc never authors documents itself: this dialog prepares a prompt for the user's own agent,
  * with the choices it should honor, and the library then waits for the result to appear.
  */
-export function CreateDocumentDialog({ open, onOpenChange, finalFocus, preset = {}, projects, themes = [], themeFolders, tags, generation = 0, connected = true, onCopied, onSent }: {
+export function CreateDocumentDialog({ open, onOpenChange, finalFocus, preset = {}, projects, themes = [], themeFolders, tags, generation = 0, connected = true, onCopied, onSent, onFill }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Where focus goes when the dialog closes; by default, the element that had it before. */
@@ -60,6 +64,8 @@ export function CreateDocumentDialog({ open, onOpenChange, finalFocus, preset = 
   onCopied?: (handoff: CopiedHandoff) => void;
   /** It was sent: the dialog has closed and the app says so. */
   onSent?: (agent: string) => void;
+  /** Fill the chosen template in by hand instead; absent where that cannot be done. */
+  onFill?: (preset: FillPreset) => void;
 }) {
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
@@ -123,7 +129,7 @@ export function CreateDocumentDialog({ open, onOpenChange, finalFocus, preset = 
   }
   function changeProject(next: string) {
     setProjectId(next);
-    try { if (next) localStorage.setItem(lastProjectKey, next); } catch { /* A convenience only. */ }
+    rememberProject(next);
   }
   function record(sentTo?: AgentApp['id']) {
     handoffId.current ||= `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -166,6 +172,7 @@ export function CreateDocumentDialog({ open, onOpenChange, finalFocus, preset = 
     // A preset template stays selectable while the catalog loads.
     ...(template && !formatTemplates.some(item => item.id === template.id) ? [{ value: template.id, label: templateLabel(template.id, template.name) }] : []),
   ];
+  const hand = template && templates?.find(item => item.id === template.id)?.hand;
   const destination = project ? project.name : format === 'presentation' ? 'Presentations' : 'Documents';
   // Copying is still there beside sending; once copied, the steps are the ones for pasting.
   const steps = sendable && !copied ? ['Describe it', 'Send it', 'Your agent writes it'] : ['Describe it', 'Copy the prompt', 'Paste into your agent'];
@@ -217,6 +224,10 @@ export function CreateDocumentDialog({ open, onOpenChange, finalFocus, preset = 
                   setTemplate(item ? { id: item.id, name: item.descriptor.name, format } : value === template?.id ? template : undefined);
                 }} items={templateItems} />
               </div>
+              {onFill && template && hand && !hand.pictures && <Button className="text-button handoff-fill" disabled={!connected} onClick={() => {
+                onOpenChange(false);
+                onFill({ template, hand, format, projectId: project?.id, themeId: explicitTheme?.id });
+              }}>Or fill it in yourself…</Button>}
               {missingDefault && <p className="field-hint">The project’s default {noun} theme, {defaultId}, is no longer available. Your agent will help choose one, or change it in Project settings.</p>}
             </fieldset>
           </div>

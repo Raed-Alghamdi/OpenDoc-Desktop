@@ -8,6 +8,8 @@ import { useFind } from "./FindBar";
 import { usePresent } from "./PresentMode";
 import { useReaderPreview } from "./useReaderPreview";
 import { useTextEditing } from "./useTextEditing";
+import { replaceableRange, useFillIn } from "./fillIn";
+import { FillInLine } from "./FillInLine";
 import { CommentDock } from "./CommentDock";
 import { DeletedComments } from "./DeletedComments";
 import { changeCommentStatus } from "./commentStatus";
@@ -792,6 +794,9 @@ export function Reader({
   const commentsFromPage = useLatest(viewComments);
   const chooseFromPage = useLatest(selectComponent);
   const editTextFromPage = useLatest(editFromPage);
+  // Filling a template in by hand: one click opens the editor with the replaceable words selected.
+  const fillIn = useFillIn(id);
+  const fillFromPage = useLatest((next: DocumentSelection) => editFromPage(next, replaceableRange(getTextTarget(artifact, next.targetId))));
   function showHistoryBlock(ids: string[]) {
     // A section's own ID may not render; derived and nested blocks still locate it.
     const found = ids.flatMap(item => ['', '-heading', '-title', '-lead'].map(suffix => item + suffix)).find(item => getBlock(artifact, item) && pages.some(page => page.fragments.some(fragment => fragment.id === item)))
@@ -887,6 +892,7 @@ export function Reader({
           </Menu.Root>
         </div>
       </header>
+      {fillIn.line && <FillInLine onDismiss={() => { fillIn.dismiss(); scroll.current?.focus({ preventScroll: true }); }} />}
       {state.status !== "ready" && (
         <div
           className={
@@ -1001,7 +1007,7 @@ export function Reader({
                     onToggle={toggleFromPage}
                     onSelect={selectFromPage}
                     onComment={commentsFromPage}
-                    onTextClick={chooseFromPage}
+                    onTextClick={fillIn.active ? fillFromPage : chooseFromPage}
                     onPhraseSelect={chooseFromPage}
                     onTextEdit={editTextFromPage}
                     onNavigate={goPage}

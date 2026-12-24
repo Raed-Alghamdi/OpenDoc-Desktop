@@ -346,9 +346,10 @@ export function PackImportHost({ connected = true }: { connected?: boolean }) {
     const drop = (event: DragEvent) => {
       setDragging(false);
       if (event.defaultPrevented || !files(event)) return;
+      // Any other file does nothing: left to itself, a browser would leave the app to show it. A file field keeps its own drops.
+      if (!(event.target instanceof HTMLInputElement && event.target.type === 'file')) event.preventDefault();
       const pack = [...event.dataTransfer!.files].find(file => isPackFileName(file.name));
-      if (!pack) return;
-      event.preventDefault(); openPackImport(pack);
+      if (pack) { event.preventDefault(); openPackImport(pack); }
     };
     window.addEventListener('dragover', over); window.addEventListener('dragleave', leave); window.addEventListener('drop', drop);
     return () => { stopBridge?.(); setDragging(false); window.removeEventListener('dragover', over); window.removeEventListener('dragleave', leave); window.removeEventListener('drop', drop); };

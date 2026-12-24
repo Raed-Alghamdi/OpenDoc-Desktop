@@ -262,20 +262,28 @@ test('opendoc start never serves a writable UI on a workspace whose pin is newer
   let logs = '';
   child.stdout.on('data', value => { logs += value; }); child.stderr.on('data', value => { logs += value; });
   const exited = new Promise(accept => child.once('exit', accept));
-  t.after(async () => { child.kill('SIGINT'); await exited; });
-  const deadline = Date.now() + 120_000;
-  let origin: string | undefined;
-  while (!origin && Date.now() < deadline) {
-    origin = logs.split('\n').map(line => { try { return JSON.parse(line).origin as string | undefined; } catch { return undefined; } }).find(Boolean);
-    if (!origin) { if (child.exitCode !== null) throw new Error(logs); await new Promise(accept => setTimeout(accept, 200)); }
+  try {
+    const deadline = Date.now() + 120_000;
+    let origin: string | undefined;
+    while (!origin && Date.now() < deadline) {
+      origin = logs.split('\n').map(line => { try { return JSON.parse(line).origin as string | undefined; } catch { return undefined; } }).find(Boolean);
+      if (!origin) { if (child.exitCode !== null) throw new Error(logs); await new Promise(accept => setTimeout(accept, 200)); }
+    }
+    assert.ok(origin, logs);
+    const session = await fetch(`${origin}/api/session`).then(response => response.json()) as { token: string; readOnly?: { reason: string; message: string } };
+    assert.equal(session.readOnly?.reason, 'newer-patch');
+    assert.match(session.readOnly!.message, /Update the app to edit it\./);
+    const write = await fetch(`${origin}/api/projects`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-OpenDoc-Token': session.token, Origin: origin }, body: '{"name":"Nope"}' });
+    assert.equal(write.status, 403);
+    assert.equal(((await write.json()) as { code: string }).code, 'workspace-read-only');
+  } finally {
+    // Before the folder is deleted, and so not in t.after: the service still writes into it, the deletion then fails, and a
+    // step registered later is skipped. The service would live on and hold up the whole run.
+    const stuck = setTimeout(() => child.kill('SIGKILL'), 15_000);
+    child.kill('SIGINT');
+    await exited;
+    clearTimeout(stuck);
   }
-  assert.ok(origin, logs);
-  const session = await fetch(`${origin}/api/session`).then(response => response.json()) as { token: string; readOnly?: { reason: string; message: string } };
-  assert.equal(session.readOnly?.reason, 'newer-patch');
-  assert.match(session.readOnly!.message, /Update the app to edit it\./);
-  const write = await fetch(`${origin}/api/projects`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-OpenDoc-Token': session.token, Origin: origin }, body: '{"name":"Nope"}' });
-  assert.equal(write.status, 403);
-  assert.equal(((await write.json()) as { code: string }).code, 'workspace-read-only');
 });
 
 /**

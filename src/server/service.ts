@@ -36,7 +36,7 @@ import { TagsError, tagsFile } from './tags';
 import { handleTagsRequest } from './tags-http';
 import { clearPendingPackUploads, handlePacksRequest, PackHttpError, type PackHooks } from './packs-http';
 import { sourceLanguage } from './language';
-import { sourceFiles, sourceUpdatedAt } from './source-files';
+import { sourceFiles, documentUpdatedAt } from './source-files';
 import { coverImage } from './covers';
 
 import { readAssetHead as selectedAssetHead, readAssetRevision as selectedAssetRevision } from '../assets/files';
@@ -215,7 +215,7 @@ export async function prepareOpenDocService(options: { root: string; production:
         // The same files give the last-edited time used to sort the library.
         json(res, await Promise.all(states.map(async state => {
           const files = await sourceFiles(root, 'documents', state.id).catch(() => []);
-          return { ...summarizeDocument(state), language: await sourceLanguage(root, 'documents', state.id, files).catch(() => undefined), updatedAt: sourceUpdatedAt(files) };
+          return { ...summarizeDocument(state), language: await sourceLanguage(root, 'documents', state.id, files).catch(() => undefined), updatedAt: await documentUpdatedAt(root, state.id, files) };
         }))); return;
       }
       if (req.method === 'GET' && url.pathname === '/api/projects') { json(res, await readProjects(root)); return; }
@@ -567,7 +567,7 @@ export async function prepareOpenDocService(options: { root: string; production:
         workspace.on('workspace-error', error => console.error('Workspace refresh failed:', error));
         await workspace.refresh();
         // Record any change made while OpenDoc was closed, and apply the retention period.
-        if (!readOnly) void (async () => { for (const id of workspace.states.keys()) await history.record(id, 'external').catch(error => console.error('Could not record document history:', error)); })();
+        if (!readOnly) void (async () => { for (const id of workspace.states.keys()) if (!closed) await history.record(id, 'external').catch(error => console.error('Could not record document history:', error)); })();
       } catch (error) { await close(); throw error; }
     })();
     return started;

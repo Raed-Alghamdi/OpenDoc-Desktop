@@ -27,7 +27,8 @@ jobs:
         # Fork only: a pull request into `next` runs on Ubuntu alone, because GitHub has few Mac machines. The one from `next` into
         # the default branch, and every other run, has both.
         os: ${{ fromJSON(github.base_ref == 'next' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
-    runs-on: ${{ matrix.os }}
+    # Fork only: every even try asks the other Apple Silicon pool for the Mac leg (desktop/release/machines.mjs).
+    runs-on: ${{ matrix.os == 'macos-latest' && contains(fromJSON('["2","4","6","8","10","12","14","16","18","20","22","24","26","28","30"]'), github.run_attempt) && 'macos-15' || matrix.os }}
     # Fork only: the Apple Silicon runner takes 20 to 27 minutes for these steps, so 25 cancelled about one run in five with no
     # test failing. Ubuntu keeps upstream's 25.
     timeout-minutes: ${{ matrix.os == 'macos-latest' && 40 || 25 }}

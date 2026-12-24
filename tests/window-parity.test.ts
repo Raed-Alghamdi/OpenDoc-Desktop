@@ -51,6 +51,8 @@ export const inWindow: Record<string, Call | Call[]> = {
   'documents trash': at('TrashBrowser.tsx', 'GET /api/document-trash'),
   'documents restore': at('TrashBrowser.tsx', 'POST /api/document-trash/*/restore'),
 
+  // Without an agent, from a template's own words; New document writes a prompt for one.
+  'create': at('FillTemplateDialog.tsx', 'POST /api/templates/*/documents', 'title'),
   'templates list': at('TemplatesBrowser.tsx', 'GET /api/templates'),
   'templates inspect': [at('TemplatesBrowser.tsx', 'GET /api/templates'), guide],
   'templates preview': at('TemplatesBrowser.tsx', 'GET /api/templates/*/preview'),
@@ -87,6 +89,7 @@ export const inWindow: Record<string, Call | Call[]> = {
   'assets restore': at('AssetsBrowser.tsx', 'POST /api/assets/*/*/restore'),
   'assets defaults': [at('AssetThemeDefaults.tsx', 'GET /api/themes/*/assets'), at('AssetThemeDefaults.tsx', 'PUT /api/themes/*/assets', 'defaults')],
 
+  'media import': at('AddPictures.tsx', 'POST /api/materials/*/import'),
   'media list': at('MaterialsBrowser.tsx', 'GET /api/materials'),
   'media edit': at('MaterialsBrowser.tsx', 'PATCH /api/materials/*/meta', 'meta'),
   // Media & Assets says of each picture whether it is current, stale or unrecorded.
@@ -131,8 +134,6 @@ export const notInWindow: Record<string, Reason> = {
   'media record': 'Agents only: after review, it records the files a generated picture was made from.',
 
   // Gaps: a person could want these in the window, and it has no way yet.
-  'create': { reason: 'Not yet: New document writes a prompt for an agent; nothing creates one in the window.', until: 'POST /api/templates/*/documents' },
-  'media import': { reason: 'Not yet: the window cannot add a picture to a document.', until: 'POST /api/materials/*/import' },
   // A bound font changes the document at once, with no source to write. Only a logo waits for the source to place it.
   'assets bind': { reason: 'Not yet: the window sets a theme’s default fonts, not the fonts or logo of one document.', until: 'PUT /api/documents/*/assets' },
   'assets unbind': { reason: 'Not yet: nothing in the window takes a font or logo off one document.', until: 'PUT /api/documents/*/assets' },
@@ -457,8 +458,8 @@ test('the check fails for each way the lists can go wrong', () => {
   // A command on both lists.
   assert.deepEqual(run({ reasons: { ...notInWindow, 'media list': 'Agents only: and yet the window lists media.' } }).wrong, ['“media list” is on both lists: keep one.']);
   // Something that was missing and has arrived.
-  const imported = { file: 'src/app/MaterialsBrowser.tsx', method: 'POST', path: '/api/materials/*/import', keys: [] };
-  assert.match(run({ requests: [...requests, imported] }).arrived.join(), /“media import” is in the window now/);
+  const forgotten = { file: 'src/app/Tags.tsx', method: 'DELETE', path: '/api/tags/*', keys: [] };
+  assert.match(run({ requests: [...requests, forgotten] }).arrived.join(), /“tags delete” is in the window now/);
 });
 
 test('in the daily job a new command is a warning, and the rest still fails', () => {

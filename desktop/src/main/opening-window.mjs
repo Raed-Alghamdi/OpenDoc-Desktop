@@ -11,7 +11,7 @@ export const momentMs = 250;
 
 export class OpeningWindow {
   /**
-   * @param options.path the workspace: only the same one may go on in this window
+   * @param options.path the workspace, as it was saved (see `opens`)
    * @param options.create makes the window and starts its page: { closed, shown() }, two promises (closed; on screen)
    * @param options.onClosed the user closed the window: nothing is opened any more
    */
@@ -30,6 +30,15 @@ export class OpeningWindow {
       void this.window.closed.then(() => { if (!this.over) { this.over = this.closed = true; onClosed(); } });
     };
     this.timer = setTimeout(this.make, moment);
+  }
+
+  /**
+   * The folder that is really being opened: a saved path can go through a link, and the user may have chosen another workspace in the
+   * menu meanwhile. Only that one may go on in this window. A window that is there already keeps its workspace: its session belongs to it.
+   */
+  opens(root) {
+    this.name = basename(root);
+    if (!this.window) this.path = root;
   }
 
   /** Run something that waits for the user: the window is on screen first, or the question would end up behind it. */

@@ -16,6 +16,8 @@ on:
   pull_request:
     paths:
       - 'desktop/**'
+      - '.github/README.md'
+      - 'docs/showcase/desktop/**'
       - '.github/workflows/desktop.yml'
       - 'scripts/pack.mjs'
   workflow_dispatch:

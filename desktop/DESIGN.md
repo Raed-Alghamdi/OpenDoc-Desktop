@@ -424,7 +424,7 @@ Older pages also use their own list classes (`ul.recent`, `ul.apps`, `table.back
 - **Don't** use uppercase micro-labels, decorative badges or floating arrow ornaments in the workspace UI.
 - **Don't** signal an error with color alone. State it in words; in the workspace UI use the gray error or notice surface.
 - **Don't** fade a disabled primary button to a pale blue; use the neutral disabled fill.
-- **Don't** put app-wide settings such as appearance into a document's actions menu; they live in the sidebar footer and the Skills and appearance menu.
+- **Don't** put app-wide settings such as appearance into a document's actions menu; they live in the sidebar footer and the Skills, shortcuts and appearance menu.
 - **Don't** override menu type, spacing or surfaces in domain styles; use the shared `ui-menu-*` and `ui-select-*` styles and the `--menu-*` tokens.
 - **Don't** apply global CSS zoom or a transform to the app to change density.
 - **Don't** treat the black-and-white icon as a place for color: do not recolor the sheet or the O, add a gradient, or outline the O.

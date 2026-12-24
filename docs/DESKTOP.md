@@ -594,7 +594,7 @@ The app opens the PDF in its own window and brings up your system's print dialog
 | File | Open Workspace; New Workspace (a new or empty folder, made with the CLI's `init`); Open Recent; Close Workspace (while one is open); Import Design Pack… (a `.opendoc.zip`, while a workspace is open); Reveal Workspace; Workspace Backups…; Show Log; Quit. |
 | Edit | The standard roles (macOS needs them for copy and paste). |
 | View | Zoom and full screen only, with no reload and no developer tools. |
-| Help | A link to the original project. **About OpenDoc Desktop** shows the version, the build number and commit, and credits the original OpenDoc project with its link. |
+| Help | **Keyboard Shortcuts** (Ctrl+/, ⌘/ on macOS) lists the keys that work in the window; a link to the original project. **About OpenDoc Desktop** shows the version, the build number and commit, and credits the original OpenDoc project with its link. |
 
 The menu bar also has a Window menu.
 

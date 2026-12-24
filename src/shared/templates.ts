@@ -15,6 +15,8 @@ export interface HandSupport {
   data: boolean;
   /** The starter needs pictures placed in its source, which only an agent can do. */
   pictures: boolean;
+  /** It has picture places that stay empty without an agent; the rest can be filled in. */
+  picturePlaces: boolean;
   /** The data file holds sample dates and amounts, and the PDF says so: nobody but an agent can replace them. */
   sample: boolean;
 }

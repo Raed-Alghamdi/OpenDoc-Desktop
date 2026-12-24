@@ -38,6 +38,8 @@ test('the downloads are the latest release, under names that stay, and each comm
 test('what a newcomer would otherwise trip on is said', () => {
   // A command that names a file works only in that file's folder, and a password that does not show looks like a terminal that hangs.
   assert.match(page, /On Ubuntu, open that folder in Files, right-click an empty spot, choose \*\*Open in Terminal\*\*.*nothing shows while you type it/);
+  // apt says this last about every file that its own user cannot read, such as one in Downloads, and it reads like a failure.
+  assert.match(page, /“Download is performed unsandboxed as root”, that is only a note: the app is installed/);
   // pacman -U reads <package>.sig beside the package as its own PGP signature, and the release's .sig is not one.
   assert.match(page, /On Arch, keep that `\.sig` file in a different folder/);
   // What the update check gives away (the updater's own test proves the first half: updater-classes.test.mjs).

@@ -8,7 +8,7 @@ import { Button, Dialog, Input } from './ui';
 import { Icon } from './ui/Icon';
 import type { CreatePreset } from './CreateDocumentDialog';
 import { GuideDialog } from './GuideDialog';
-import { dataNote, type FillPreset } from './FillTemplateDialog';
+import { dataNote, picturesNote, type FillPreset } from './FillTemplateDialog';
 import { PreviewPlaceholder } from './PreviewPlaceholder';
 import { PackCardCheck, PackHeadingButtons, PackImportHost, PackSelectionBar } from './PackDialogs';
 import { tagText, type TagState, type TagTarget } from './Tags';
@@ -166,6 +166,7 @@ export function TemplatesBrowser({ selection, generation, format = 'all', connec
               </Button>
               {!connected && <p className="template-hand-note">Connection lost. You can fill it in when OpenDoc is back.</p>}
               {item.hand.data && <p className="template-hand-note">{dataNote}</p>}
+              {item.hand.picturePlaces && <p className="template-hand-note">{picturesNote}</p>}
             </>}
             {onFill && item.hand && !canFillByHand(item.hand) && <p className="template-hand-note">{item.hand.pictures
               ? 'This layout needs pictures placed by your agent, so it cannot be filled in by hand.'

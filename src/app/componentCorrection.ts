@@ -1,5 +1,5 @@
 import { generatedTextReason, type DocumentSelection, type TextTarget } from '../shared/selection';
-import { textExcerpt } from './componentNavigation';
+import { quotedText } from '../shared/quoted';
 
 export function canCorrectComponent(target: TextTarget | undefined) {
   return !!target?.runs.some(run => run.source && !run.protected && run.source.value === target.text.slice(run.start, run.end));
@@ -23,17 +23,15 @@ export function componentCorrection(target: TextTarget, replacement: string) {
   return candidates.length === 1 ? candidates[0] : undefined;
 }
 
-const rightToLeft = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
-
 /** What to say when a change is not one value's. Nothing on the page shows where a value begins, so a line with several names them. */
 export function correctionRefusal(target: TextTarget) {
   const own = target.runs.filter(run => run.source && !run.protected && run.source.value === target.text.slice(run.start, run.end));
-  const parts = [...new Set(own.map(run => textExcerpt(run.source!.value, 40)).filter(Boolean))];
+  const named = own.map(run => run.source!.value).filter(value => value.trim()).map(quotedText), parts = [...new Set(named)];
   if (own.length < 2 || !parts.length) return 'Change one text value at a time. Formatting and generated content need an agent.';
-  // Arabic is kept apart from the marks around it, or two parts in a row would stand in the wrong order.
-  const named = parts.slice(0, 3).map(part => `“${rightToLeft.test(part) ? `\u2068${part}\u2069` : part}”`);
-  const last = parts.length > 3 ? 'another' : named.length > 1 ? named.pop() : undefined;
-  return `Change one part of this line at a time: ${named.join(', ')}${last ? ` or ${last}` : ''}.`;
+  const others = target.runs.some(run => !own.includes(run) && /[\p{L}\p{N}]/u.test(target.text.slice(run.start, run.end))) ? ' The other words need an agent.' : '';
+  if (parts.length === 1 && named.length > 1) return `This line has ${parts[0]} more than once. Change one of them at a time.${others}`;
+  const first = parts.slice(0, 3), last = parts.length > 3 ? 'another' : first.length > 1 ? first.pop() : undefined;
+  return `Change one part of this line at a time: ${first.join(', ')}${last ? ` or ${last}` : ''}.${others}`;
 }
 
 /**

@@ -3,11 +3,18 @@ import type { ElementInfo, LayoutInfo } from '@formepdf/core';
 import type { BlockInfo, OutlineEntry, ReviewIssue, SlideInfo } from '../shared/types';
 import { blockIdOf, boundsOf } from './layout-inspection';
 
-/** Verify slide identity as well as page count; a shifted or duplicated page must fail. */
-export function assertSlideLayout(layout: LayoutInfo, slides: SlideInfo[], blocks: Record<string, BlockInfo>) {
+/**
+ * Verify slide identity as well as page count; a shifted or duplicated page must fail. A draft that somebody types is shown as
+ * it is instead: `misfits` takes what would fail.
+ */
+export function assertSlideLayout(layout: LayoutInfo, slides: SlideInfo[], blocks: Record<string, BlockInfo>, misfits?: ReviewIssue[]) {
+  const fail = (issue: ReviewIssue) => { if (!misfits) throw new RenderFailure(issue.message, [issue]); misfits.push(issue); };
   if (layout.pages.length !== slides.length) {
     const message = `Presentation layout failed: ${slides.length} slides produced ${layout.pages.length} pages. Content must fit on its own slide; shorten it or split it into explicit slides.`;
-    throw new RenderFailure(message, [{ code: 'slide-page-count', severity: 'error', message }]);
+    const issue: ReviewIssue = { code: 'slide-page-count', severity: 'error', message };
+    const flowed = misfits ? flowedOn(layout, blocks) : [];
+    if (flowed.length) flowed.forEach(place => fail({ ...issue, ...place })); else fail(issue);
+    return;
   }
   const ids = new Set(slides.map(slide => slide.id));
   for (const [index, page] of layout.pages.entries()) {
@@ -20,13 +27,13 @@ export function assertSlideLayout(layout: LayoutInfo, slides: SlideInfo[], block
       const owner = id && blocks[id]?.slideId;
       if (owner && owner !== expected) {
         const message = `Slide ${owner}: component ${id} moved onto slide ${expected}. Content must fit on its own slide.`;
-        throw new RenderFailure(message, [{ code: 'slide-content-moved', severity: 'error', message, page: index + 1, blockId: id, source: id ? blocks[id]?.source : undefined, bounds: boundsOf(node), parentBounds: parent && boundsOf(parent) }]);
+        fail({ code: 'slide-content-moved', severity: 'error', message, page: index + 1, blockId: id, source: id ? blocks[id]?.source : undefined, bounds: boundsOf(node), parentBounds: parent && boundsOf(parent) });
       }
       // Native View backgrounds/borders are drawable rectangles too. Document
       // preflight permits decorative bleed; a slide's bounded composition does not.
       if (node.kind === 'Rect' && node.style.opacity !== 0 && (outside(node, paper) || clips.some(box => outside(node, box)))) {
         const message = `Slide ${expected}: ${id ?? 'a visual'} extends outside the slide or is clipped. Resize or reposition it.`;
-        throw new RenderFailure(message, [{ code: 'slide-overflow', severity: 'error', message, page: index + 1, blockId: id, source: id ? blocks[id]?.source : undefined, bounds: boundsOf(node), parentBounds: parent && boundsOf(parent) }]);
+        fail({ code: 'slide-overflow', severity: 'error', message, page: index + 1, blockId: id, source: id ? blocks[id]?.source : undefined, bounds: boundsOf(node), parentBounds: parent && boundsOf(parent) });
       }
       const nextClips = node.style?.overflow === 'Hidden' ? [...clips, node] : clips;
       node.children.forEach(child => visit(child, id, nextClips, node));
@@ -34,9 +41,26 @@ export function assertSlideLayout(layout: LayoutInfo, slides: SlideInfo[], block
     page.elements.forEach(node => visit(node));
     if (page.width !== 960 || page.height !== 540 || found.size !== 1 || !found.has(expected)) {
       const message = `Slide ${expected}: content moved to another page or the slide dimensions changed. Each slide must stay on its own 960 × 540 page.`;
-      throw new RenderFailure(message, [{ code: 'slide-identity', severity: 'error', message, page: index + 1, blockId: expected }]);
+      fail({ code: 'slide-identity', severity: 'error', message, page: index + 1, blockId: expected });
     }
   }
+}
+
+/** For each page that a slide's content flowed on to: the slide's own page, and the first text on the further one. */
+function flowedOn(layout: LayoutInfo, blocks: Record<string, BlockInfo>): Pick<ReviewIssue, 'page' | 'blockId' | 'bounds'>[] {
+  let slide: string | undefined, first = 0;
+  return layout.pages.flatMap((page, index) => {
+    let owner: string | undefined, line: ElementInfo | undefined, blockId: string | undefined;
+    const visit = (node: ElementInfo, inherited?: string) => {
+      const id = blockIdOf(node, inherited);
+      owner ??= id && blocks[id]?.slideId;
+      if (!line && node.nodeType === 'TextLine' && node.textContent?.trim()) { line = node; blockId = id; }
+      node.children.forEach(child => visit(child, id));
+    };
+    page.elements.forEach(node => visit(node));
+    if (owner !== slide || !owner) { slide = owner; first = index + 1; return []; }
+    return [{ page: first, blockId, ...(line ? { bounds: boundsOf(line) } : {}) }];
+  });
 }
 
 const tolerance = 0.75;

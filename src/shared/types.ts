@@ -1,6 +1,6 @@
 import type { MediaUse } from './media';
 import type { AssetUse, DocumentAssets, SelectedAsset } from './assets';
-import type { DocumentSelection, ManualEditSummary, TextAnchor, TextTarget } from './selection';
+import type { DocumentSelection, ManualEditSummary, TextAnchor, TextMisfit, TextTarget } from './selection';
 import type { Language } from './language';
 import type { DocumentOrigin } from './origin';
 /** Optional descriptive label chosen by the author, not a document taxonomy. */
@@ -23,7 +23,7 @@ export interface DocumentProvenance { entry: string; template?: string; dataFile
 export interface ReviewIssue { code: string; severity: 'error' | 'warning'; message: string; page?: number; blockId?: string; source?: SourceLocation; bounds?: Bounds; parentBounds?: Bounds; clippingBounds?: Bounds; relatedBlockId?: string; format?: 'pptx'; characters?: string[] }
 export interface OutlineEntry { id: string; title: string; level: number; page: number }
 export interface RenderArtifact { format?: DocumentFormat; slides?: SlideInfo[]; textTargets?: TextTarget[]; media?: MediaUse[]; assets?: AssetUse[]; assetBindings?: DocumentAssets; assetDependencies?: string[]; meta: DocumentMeta; blocks: Record<string, BlockInfo>; pages: PageInfo[]; hash: string; renderedAt: string; provenance?: DocumentProvenance; issues?: ReviewIssue[]; outline?: OutlineEntry[] }
-export interface TextEditPreview { artifact: RenderArtifact; pdfUrl: string }
+export interface TextEditPreview { artifact: RenderArtifact; pdfUrl: string; misfit?: TextMisfit }
 /** JSON restores a plain object, so valid IDs such as "constructor" need an own-property lookup. */
 export function getBlock(artifact: RenderArtifact | null | undefined, id: string | null | undefined): BlockInfo | undefined {
   if (!artifact || typeof id !== 'string' || !Object.hasOwn(artifact.blocks, id)) return undefined;

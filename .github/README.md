@@ -21,7 +21,7 @@ Every link gives the latest release.
 | Any Linux (x86_64) | [`opendoc-desktop-x86_64.AppImage`](https://github.com/Raed-Alghamdi/OpenDoc-Desktop/releases/latest/download/opendoc-desktop-x86_64.AppImage) | In the file's properties, allow it to run as a program. Then double-click it. |
 | Mac with Apple silicon (preview) | [`opendoc-desktop-arm64.dmg`](https://github.com/Raed-Alghamdi/OpenDoc-Desktop/releases/latest/download/opendoc-desktop-arm64.dmg) | Open it and drag opendoc-desktop to Applications. Then see [the first start on a Mac](#the-first-start-on-a-mac). |
 
-Run the command in the folder you downloaded the file to. On Ubuntu, open that folder in Files, right-click an empty spot, choose **Open in Terminal**, paste the command and press Enter. It asks for your password, and nothing shows while you type it.
+Run the command in the folder you downloaded the file to. On Ubuntu, open that folder in Files, right-click an empty spot, choose **Open in Terminal**, paste the command and press Enter. It asks for your password, and nothing shows while you type it. When `apt` ends with “Download is performed unsandboxed as root”, that is only a note: the app is installed.
 
 The `--nogpgcheck` flag is there because the rpm has no signature that Fedora knows. Every installer also has a `.sig` file on the [release page](https://github.com/Raed-Alghamdi/OpenDoc-Desktop/releases/latest), and you can [check your download](../docs/DESKTOP.md#check-a-download) with it. On Arch, keep that `.sig` file in a different folder from the package: beside it, `pacman` takes it for a signature of its own and refuses to install.
 
@@ -45,7 +45,7 @@ An AI coding agent that can run programs on your computer, such as Claude Code o
 
 You need no Node or npm, and no OpenDoc account. Your agent has its own account and its own costs.
 
-Without an agent you can still read documents, correct their text and fill in most of the templates by hand. The ones with prices or monthly figures need an agent.
+Without an agent you can still read documents, correct their text and fill in most of the templates by hand. Pictures, and the templates with prices or monthly figures, need an agent.
 
 ## The first five minutes
 

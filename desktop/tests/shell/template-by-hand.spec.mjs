@@ -74,7 +74,7 @@ test.describe.serial('start from a template by hand', () => {
     await expect(page).toHaveURL(/#document\/board-update$/);
     // The keyboard lands on the pages, not nowhere.
     await expect(page.locator('.reader-scroll')).toBeFocused();
-    await expect(line()).toContainText('Click any text to replace it. To add or remove parts, ask your agent.');
+    await expect(line()).toContainText('Click any text to replace it, and save now and then. To add or remove parts, ask your agent.');
 
     await page.getByRole('button', { name: /Board update/ }).and(page.locator('[data-text-target]')).click();
     await expect(editor()).toBeFocused();
@@ -130,7 +130,7 @@ test.describe.serial('start from a template by hand', () => {
     expect(await selected()).toBe('');
     // Typed over as a whole, it says which parts there are.
     await editor().fill('INV-7');
-    await expect(page.getByRole('alert')).toContainText('Change one part of this line at a time: “SAMPLE-INV-001” or “SAMPLE-Q-001”.');
+    await expect(page.getByRole('alert')).toContainText('Change one part of this line at a time: “SAMPLE-INV-001” or “SAMPLE-Q-001”. The other words need an agent.');
     await page.getByRole('button', { name: 'Use latest text' }).click();
     await expect(editor()).toHaveValue(/SAMPLE-INV-001.*SAMPLE-Q-001/);
     await expect(page.getByRole('alert')).toHaveCount(0);

@@ -52,7 +52,7 @@ export function fixDocumentPrompt({ id, name, format, error }: { id: string; nam
     `Fix the ${format === 'presentation' ? 'presentation' : 'document'} ${name && name !== id ? `“${name}” (${id})` : id} in this OpenDoc workspace: it does not render.`,
     'Read this workspace’s AGENTS.md and follow its opendoc-revise-document workflow.',
     `The error:\n<error>\n${error.trim().slice(0, 4000)}\n</error>`,
-    'Run `npx opendoc check` and keep the wording as it is.',
+    'Run the workspace’s check afterwards, and keep the wording as it is.',
   ].join('\n');
 }
 

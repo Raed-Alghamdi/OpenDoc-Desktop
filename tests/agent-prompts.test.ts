@@ -91,4 +91,5 @@ test('the request to fix a document names it, carries the error, and gets the ap
   assert.match(prompt, /Fix the document “تقرير” \(report\)/);
   assert.match(prompt, /<error>\nsection s1 title must be nonempty text\.\n<\/error>/);
   assert.ok(withAppCommand(prompt).includes(appCommandLine));
+  assert.doesNotMatch(prompt, /npx/, 'An app user has no npx');
 });

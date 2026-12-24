@@ -34,15 +34,17 @@ export function nodeModeEnvironment(extra = {}, base = process.env) {
 }
 
 /** Run the CLI and collect its output. */
-export function runCli(runtime, args, { cwd, env, timeout = 10 * 60_000, signal } = {}) {
+export function runCli(runtime, args, { cwd, env, timeout = 10 * 60_000, signal, group = false } = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [cliPath(runtime), ...args], { cwd, env: nodeModeEnvironment(env), stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [cliPath(runtime), ...args], { cwd, env: nodeModeEnvironment(env), stdio: ['ignore', 'pipe', 'pipe'], detached: group });
+    // With `group`, stopping the command also stops what it started (`opendoc init` runs a check of its own).
+    const kill = () => { try { if (group && child.pid) process.kill(-child.pid, 'SIGKILL'); else child.kill('SIGKILL'); } catch { /* it has ended */ } };
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', chunk => { stdout += chunk; });
     child.stderr.on('data', chunk => { stderr += chunk; });
-    const timer = setTimeout(() => child.kill('SIGKILL'), timeout);
-    const stop = () => child.kill('SIGKILL'); // the caller gave up (the app is quitting)
+    const timer = setTimeout(kill, timeout);
+    const stop = kill; // the caller gave up (the user cancelled, the app is quitting)
     if (signal?.aborted) stop(); else signal?.addEventListener('abort', stop, { once: true });
     child.once('error', error => { clearTimeout(timer); signal?.removeEventListener('abort', stop); reject(error); });
     child.once('close', (code, killed) => { clearTimeout(timer); signal?.removeEventListener('abort', stop); resolve({ code: code ?? 1, signal: killed, stdout, stderr }); });

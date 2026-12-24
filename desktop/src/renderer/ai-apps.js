@@ -1,12 +1,17 @@
 // "Connect your AI apps": a list of AI apps that opens at once (nothing on it runs a vendor command), a page for each app, and a page
 // for any other app. An app's page runs the read-only vendor check for that app only, lists its settings folders with a tick box for
 // each that can be connected, and shows every result with its steps under "Details". Claude Code can have several folders.
-const first = new URLSearchParams(location.search).get('first') === '1';
+const query = new URLSearchParams(location.search);
+const first = query.get('first') === '1'; // offered by itself after the first workspace: a step of the first start
 const get = id => document.getElementById(id);
 const [title, lede, back, list, page, other, checking, problem, results, connect, close, recheck, targets, where, tryBox] =
   ['title', 'lede', 'back', 'apps', 'page', 'other', 'checking', 'problem', 'results', 'connect', 'close', 'recheck', 'targets', 'where', 'try'].map(get);
+const [none, listResults] = ['none', 'list-results'].map(get);
 const listTitle = title.textContent;
 const listLede = lede.textContent;
+const noneTitle = 'Get an AI app';
+const noneLede = 'OpenDoc shows, checks and exports documents. An AI app writes them: a program on your computer that you tell what you need. None was found on this computer.';
+let showAll = false; // the whole list, although none of the apps is here
 const selected = new Set();
 let view = 'list'; // 'list', an app id, or 'other'
 let overview = null; // the list's data
@@ -15,6 +20,7 @@ let busy = false; // an action (connect, disconnect...) is running: the page's b
 let token = 0; // the newest request; an answer to an older one is dropped
 
 close.textContent = first ? 'Skip' : 'Close';
+get('step').hidden = !query.has('new'); // only a workspace that was just created is on its way to a first document
 
 function make(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -35,7 +41,7 @@ function working(text) {
 
 function syncButtons() {
   connect.disabled = busy || selected.size === 0;
-  for (const node of targets.querySelectorAll('button, input')) node.disabled = busy;
+  for (const node of [...targets.querySelectorAll('button, input'), ...list.querySelectorAll('button')]) node.disabled = busy;
   back.disabled = busy;
   recheck.disabled = busy;
 }
@@ -65,8 +71,17 @@ function listRow(app) {
   open.setAttribute('aria-label', `${app.name}: ${app.badges.map(entry => entry.text).join(', ')}. Open its page.`);
   open.addEventListener('click', () => void openApp(app.id));
   item.append(open);
+  // One click for the folder the app's command uses; other settings folders are on the app's page.
+  const target = app.canConnect && !connectedTo(app) ? app.targets.find(entry => entry.id === app.id && entry.state === 'available') : null;
+  if (target) {
+    const press = button(`Connect ${app.name}`, 'Connect', () => connectFromList(app, target.id));
+    press.className = 'connect-app';
+    item.append(press);
+  }
   return item;
 }
+
+const connectedTo = app => app.targets.some(target => target.state === 'connected');
 
 function otherRow() {
   const item = make('li', { className: 'app' });
@@ -79,20 +94,36 @@ function otherRow() {
   return item;
 }
 
+/** With none of the apps on this computer, the list says what one is and where to get it instead of naming six that are missing. */
 function renderList() {
-  list.replaceChildren(...overview.apps.map(listRow), otherRow());
+  const nothing = !showAll && !overview.apps.some(app => app.installed || app.targets.some(target => target.managed));
+  const here = [...overview.apps].sort((a, b) => Number(b.installed) - Number(a.installed));
+  list.replaceChildren(...here.map(listRow), otherRow());
+  list.hidden = nothing;
+  none.hidden = !nothing;
+  title.textContent = nothing ? noneTitle : listTitle;
+  lede.textContent = nothing ? noneLede : listLede;
+  const connected = overview.apps.some(connectedTo);
+  if (first) {
+    close.textContent = connected ? 'Continue' : nothing ? 'Continue without one' : 'Skip';
+    close.classList.toggle('primary', connected);
+    if (!connected) list.querySelector('.connect-app')?.classList.add('primary');
+  }
   say(overview.problem);
+  syncButtons();
 }
 
 async function loadOverview({ fresh = false } = {}) {
   const mine = ++token;
+  if (view === 'list' && (fresh || !overview)) working('Looking for AI apps on this computer…');
   try {
     const next = await window.opendocShell.aiAppsOverview({ fresh });
     if (mine !== token) return;
+    working('');
     overview = next;
     if (view === 'list') renderList();
     if (view === 'other') renderOther();
-  } catch (error) { if (mine === token) say(`The AI apps could not be listed: ${error.message}`); }
+  } catch (error) { if (mine === token) { working(''); say(`The AI apps could not be listed: ${error.message}`); } }
 }
 
 // ---- moving between the list and the pages ----
@@ -100,6 +131,8 @@ async function loadOverview({ fresh = false } = {}) {
 function show(next, heading, text) {
   view = next;
   list.hidden = next !== 'list';
+  none.hidden = true;
+  listResults.replaceChildren();
   page.hidden = next === 'list' || next === 'other';
   other.hidden = next !== 'other';
   back.hidden = next === 'list';
@@ -260,7 +293,7 @@ function resultView(item) {
   return view;
 }
 
-function showResults(outcome) {
+function showResults(outcome, results) {
   results.replaceChildren(make('h2', { textContent: 'Result' }));
   if (outcome.copy && outcome.copy.ok === false) results.append(make('p', { className: 'error', textContent: outcome.copy.summary }));
   results.append(...outcome.results.map(resultView));
@@ -268,12 +301,12 @@ function showResults(outcome) {
 }
 
 /** Run a connect or disconnect, show its result, then look at this app again (only this app: nothing else changed). */
-async function act(working_, call) {
+async function act(working_, call, results = get('results')) {
   const from = document.activeElement;
   ++token;
   setBusy(true, working_);
   results.replaceChildren();
-  try { showResults(await call()); }
+  try { showResults(await call(), results); }
   catch (error) { results.replaceChildren(make('p', { className: 'error', textContent: `Something went wrong: ${error.message}` })); }
   finally { setBusy(false); }
   // The buttons that had the keyboard were disabled or drawn again: it goes to what happened.
@@ -282,9 +315,11 @@ async function act(working_, call) {
     const outcome = results.querySelector('h2, p');
     if (outcome) { outcome.tabIndex = -1; outcome.focus(); }
   }
-  await checkApp({ fresh: false });
+  if (view === 'list') await loadOverview();
+  else await checkApp({ fresh: false });
 }
 
+const connectFromList = (app, id) => act(`Connecting ${app.name}. This can take a minute…`, () => window.opendocShell.aiAppsConnect([id]), listResults);
 const connectTargets = (ids, verb = 'Connecting') => act(`${verb}. This can take a minute…`, () => window.opendocShell.aiAppsConnect(ids));
 const disconnectTargets = (ids, forget) => act(forget ? 'Dropping the record…' : 'Disconnecting…', () => window.opendocShell.aiAppsDisconnect(ids, { forget }));
 
@@ -298,6 +333,7 @@ async function copy(kind, note) {
 
 connect.addEventListener('click', () => { const ids = [...selected]; selected.clear(); void connectTargets(ids); });
 back.addEventListener('click', () => void showList(view));
+get('show-all').addEventListener('click', () => { showAll = true; renderList(); list.querySelector('button')?.focus(); });
 recheck.addEventListener('click', () => {
   if (view === 'list') void loadOverview({ fresh: true });
   else if (view === 'other') void loadOverview({ fresh: true });

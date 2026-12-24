@@ -164,6 +164,16 @@ ul.recent .path { display: block; color: var(--muted); font-size: var(--caption-
 ul.recent .forget { flex: none; border-color: transparent; background: transparent; color: var(--muted); }
 ul.recent .forget:hover { background: var(--control-hover); color: var(--ink); }
 
+/* ---- the first start: the folder a workspace will be in, and the wait while it is made ---- */
+.folder-label { margin-bottom: 6px; }
+.folder-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 8px 8px 8px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-raised); }
+.folder-path { flex: 1 1 240px; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+.folder-row button { margin-inline-start: auto; }
+.folder-note { margin: 6px 0 16px; }
+.next { margin: 10px 0 0; }
+#making .progress { margin-bottom: 12px; }
+.making-actions { margin-top: 16px; }
+
 /* ---- upgrade progress and result ---- */
 .progress { display: flex; align-items: flex-start; gap: 10px; }
 .progress p { margin: 0; }
@@ -206,12 +216,17 @@ body:has(.said) button { scroll-margin-top: calc(var(--said, 0px) + 12px); }
 .spinner { width: 16px; height: 16px; border: 2px solid var(--line-strong); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; flex: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 ul.apps { margin-bottom: 12px; }
-ul.apps li.app, ul.apps li.target { padding: 10px 14px; }
+ul.apps li.app, ul.apps li.target, ul.apps li.source { padding: 10px 14px; }
 ul.apps .line { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: var(--control-hit-size); }
 ul.apps .name { font-weight: 500; overflow-wrap: anywhere; }
 ul.apps .note { margin: 4px 0 0; color: var(--muted); font-size: var(--caption-size); line-height: var(--caption-leading); }
 ul.apps li.app:has(> button.open-app) { padding: 0; }
-ul.apps button.open-app { display: flex; width: 100%; justify-content: flex-start; flex-wrap: wrap; gap: 8px; min-height: var(--browse-row-height); padding: 10px 40px 10px 14px; position: relative; text-align: start; border: 0; border-radius: 7px; background: transparent; }
+ul.apps li.app:has(> button.open-app) { display: flex; align-items: center; }
+ul.apps .connect-app { flex: none; margin-inline-end: 10px; }
+ul.apps a.get { display: inline-flex; align-items: center; min-height: var(--control-hit-size); margin-inline-start: auto; overflow-wrap: anywhere; }
+ul.apps li.app:has(> .connect-app) .chevron { display: none; }
+.step-count { margin: 0; margin-inline-end: auto; align-self: center; }
+ul.apps button.open-app { display: flex; width: 100%; flex: 1; min-width: 0; justify-content: flex-start; flex-wrap: wrap; gap: 8px; min-height: var(--browse-row-height); padding: 10px 40px 10px 14px; position: relative; text-align: start; border: 0; border-radius: 7px; background: transparent; }
 ul.apps button.open-app:hover { background: var(--control-hover); }
 ul.apps button.open-app:active:not(:disabled) { scale: 1; }
 ul.apps button.open-app .hint { font-weight: 400; }
@@ -222,7 +237,7 @@ ul.apps .chevron { position: absolute; inset-inline-end: 14px; top: calc(50% - 1
 .badge.connected::before { background: var(--status-final); box-shadow: none; }
 .badge.stale::before { background: var(--status-review); box-shadow: none; }
 .badge.broken::before, .badge.gone::before { background: var(--destructive); box-shadow: none; }
-#results h2 { margin-top: 16px; width: fit-content; max-width: 100%; }
+#results h2, #list-results h2 { margin-top: 16px; width: fit-content; max-width: 100%; }
 section.result { border: 1px solid var(--line); border-radius: 8px; background: var(--surface-raised); padding: 10px 14px; margin: 0 0 12px; }
 section.result.bad { border-color: var(--error-line); background: var(--error-surface); color: var(--error-ink); }
 section.result h3 { --notice-icon: var(--icon-good); display: flex; align-items: flex-start; gap: 10px; }

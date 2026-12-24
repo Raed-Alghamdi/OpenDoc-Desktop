@@ -192,7 +192,7 @@ test('an AppImage\'s first start: the picker is there at once, and what is chose
   try {
     const picker = await app.firstWindow();
     expect(picker.url()).toBe('app://shell/picker.html');
-    await expect(picker.getByRole('heading', { name: 'Choose a workspace' })).toBeVisible();
+    await expect(picker.getByRole('heading', { name: 'Welcome to OpenDoc Desktop' })).toBeVisible();
     await stubNative(app, { openDialog: { canceled: true, filePaths: [] } });
     await picker.getByRole('button', { name: /Open existing workspace/ }).click();
     await expect(picker.locator('#message')).toBeEmpty();

@@ -385,7 +385,8 @@ export class DesktopShell {
       });
       this.#follow(current, transport);
       await writeDesktopRecord(root, { version: this.version, build: this.build?.build ?? null, readOnly: prepared.readOnly });
-      await rememberWorkspace(this.config, root);
+      // A config that cannot be written must not keep the workspace from opening.
+      await rememberWorkspace(this.config, root).catch(error => console.error('Could not record the opened workspace:', error.message));
       current.window = this.#takeEarly(root) ?? new WorkspaceWindow({ session: ses, stateFile: this.windowStateFile });
       await current.window.ready;
       const { window } = current.window;
@@ -410,6 +411,12 @@ export class DesktopShell {
       return { ok: true };
     } catch (error) {
       console.error('Could not open the workspace:', error);
+      // A service that runs without a window would count as open, with no way to it and none past it: let go of it.
+      const half = this.current;
+      if (half && half.root === root && !half.window) {
+        this.current = null;
+        await this.#teardown(half).catch(problem => console.error('Could not stop the service:', problem.message));
+      }
       return await fail({ ok: false, code: 'failed', message: `The workspace could not be opened: ${error.message}` });
     } finally {
       await lock?.release().catch(() => {});

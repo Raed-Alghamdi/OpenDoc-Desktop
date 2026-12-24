@@ -18,6 +18,13 @@ test('Close Workspace follows Open Recent, needs an open workspace, and says whe
   assert.deepEqual(calls[0], ['a window', { triggeredByAccelerator: true }]);
 });
 
+test('Help has Getting Started, which is on while the workspace page offers it', () => {
+  const item = commands => menuTemplate({ platform: 'linux', actions: {}, state: { workspaceOpen: true, recent: [], commands: new Set(commands) } }).find(entry => entry.role === 'help').submenu.find(entry => entry.label === 'Getting Started');
+  assert.equal(item([]).enabled, false);
+  assert.equal(item(['get-started']).enabled, true);
+  assert.equal(item([]).id, 'page:get-started');
+});
+
 test('Report a Problem and Show Log are in Help, with or without a workspace, and File has no log item', () => {
   const calls = [];
   for (const platform of ['linux', 'darwin']) {

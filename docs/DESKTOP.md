@@ -180,11 +180,15 @@ The packages carry no signature of their own that your package manager knows (no
 ## First run
 
 1. Start OpenDoc Desktop: the menu entry, `opendoc-desktop` in a terminal for a package install, or the AppImage file. An AppImage copies its runtime on its first start and after each update, which takes a few seconds: the window is there meanwhile, and says so when it opens your last workspace.
-2. A window titled "Choose a workspace" asks for a folder. A workspace is a folder that holds your documents, themes and templates; the app opens one at a time. Choose one of:
-   - **Create new workspace...** asks for a new or empty folder, and creates the workspace there with OpenDoc's own `init` command. It needs no network and no npm: the new folder's `node_modules` is a link to the app's runtime, and its marker file `.opendoc/workspace.json` says `"managed": true`.
-   - **Open existing workspace...** opens a folder that already is one. [Which workspaces open](#which-workspaces-open) says what happens when its OpenDoc version differs from the app's.
-3. The workspace opens in the window: the library of documents, the editor, comments, export. Nothing listens on a network port; the window talks to OpenDoc inside the app.
+2. The first time, the window is "Welcome to OpenDoc Desktop". It shows the folder your documents will be kept in, `My OpenDoc` in your Documents folder (under the name your system gives that folder), or `My OpenDoc 2` and so on when that one is taken. Such a folder is a workspace: it holds your documents, themes and templates, and the app opens one at a time.
+   - **Create workspace** creates it there with OpenDoc's own `init` command. It needs no network and no npm: the new folder's `node_modules` is a link to the app's runtime, and its marker file `.opendoc/workspace.json` says `"managed": true`. The window says what is happening; **Cancel** (or Esc, or closing the window) stops it and leaves nothing behind.
+   - **Change...** picks another place. An empty folder is used as it is; in a folder with files in it, a new `My OpenDoc` folder is made.
+   - **Open existing workspace...** opens a folder that already is one. When `My OpenDoc` in your Documents folder is a workspace (OpenDoc's own command-line setup makes it there), **Open it** does that without a folder dialog. [Which workspaces open](#which-workspaces-open) says what happens when its OpenDoc version differs from the app's.
+
+   Once you have opened a workspace, the window is "Choose a workspace": your recent ones, **Open existing workspace...** and **Create new workspace...** (which asks for a new or empty folder).
+3. The workspace opens in the window: the library of documents, the editor, comments, export. Nothing listens on a network port; the window talks to OpenDoc inside the app. After the first one, [the AI apps screen](#the-connect-your-ai-apps-screen) opens over it: an AI app writes the documents, so this is where you connect yours, or learn where to get one.
 4. The folder you opened becomes the default workspace (`defaultWorkspace` in `config.json`), which the [AI apps' skill](#ai-apps) uses; [Settings](#settings) can keep it on one workspace instead. The next start opens the one you had open. File > Open Recent switches workspace, and File > Close Workspace goes back to "Choose a workspace".
+5. While a workspace holds only the two "Welcome to OpenDoc" examples, a card above the library leads to the first document: **Describe a document...** opens the request for your AI app, and **Fill in a template** lists the layouts you can write in yourself. The card gives way to the waiting card once you have sent or copied a request, and goes for good once another document exists or you close it. **Help > Getting Started** brings it back.
 
 If you open a folder synced from another device (it has a `package.json` pinning OpenDoc but no `.opendoc/workspace.json` yet), the app asks "Use this workspace on this device?" and adopts it when you say yes. A real `node_modules` folder in it is never deleted without asking.
 
@@ -385,12 +389,14 @@ The screen looks for the apps on your computer, installs OpenDoc's files into th
 
 #### When it appears
 
-- Once, after the first workspace opens. The app records that it has been shown as `aiAppsOffered` in `config.json`, whatever you chose, so closing it or pressing **Skip** counts too.
+- Once, after the first workspace opens. When the app has just created that workspace, the screen says "Step 2 of 3". The app records that it has been shown as `aiAppsOffered` in `config.json`, whatever you chose, so closing it or pressing **Skip** counts too.
 - At any time from **Connect AI Apps…**: in the app menu on macOS, in the Help menu elsewhere.
 
 #### What the list shows
 
-The list opens at once, because nothing on it runs an app's own commands. It has one row each for Claude Code, Codex, Antigravity, Cursor and Copilot CLI, then "Other app".
+The list opens at once, because nothing on it runs an app's own commands. It has one row each for Claude Code, Codex, Antigravity, Cursor and Copilot CLI, installed ones first, then "Other app". An installed app that is not connected has a **Connect** button in its row, which connects the settings folder its command uses; the other folders are on the app's page.
+
+When none of them is on the computer, the screen says instead what an AI app is, where to get Claude Code or Codex, and that a template can be filled in without one. **Show all AI apps** gives the list.
 
 A row says whether the app is installed. From this app's own record, it also says whether OpenDoc is connected in it:
 

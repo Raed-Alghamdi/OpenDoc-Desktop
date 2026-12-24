@@ -89,6 +89,8 @@ if (location.protocol === 'app:' && location.host === 'opendoc' && window.top ==
 
   // What the page has to say while nobody is looking; the main process decides whether it is shown.
   const notify = notice => ipcRenderer.invoke('opendoc:notify', { title: notice?.title, body: notice?.body, documentId: notice?.documentId }).then(() => undefined, () => undefined);
+  // Opens a PDF the app saved in the workspace's output folder, with the print dialog over it.
+  const printFile = path => ipcRenderer.invoke('opendoc:print-file', String(path)).catch(() => 'refused');
 
   contextBridge.exposeInMainWorld('opendocDesktop', {
     setAppearance,
@@ -104,5 +106,6 @@ if (location.protocol === 'app:' && location.host === 'opendoc' && window.top ==
     connectAiApps,
     notify,
     onOpenDocument: subscribe('opendoc:open-document', (listener, documentId) => listener({ documentId: String(documentId) })),
+    printFile,
   });
 }

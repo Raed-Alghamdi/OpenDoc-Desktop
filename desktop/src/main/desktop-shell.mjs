@@ -18,6 +18,8 @@ import { installMenu, updateMenuCommands } from './menu.mjs';
 import { createNotifier } from './notices.mjs';
 import { createPackInbox, readPackFile, revealablePackPath } from './pack-import.mjs';
 import { offeredCommands } from './page-commands.mjs';
+import { printablePdf } from './output-files.mjs';
+import { printFile } from './print-file.mjs';
 import { isShellUrl, originOf } from './policy.mjs';
 import { cliPath, readBuildInfo, runCli } from './runtime.mjs';
 import { inspectService } from './service-session.mjs';
@@ -830,6 +832,11 @@ export class DesktopShell {
       if (!real) { console.warn('[show-in-folder] refused a path that is not a file inside output/packs of the open workspace'); return { ok: false }; }
       shell.showItemInFolder(real);
       return { ok: true };
+    });
+    handlePage('print-file', async (current, path) => {
+      const real = await printablePdf(current.root, path);
+      if (!real) { console.warn('[print] refused a path that is not a PDF inside output of the open workspace'); return 'refused'; }
+      return printFile(real, current.window.window);
     });
   }
 

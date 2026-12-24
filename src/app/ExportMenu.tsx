@@ -5,6 +5,9 @@ import { suggestedExportName, exportInfo, type ExportFormat, type SavedExport } 
 import { api, ApiError } from './api';
 import { Button, Input, SelectControl } from './ui';
 import { Icon } from './ui/Icon';
+import { desktopBridge } from './desktopBridge';
+import { usePageCommand } from './pageCommands';
+import { exportForPrinting, printSaved } from './print';
 import './export.css';
 
 type Attempt = { id: string; hash: string; filename: string; format?: ExportFormat };
@@ -34,10 +37,27 @@ export function ExportMenu({ state, connected, ready, unsaved, saving, correctio
   const [copying, setCopying] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const showFile = useRef<HTMLButtonElement>(null);
+  const printButton = useRef<HTMLButtonElement>(null);
+  /** The result on screen came from Print…, so the keyboard stays on Print…. */
+  const fromPrint = useRef(false);
   const showHistory = useRef(false);
+  const formatField = useRef<HTMLDivElement>(null);
+  /** The menu's Export… puts the keyboard on the first item; a click keeps to the filename. */
+  const fromCommand = useRef(false);
+  const [printing, setPrinting] = useState(false);
+  const inApp = !!desktopBridge()?.printFile;
+  // Printing saves an export, so it waits for the same things.
+  const printable = connected && ready && !unsaved && !saving && !correctionError;
   const activeFormat = result?.format ?? attempt?.format ?? format;
   const formatLabel = exportInfo(activeFormat).label;
-  useEffect(() => { if (open && result) showFile.current?.focus(); }, [open, result]);
+  useEffect(() => {
+    if (!open || !result) return;
+    const target = fromPrint.current ? printButton : showFile;
+    fromPrint.current = false;
+    // A frame later: the button that was pressed has just been removed, and the popup takes the focus for itself first.
+    const frame = requestAnimationFrame(() => target.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [open, result]);
   useEffect(() => {
     if (!open || !connected) return;
     let current = true;
@@ -71,6 +91,26 @@ export function ExportMenu({ state, connected, ready, unsaved, saving, correctio
     catch (failure) { setError((failure as Error).message); }
     finally { working.current = false; setBusy(false); }
   }
+  async function print() {
+    setOpen(true);
+    if (working.current || !printable) return;
+    const desktop = desktopBridge();
+    // A browser only allows a new tab right after the click, so it is opened before the export is saved.
+    const tab = desktop?.printFile ? null : window.open('', '_blank');
+    working.current = true; setBusy(true); setPrinting(true); setError(''); setNotice('');
+    let saved: SavedExport;
+    try { saved = await exportForPrinting(state); fromPrint.current = true; setResult(saved); }
+    catch (failure) { tab?.close(); setError((failure as Error).message); return; }
+    finally { working.current = false; setBusy(false); setPrinting(false); }
+    // The print dialog can stay open for long; the menu stays usable meanwhile.
+    setNotice(await printSaved(saved, desktop, tab));
+  }
+  const firstItem = () => formatField.current?.querySelector('button') ?? (result || attempt ? showFile.current ?? true : input.current);
+  usePageCommand('export', () => {
+    fromCommand.current = true;
+    if (open) { const item = firstItem(); if (item && item !== true) item.focus(); } else setOpen(true);
+  });
+  usePageCommand('print', () => { void print(); });
   async function saveChanges() {
     if (await onSave()) setOpen(false);
   }
@@ -83,8 +123,10 @@ export function ExportMenu({ state, connected, ready, unsaved, saving, correctio
     } catch (failure) { setError(failure instanceof ApiError ? failure.message : 'OpenDoc could not confirm the copy. Check your connection and try again.'); }
     finally { working.current = false; setBusy(false); setCopying(false); }
   }
+  const printItem = <Button ref={printButton} className="ui-menu-item" disabled={!printable || busy} focusableWhenDisabled={printing} onClick={() => void print()}><Icon name="print" size={16} />Print…</Button>;
   return <Popover.Root open={open} onOpenChange={next => {
     setOpen(next);
+    if (!next) fromCommand.current = false;
     if (!next && result && !working.current) { setResult(null); setError(''); setNotice(''); setCustomName(null); }
   }} onOpenChangeComplete={next => {
     // Let the dropdown restore focus to Export before the history dialog opens.
@@ -92,7 +134,7 @@ export function ExportMenu({ state, connected, ready, unsaved, saving, correctio
   }}>
     <Popover.Trigger render={<Button className="primary export-button" aria-label={`Export ${documentFormat(state)}`} />}><Icon name="download" size={16} /><span>Export</span><Icon name="down" size={12} /></Popover.Trigger>
     <Popover.Portal><Popover.Positioner className="ui-positioner" align="end" sideOffset={8} collisionPadding={8}>
-    <Popover.Popup className="ui-popover-popup export-dropdown" initialFocus={interaction => interaction === 'touch' ? true : result || attempt ? true : input.current}>
+    <Popover.Popup className="ui-popover-popup export-dropdown" initialFocus={interaction => fromCommand.current ? firstItem() : interaction === 'touch' ? true : result || attempt ? true : input.current}>
       <form onSubmit={event => { event.preventDefault(); if (!result) void perform(); }}>
       <div className="export-dropdown-body">
       <div className="export-dropdown-heading">
@@ -103,7 +145,7 @@ export function ExportMenu({ state, connected, ready, unsaved, saving, correctio
       {result ? <>
         <div className="export-file" role="status"><Icon name="document" size={24} /><div><strong>{result.filename}</strong><span>{new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(result.bytes / 1024)} KB · {activeFormat.toUpperCase()}</span></div><Icon name="check" size={18} /></div>
       </> : <>
-        {documentFormat(state) === 'presentation' && !attempt && <div className="create-field export-format"><span>Format</span><SelectControl label="Export format" value={format} disabled={busy} items={[{ value: 'pdf', label: 'PDF' }, { value: 'pptx', label: 'PowerPoint (.pptx)' }]} onValueChange={value => { const next = value as ExportFormat; setFormat(next); setCustomName(name => name?.trim() ? name.replace(/\.(pdf|pptx)$/i, '') + exportInfo(next).extension : null); setError(''); }} /></div>}
+        {documentFormat(state) === 'presentation' && !attempt && <div ref={formatField} className="create-field export-format"><span>Format</span><SelectControl label="Export format" value={format} disabled={busy} items={[{ value: 'pdf', label: 'PDF' }, { value: 'pptx', label: 'PowerPoint (.pptx)' }]} onValueChange={value => { const next = value as ExportFormat; setFormat(next); setCustomName(name => name?.trim() ? name.replace(/\.(pdf|pptx)$/i, '') + exportInfo(next).extension : null); setError(''); }} /></div>}
         <label className="create-field export-filename" htmlFor="export-filename"><span>Filename</span><Input ref={input} id="export-filename" value={attempt?.filename ?? filename} onChange={event => { setCustomName(event.target.value); setError(''); }} disabled={busy || !!attempt} maxLength={120} autoComplete="off" /></label>
         {attempt && !busy && <p className="export-status" role="status">An export is awaiting confirmation. Check it to recover the saved file or finish the same request.</p>}
         {!attempt && (unsaved > 0 || correctionError || saving) && <div className="export-status" role="status"><strong>{saving ? 'Saving your changes…' : 'Save your corrections first'}</strong><p>{correctionError || 'Save your changes and review the updated PDF before exporting.'}</p>{unsaved > 0 && <Button disabled={!canSave || saving} onClick={() => void saveChanges()}>Save changes first</Button>}</div>}
@@ -111,7 +153,7 @@ export function ExportMenu({ state, connected, ready, unsaved, saving, correctio
       </>}
       {error && <p className="field-error" role="alert">{error}</p>}
       {notice && <p className="export-notice" role="status">{notice}</p>}
-      {busy && <p className="export-notice" role="status">{copying ? 'Copying the file…' : result ? 'Opening the export folder…' : `Saving ${formatLabel}… You can close this menu and return to check it.`}</p>}
+      {busy && <p className="export-notice" role="status">{printing ? 'Preparing to print…' : copying ? 'Copying the file…' : result ? 'Opening the export folder…' : `Saving ${formatLabel}… You can close this menu and return to check it.`}</p>}
       {!result && <Button type="submit" className="primary export-save" disabled={busy || !connected || (!attempt && (!ready || !!unsaved || !!correctionError || saving || !filename.trim()))}>{busy ? 'Saving…' : attempt ? 'Check export' : `Save ${formatLabel}`}</Button>}
       </div>
       </form>
@@ -119,10 +161,12 @@ export function ExportMenu({ state, connected, ready, unsaved, saving, correctio
         <Button ref={showFile} className="ui-menu-item" onClick={() => void reveal()} disabled={busy || !connected}><Icon name="folder" size={16} />Show in folder</Button>
         <a className="ui-menu-item" href={`/api/exports/${result.id}/download`} download={result.filename} onClick={() => setNotice('Download requested. Your browser handles where the copy is saved.')}><Icon name="download" size={16} />Download a copy</a>
         {canCopy && <Button className="ui-menu-item" onClick={() => void copy()} disabled={busy || !connected} focusableWhenDisabled={copying}><Icon name="copy" size={16} />Copy to clipboard</Button>}
-        {activeFormat === 'pdf' && <a className="ui-menu-item" href={`/api/exports/${result.id}/open`} target="_blank" rel="noreferrer"><Icon name="arrow" size={16} />Open PDF to print</a>}
+        {/* After a PowerPoint, Print… stays, as it was before saving: it prints the slides from a PDF. */}
+        {activeFormat !== 'pdf' || inApp ? printItem : <a className="ui-menu-item" href={`/api/exports/${result.id}/open`} target="_blank" rel="noreferrer"><Icon name="arrow" size={16} />Open PDF to print</a>}
         <Button className="ui-menu-item" disabled={busy} onClick={() => { setResult(null); setError(''); setNotice(''); setCustomName(null); }}><Icon name="plus" size={16} />Export another copy</Button>
       </div>}
       <div className="ui-menu-separator" />
+      {!result && printItem}
       <Button className="ui-menu-item" onClick={() => { showHistory.current = true; setOpen(false); }}><Icon name="archive" size={16} />Previous exports</Button>
     </Popover.Popup></Popover.Positioner></Popover.Portal>
   </Popover.Root>;

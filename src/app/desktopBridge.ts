@@ -24,6 +24,10 @@ export interface DesktopBridge {
   notify?(notice: { title: string; body: string; documentId?: string }): Promise<void>;
   /** A notification was clicked. */
   onOpenDocument?(listener: (event: { documentId: string }) => void): () => void;
+  /**
+   * Prints a PDF saved in the workspace's output folder. 'manual': the file is open and waits for its own print button.
+   */
+  printFile?(path: string): Promise<'printed' | 'canceled' | 'manual' | 'refused'>;
 }
 
 export function desktopBridge(scope: object = window): DesktopBridge | undefined {

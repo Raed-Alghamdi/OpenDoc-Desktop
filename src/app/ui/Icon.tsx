@@ -68,6 +68,7 @@ export function Icon({ name, size = 18 }: { name: string; size?: number }) {
         <path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3" />
       </>
     ),
+    print: <><path d="M7 9V3h10v6M7 18H4v-8h16v8h-3" /><path d="M7 14h10v7H7z" /></>,
     check: <path d="m4 12 5 5L20 6" />,
     more: <><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></>,
     down: <path d="m6 9 6 6 6-6" />,

@@ -108,6 +108,10 @@ export async function launchApp({ app, profile, env }) {
   }, { timeout: 90_000, what: 'the app to open its debugging port' });
   const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
   const context = browser.contexts()[0];
-  const page = context.pages()[0] ?? await context.waitForEvent('page', { timeout: 60_000 });
+  // The workspace's own page: the window can be there before it, with the app's opening page in it.
+  const page = await waitUntil(() => {
+    if (exited) throw new Error(`The app exited before its workspace was open (${child.exitCode ?? child.signalCode}):\n${output.join('').slice(-2000)}`);
+    return context.pages().find((item) => item.url().startsWith('app://opendoc/'));
+  }, { timeout: 180_000, what: 'the workspace page' });
   return { child, browser, page, output, exited: () => exited };
 }

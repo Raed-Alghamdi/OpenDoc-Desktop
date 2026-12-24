@@ -1,7 +1,7 @@
 // What is on screen while the app starts and its workspace is not there yet: the workspace's own window, which says what takes the
 // time, and the workspace in that same window after. What takes long is held back here until the test lets go of it (support/hold.mjs).
 import { expect, test } from '@playwright/test';
-import { lstat, readFile, readdir, writeFile } from 'node:fs/promises';
+import { lstat, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { launchApp, newHome, newProfile, newWorkspace, readConfig, setNative, stubNative } from './support/app.mjs';
 import { isWorkspaceUrl, libraryReady, readJson, slow, waitFor, waitForExit, waitForOpen } from './support/helpers.mjs';
@@ -61,6 +61,25 @@ test('an ordinary start: the window comes without a word, and the workspace is i
     expect(app.windows()).toHaveLength(1);
     expect([...app.opened].filter(url => !isWorkspaceUrl(url) && !url.startsWith('app://shell/opening.html') && url !== 'about:blank' && url !== '')).toEqual([]);
   } finally { await app.close(); }
+});
+
+test('a workspace saved under a link: it still goes on in the first window', async () => {
+  const workspace = await newWorkspace('opening-real');
+  const link = join(newHome('opening-links'), 'moved');
+  await symlink(workspace, link);
+  const held = newHold();
+  held.hold('copy', runtimeDir);
+  const app = await launch(link, held, { appImage: true });
+  try {
+    const page = await app.firstWindow();
+    await heading(page, new RegExp(basename(workspace)));
+    const window = await onScreen(app);
+    held.let('copy');
+    await libraryReady(page);
+    await waitForOpen(workspace);
+    expect(await onScreen(app)).toEqual(window);
+    expect(await readConfig(app.profile)).toMatchObject({ lastWorkspace: workspace });
+  } finally { held.let('copy'); await app.close(); }
 });
 
 test('a disk that does not answer: after a while there is a way out to the other workspaces', async () => {

@@ -41,6 +41,23 @@ test('after a moment the window is there, once, and the workspace goes on in it'
   assert.equal(opening.closed, false);
 });
 
+test('a workspace saved under a link is opened under its real path, and the window is for that one', context => {
+  const { opening, made, tick } = setup(context);
+  opening.opens('/real/notebook');
+  assert.equal(opening.path, '/real/notebook');
+  assert.equal(opening.info().name, 'notebook');
+  tick(momentMs);
+  assert.equal(made.length, 1);
+});
+
+test('a window that is there already stays with its own workspace, and only the name on its page changes', context => {
+  const { opening, tick } = setup(context);
+  tick(momentMs);
+  opening.opens('/w/other');
+  assert.equal(opening.path, '/w/notes');
+  assert.equal(opening.info().name, 'other');
+});
+
 test('closing the window while the workspace is being opened ends the app, once', async context => {
   const { opening, made, quits, tick } = setup(context);
   tick(momentMs);

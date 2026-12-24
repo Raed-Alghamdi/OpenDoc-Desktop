@@ -128,7 +128,13 @@ test.describe.serial('start from a template by hand', () => {
     await expect(editor()).toBeFocused();
     // Two values share this line, so nothing is preselected for the user to type over.
     expect(await selected()).toBe('');
-    await page.keyboard.press('Escape');
+    // Typed over as a whole, it says which parts there are.
+    await editor().fill('INV-7');
+    await expect(page.getByRole('alert')).toContainText('Change one part of this line at a time: “SAMPLE-INV-001” or “SAMPLE-Q-001”.');
+    await page.getByRole('button', { name: 'Use latest text' }).click();
+    await expect(editor()).toHaveValue(/SAMPLE-INV-001.*SAMPLE-Q-001/);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await editor().press('Escape');
     await page.getByRole('button', { name: /Studio address placeholder/ }).and(page.locator('[data-text-target]')).click();
     await expect(editor()).toBeFocused();
     await page.keyboard.type('12 Harbour Road');

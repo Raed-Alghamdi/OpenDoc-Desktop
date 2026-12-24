@@ -78,6 +78,26 @@ test('sequential formatted value edits use shifted draft ranges but submit origi
   assert.equal(undo(second).pending.length, 1, 'Different source values are separate undo groups.');
 });
 
+test('a change across a line with several values is refused with the names of its parts, as they stand in the draft', () => {
+  const line = createSession(baseline([target('body:text', ['No. ', source('SAMPLE-INV-001', 100), ' · Reference: ', source('SAMPLE-Q-001', 200)])]));
+  const refusal = (session: EditSession, text = 'My own words') => { const result = updateComponent(session, 'body:text', text); assert.equal(result.session, session); return result.error; };
+  assert.equal(refusal(line), 'Change one part of this line at a time: “SAMPLE-INV-001” or “SAMPLE-Q-001”.');
+  const second = update(line, 'body:text', 'No. SAMPLE-INV-001 · Reference: Offer 12');
+  assert.equal(refusal(second), 'Change one part of this line at a time: “SAMPLE-INV-001” or “Offer 12”.');
+  assert.equal(refusal(update(line, 'body:text', 'No.  · Reference: SAMPLE-Q-001')), 'Change one part of this line at a time: “SAMPLE-Q-001”.', 'A part that is empty now has no name.');
+
+  const several = (...values: string[]) => refusal(createSession(baseline([target('body:text', values.flatMap((value, index) => [source(value, 100 + index * 1000), ' · ']))])));
+  assert.equal(several('One', 'Two', 'Three'), 'Change one part of this line at a time: “One”, “Two” or “Three”.');
+  assert.equal(several('One', 'Two', 'Three', 'Four'), 'Change one part of this line at a time: “One”, “Two”, “Three” or another.');
+  assert.equal(several('Scope note', 'Illustrative services only. Replace the sample with the actual goods.'), 'Change one part of this line at a time: “Scope note” or “Illustrative services only. Replace the…”.');
+  assert.equal(several('العرض', 'السعر', 'Total'), 'Change one part of this line at a time: “\u2068العرض\u2069”, “\u2068السعر\u2069” or “Total”.');
+
+  // With one value, or none, there is nothing to choose from.
+  for (const parts of [['No. ', source('12')], ['Calculated']]) {
+    assert.equal(refusal(createSession(baseline([target('body:text', parts)]))), 'Change one text value at a time. Formatting and generated content need an agent.');
+  }
+});
+
 test('a source repeated in one component changes every occurrence and can refresh safely', () => {
   const shared = source('Shared');
   const initial = createSession(baseline([target('body:text', [shared, ' and ', shared])]));

@@ -458,7 +458,7 @@ What a user sees for each install type is in [Updates](../docs/DESKTOP.md#update
 
 #### When it checks
 
-Once at launch and then once a day while the app is open (when the switch is on), and whenever the user chooses "Check for Updates…". Nothing is sent while the app is closed. A background check is silent unless there is something to do; a manual one always answers.
+Once at launch and then once a day while the app is open (when the switch is on), and whenever the user chooses "Check for Updates…". Nothing is sent while the app is closed. A check carries nothing that tells one installation from another: electron-updater would make a random number for each, keep it in `.updaterId` and send it along, and `classes.mjs` replaces it with the same zeros everywhere. A background check is silent unless there is something to do; a manual one always answers.
 
 #### Where it looks
 

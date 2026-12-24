@@ -212,7 +212,7 @@ If you open a folder synced from another device (it has a `package.json` pinning
 
 ## Updates
 
-The app checks for a new build only while it is open: once at launch, then once a day. Nothing runs while it is closed.
+The app checks for a new build only while it is open: once at launch, then once a day. Nothing runs while it is closed. The check carries nothing about you, your documents or your installation.
 
 The address it asks is this repository's releases, unless `config.json` has an `updateFeed` (https only). A release is an update when its version is higher, or when it is the same version with a higher build number.
 

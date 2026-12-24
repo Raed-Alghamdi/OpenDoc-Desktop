@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { randomUUID } from 'node:crypto';
-import { chmod, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fixture, source, until } from './helpers';
 import { deleteDocument, duplicateDocument, listTrash, renameDocument, restoreDocument, RestoreBlocked } from '../src/server/documents';
@@ -171,22 +171,24 @@ test('saved exports go to Trash and back with their document, and never to the n
 
 test('a new document and a copy list none of the exports of one whose folder was removed by hand', async () => {
   const f = await fixture();
+  // Reached through a link, as a Mac's temporary folders are: the exports know the workspace by the path it was opened with.
+  const root = `${f.root}-link`; await symlink(f.root, root);
   try {
-    const exports = new ExportStore(f.root);
+    const exports = new ExportStore(root);
     const save = (documentId: string) => exports.save({ id: randomUUID(), documentId, hash: 'a', filename: documentId }, async () => ({ bytes: Buffer.from('%PDF-1.7 old'), isCurrent: () => true }));
     for (const id of ['report', 'proof-copy']) await save(id);
-    await writeFile(resolve(f.root, 'output/memo.pdf'), '%PDF-1.7 from the command');
+    await writeFile(resolve(root, 'output/memo.pdf'), '%PDF-1.7 from the command');
 
     for (const id of ['report', 'memo']) {
-      await createDocument(f.root, { title: 'New', id, projectId: 'test-project' });
+      await createDocument(root, { title: 'New', id, projectId: 'test-project' });
       assert.deepEqual(await exports.list(id), [], id);
     }
-    const copy = await duplicateDocument(f.root, 'proof', 'Proof document');
+    const copy = await duplicateDocument(root, 'proof', 'Proof document');
     assert.equal(copy.id, 'proof-copy');
     assert.deepEqual(await exports.list(copy.id), []);
-    assert.ok((await readdir(resolve(f.root, 'output'))).includes('memo.pdf'), 'The files stay where they are.');
-    assert.equal((await readdir(resolve(f.root, 'output'))).filter(name => name.endsWith('.pdf')).length, 3);
-  } finally { await f.cleanup(); }
+    assert.ok((await readdir(resolve(root, 'output'))).includes('memo.pdf'), 'The files stay where they are.');
+    assert.equal((await readdir(resolve(root, 'output'))).filter(name => name.endsWith('.pdf')).length, 3);
+  } finally { await rm(root); await f.cleanup(); }
 });
 
 test('a new document never shows the name given to one whose folder was removed by hand', async () => {

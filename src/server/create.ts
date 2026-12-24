@@ -132,8 +132,7 @@ ${body}
 /** Reserve the folder exclusively, then expose index.tsx only after every companion file is complete. */
 export async function createDocument(root: string, input: unknown): Promise<CreatedDocument> {
   const values = await inputValues(root, input);
-  const workspace = await realpath(root);
-  return createInProject(workspace, values, async theme => ({ 'index.tsx': sourceFor(values.starter, values.title, theme, values.format) }));
+  return createInProject(root, values, async theme => ({ 'index.tsx': sourceFor(values.starter, values.title, theme, values.format) }));
 }
 
 export async function createDocumentFromFiles(root: string, input: { title: string; id?: string; projectId: string; theme?: string | null; format?: 'document' | 'presentation' }, files: Record<string, string> | ((id: string, theme: string | null) => Record<string, string> | Promise<Record<string, string>>)) {

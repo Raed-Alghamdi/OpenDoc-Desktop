@@ -1,8 +1,8 @@
 // A workspace page that hangs or whose process dies. Close and quit still work, a dead page is loaded again, and unsaved
 // text edits are there afterwards. Playwright loses a page whose process died, so that page is read from the main process.
 import { expect, test } from '@playwright/test';
-import { access } from 'node:fs/promises';
-import { join } from 'node:path';
+import { access, readdir } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import { launchApp, nativeCalls, newHome, newProfile, newWorkspace, stubNative } from './support/app.mjs';
 import { hostPid, libraryReady, slow, waitFor, waitForExit, waitForOpen } from './support/helpers.mjs';
 import { newHold } from './support/hold.mjs';
@@ -101,18 +101,29 @@ test('a page that died is loaded again, the second time within a minute it is sa
   } finally { await leave(app); }
 });
 
-test('"Choose another workspace" on the crash screen does not end the making of a new one', async () => {
-  const workspace = await newWorkspace('gone-crashed');
+/** Open `workspace` and start the making of a new one from the menu, which stops in the middle until `hold.let('make')`. */
+async function whileMaking(workspace, run) {
   const made = `${workspace}-made`;
   const hold = newHold();
-  const app = await launchApp({ profile: await newProfile('gone-crashed-profile', { defaultWorkspace: workspace }), args: hold.args, env: { HOME: home, ...hold.env } });
-  try {
-    await stubNative(app, { openDialog: { canceled: false, filePaths: [made] } });
-    await libraryReady(await app.firstWindow());
-    await waitForOpen(workspace);
+  const app = await launchApp({ profile: await newProfile('making-profile', { defaultWorkspace: workspace }), args: hold.args, env: { HOME: home, ...hold.env } });
+  const progress = () => app.windows().find(window => window.url().startsWith('app://shell/status.html'));
+  const begin = async () => {
     hold.hold('make', made);
     await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.find(item => item.label === 'File').submenu.items.find(item => item.label === 'New Workspace…').click());
-    await waitFor(() => app.windows().find(window => window.url().startsWith('app://shell/status.html')), { what: 'the progress window' });
+    await waitFor(progress, { what: 'the progress window' });
+  };
+  try {
+    await stubNative(app, { openDialog: { canceled: false, filePaths: [made] }, messageChoice: 'Stay' });
+    const page = await app.firstWindow();
+    await libraryReady(page);
+    await waitForOpen(workspace);
+    await run({ app, page, made, hold, begin, progress });
+  } finally { hold.let('make'); await leave(app); }
+}
+
+test('"Choose another workspace" on the crash screen does not end the making of a new one', async () => {
+  await whileMaking(await newWorkspace('making-crashed'), async ({ app, made, hold, begin }) => {
+    await begin();
     await crash(app);
     await shows(app, 'Welcome to OpenDoc');
     await crash(app);
@@ -121,5 +132,18 @@ test('"Choose another workspace" on the crash screen does not end the making of 
     await shows(app, 'A workspace is being created. Wait a moment.');
     hold.let('make');
     await waitForOpen(made);
-  } finally { hold.let('make'); await leave(app); }
+  });
+});
+
+test('Quit answered with "Stay" does not end the making of a new workspace', async () => {
+  await whileMaking(await newWorkspace('making-stay'), async ({ app, page, made, hold, begin, progress }) => {
+    await editText(page);
+    await begin();
+    await app.evaluate(({ app: electron }) => { setImmediate(() => electron.quit()); });
+    await waitFor(async () => (await nativeCalls(app)).messages.length === 1, { what: 'the question' });
+    await new Promise(accept => setTimeout(accept, 1000));
+    expect(progress()).toBeTruthy();
+    hold.let('make');
+    await waitFor(async () => (await readdir(dirname(made))).includes(basename(made)), { timeout: 60_000, what: 'the new workspace' });
+  });
 });

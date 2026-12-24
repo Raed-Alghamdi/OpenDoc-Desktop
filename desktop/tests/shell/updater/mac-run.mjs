@@ -14,7 +14,7 @@
 // `open` starts the new app without our arguments or environment, so it uses the account's real settings folder. That is why this
 // runs only on a throwaway machine: it needs CI=true or --real-profile, and it refuses to touch settings that are already there.
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -87,6 +87,11 @@ try {
   await mkdir(applications);
   run('ditto', [firstApp, path.join(applications, 'opendoc-desktop.app')]);
   installed = realpathSync(path.join(applications, 'opendoc-desktop.app'));
+  // What an update by a version up to 0.6.1 leaves: a read-only runtime. No process has this number (macOS stops at 99998).
+  const leftover = path.join(applications, 'opendoc-desktop.app.old-99999', 'Contents', 'Resources', 'runtime');
+  mkdirSync(path.join(leftover, 'node_modules'), { recursive: true });
+  writeFileSync(path.join(leftover, 'node_modules', 'package.json'), '{}');
+  for (const folder of [path.join(leftover, 'node_modules'), leftover]) chmodSync(folder, 0o555);
 
   feed = await startFeed(path.join(work, 'feed'));
   const release = (await readdir(secondOutput)).filter((name) => name === 'latest-mac.yml' || /\.(zip|blockmap)$/.test(name));
@@ -108,10 +113,15 @@ try {
   const updated = new RegExp(`updated from [\\d.]+, build ${first} to [\\d.]+, build ${second}`);
   await waitUntil(() => updated.test(log()), { timeout: 180_000, interval: 500, what: 'the new build to start' });
   check(true, `the app started again by itself as build ${second}`, log().match(updated)[0]);
+  await waitUntil(() => /removed what earlier updates left: .*old-99999/.test(log()), { timeout: 60_000, what: 'the new app to remove what an earlier update left' })
+    .then(() => check(true, 'the new app removed what an earlier update had left'), (error) => check(false, 'the new app removed what an earlier update had left', error.message));
   await waitUntil(async () => (await readdir(applications)).length === 1, { timeout: 60_000, what: 'the old app and the staging folder to be removed' })
     .catch(() => {});
   const left = await readdir(applications);
   check(left.join() === 'opendoc-desktop.app', 'the Applications folder holds the app under its old file name, and nothing else', left.join(', '));
+  for (const name of left.filter((entry) => entry !== 'opendoc-desktop.app')) {
+    console.log(spawnSync('find', [path.join(applications, name), '-maxdepth', '6', '-ls'], { encoding: 'utf8' }).stdout.split('\n').slice(0, 25).join('\n'));
+  }
   check(Number(plist(installed).CFBundleVersion) === second, `the installed bundle is build ${second}`, `CFBundleVersion ${plist(installed).CFBundleVersion}`);
   const names = bundleNameProblems(path.join(installed, 'Contents'), appId);
   check(names.length === 0, 'the installed bundle is now called OpenDoc Desktop, with matching helpers', names.join('; '));
@@ -128,5 +138,8 @@ try {
   await feed?.stop();
 }
 console.log(`\n--- updater.log\n${log() || '(none)'}`);
+for (const name of readdirSync(os.tmpdir()).filter((entry) => /^opendoc-update-helper-\d+\.log$/.test(entry))) {
+  console.log(`--- ${name}\n${readFileSync(path.join(os.tmpdir(), name), 'utf8')}`);
+}
 console.log(problems.length ? `\n${problems.length} problem(s): ${problems.join('; ')}` : '\nThe macOS update works.');
 process.exit(problems.length ? 1 : 0);

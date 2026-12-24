@@ -831,6 +831,25 @@ test('macOS: what the swap helper left behind is put in the log at the next laun
   assert.ok(!quiet.log.some(line => /offers it again/.test(line)));
 });
 
+test('what earlier updates left beside the app is looked for only right after an update, and a failure there stops nothing', async () => {
+  const start = async (config, removeLeftovers) => {
+    const made = await setup({ type: 'mac', build: 2, config, script: { check: { isUpdateAvailable: false } } });
+    made.controller.removeLeftovers = removeLeftovers;
+    await made.controller.start();
+    await made.controller.idle();
+    return made;
+  };
+  let asked = 0;
+  const updated = await start({ lastRun: { version: '0.6.1', build: 1 } }, async () => { asked += 1; return ['opendoc-desktop.app.old-2422']; });
+  assert.equal(asked, 1);
+  assert.ok(updated.log.some(line => line === 'removed what earlier updates left: opendoc-desktop.app.old-2422'));
+  await start({ lastRun: { version: '0.6.1', build: 2 } }, async () => { asked += 1; return []; });
+  assert.equal(asked, 1, 'not at every start: macOS may ask before an app looks into a folder such as Downloads');
+  const failing = await start({ lastRun: { version: '0.6.1', build: 1 } }, async () => { throw new Error('no'); });
+  assert.ok(failing.log.includes('a background step failed: no'), failing.log.join('\n'));
+  assert.ok(failing.log.some(line => /nothing newer is left/.test(line)), 'the check for updates went on');
+});
+
 test('AppImage: a swap that returns false without an error (electron-updater\'s own install already ran) is not a failure: nothing is recorded or shown', async () => {
   const { controller, config, log, shown } = await setup({ type: 'appimage', script: { check: downloadedUpdate(), installAtQuit: () => false } });
   await controller.start();

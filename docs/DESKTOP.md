@@ -61,7 +61,7 @@ An AppImage needs FUSE 2. On Ubuntu 24.04: `sudo apt install libfuse2t64`. The `
    ./opendoc-desktop-x86_64.AppImage
    ```
 
-3. The first start copies the runtime (about 185 MB) to `~/.local/share/opendoc-desktop/runtime/<version>-<build>/`, because an AppImage's own files exist only while it runs. Workspaces link to that copy.
+3. The first start copies the runtime (about 185 MB) to `~/.local/share/opendoc-desktop/runtime/<version>-<build>/`, because an AppImage's own files exist only while it runs. Workspaces link to that copy. An update makes the new copy before it removes the old one, so for a moment both are there; if the disk has no room for it, the app says how much it needs and opens no workspace.
 
 Good to know:
 

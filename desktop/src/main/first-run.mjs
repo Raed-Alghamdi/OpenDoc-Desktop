@@ -63,8 +63,7 @@ export async function createFolderWorkspace({ target, run, signal }) {
   let holding;
   try {
     made = await mkdir(target, { recursive: true });
-    const left = (await readdir(target)).filter(name => name.startsWith(holdingPrefix)); // never anything but our own
-    for (const name of left) await rm(join(target, name), { recursive: true, force: true });
+    await removeLeftovers(target);
     holding = await mkdtemp(join(target, holdingPrefix));
   } catch {
     await removeMade(target, made);
@@ -85,11 +84,19 @@ export async function createFolderWorkspace({ target, run, signal }) {
     if (clash) return { ...result, code: 1, stderr: `“${clash}” was put into ${target} while the workspace was being made, so it was left as it is and no workspace was made there. Try again.` };
     for (const entry of entries) await rename(join(into, entry), join(target, entry));
     done = true;
+    // Again: the `init` of an app that was killed runs on for a while, and can write after the first time.
+    await removeLeftovers(target).catch(() => {});
     return result;
   } finally {
     await rm(holding, { recursive: true, force: true, maxRetries: 5 });
     if (!done) await removeMade(target, made);
   }
+}
+
+/** Remove what interrupted creations left in `target`: never anything but our own. */
+async function removeLeftovers(target) {
+  const left = (await readdir(target)).filter(name => name.startsWith(holdingPrefix));
+  for (const name of left) await rm(join(target, name), { recursive: true, force: true, maxRetries: 5 });
 }
 
 /** Remove the folders `mkdir` made (from `target` up to `made`), as long as they are empty. */

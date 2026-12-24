@@ -118,3 +118,12 @@ test('what appears in the folder while the workspace is being made is not overwr
   assert.equal(await readFile(join(target, 'package.json'), 'utf8'), 'mine');
   assert.deepEqual(await readdir(target), ['package.json']);
 });
+
+test('what the `init` of a killed app goes on writing is gone once the next creation is done', async () => {
+  const target = join(await scratch(), 'My OpenDoc');
+  await createFolderWorkspace({ target, run: async folder => {
+    await mkdir(join(target, '.opendoc-new-orphan', 'My OpenDoc'), { recursive: true }); // it outlived the app, and the first sweep
+    return init(folder);
+  } });
+  assert.deepEqual((await readdir(target)).sort(), ['.claude', 'package.json']);
+});

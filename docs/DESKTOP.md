@@ -40,6 +40,8 @@ A release is named `desktop-v<version>-<build>` (for example `desktop-v0.6.1-2`)
 | Arch Linux (x86_64) | the AUR package `opendoc-desktop-bin` (see [Arch Linux](#arch-linux)), or `opendoc-desktop-<version>-<build>-x64.pacman` |
 | macOS, Apple Silicon (M1 or newer; there is no Intel Mac build) | `opendoc-desktop-<version>-<build>-arm64.dmg` (or `.zip`) |
 
+The deb, rpm, pacman and dmg files are in each release twice, the second time under a name without the version: `opendoc-desktop-amd64.deb`, `opendoc-desktop-x86_64.rpm`, `opendoc-desktop-x64.pacman` and `opendoc-desktop-arm64.dmg`. A link such as `https://github.com/Raed-Alghamdi/OpenDoc-Desktop/releases/latest/download/opendoc-desktop-amd64.deb` therefore always gives the latest release. The commands below work with either name.
+
 Every release also holds `latest-linux.yml` and `latest-mac.yml`: the update information the app reads. You never need them.
 
 ### What each install gives you
@@ -212,7 +214,7 @@ If you open a folder synced from another device (it has a `package.json` pinning
 
 ## Updates
 
-The app checks for a new build only while it is open: once at launch, then once a day. Nothing runs while it is closed.
+The app checks for a new build only while it is open: once at launch, then once a day. Nothing runs while it is closed. The check carries nothing about you, your documents or your installation.
 
 The address it asks is this repository's releases, unless `config.json` has an `updateFeed` (https only). A release is an update when its version is higher, or when it is the same version with a higher build number.
 
@@ -583,7 +585,7 @@ A design pack is a `.opendoc.zip` file with themes and templates that one worksp
 ### Ways to open a pack
 
 - **File > Import Design Pack…** asks for a file (filtered to `.opendoc.zip`; macOS can only filter on `.zip`). It is available while a workspace is open.
-- **Drop** the file on the window.
+- **Drop** the file on the window. (Pictures dropped on a document or the Media tab are [added to a document](MEDIA.md#add-pictures-by-hand) instead.)
 - **Open With**, choosing OpenDoc Desktop (for an AppImage, choosing the AppImage). Open With works with every install.
 - **Double-click** it in the file manager. See below for Linux and macOS.
 

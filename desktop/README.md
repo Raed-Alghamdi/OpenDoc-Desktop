@@ -146,7 +146,7 @@ It runs on a `desktop-v*` tag, on a pull request that touches `desktop/**`, `scr
   10. keeps the files as artifacts for 5 days.
 - **integrations** (`ubuntu-latest`): `node desktop/integrations/check.mjs`, which validates the plugin and skill files.
 - **mac** (Apple Silicon; `macos-latest` on the first and every odd try of a run, `macos-15` on every even one, see [When GitHub has no Mac](#when-github-has-no-mac)): builds the runtime, runs the same two test groups and the shell unit tests, builds zip and dmg, runs `check-packaged.mjs --require mac --release` and `check-release.mjs --skip-signatures desktop/dist`, runs the smoke test in the runner's own session (there the `opendoc` command is the one the app's own installer writes into a scratch home, and the design pack is opened with `open -a`), keeps the files for 5 days, and then updates the app for real with `tests/shell/updater/mac-run.mjs` (below).
-- **release** (tags only; needs `linux` and `mac`): uses the Apple Silicon build's `latest-mac.yml` as it is (there is nothing to merge), runs `check-release.mjs --skip-signatures release` on every downloaded file (it fails if any is a test build), signs every installer (AppImage, deb, rpm, pacman, dmg, zip) with `desktop/release/sign.mjs` and the secret `DESKTOP_SIGNING_KEY` (see "Signing releases"), runs `check-release.mjs release` again (every installer must now have a `.sig` that verifies with `desktop/resources/updater/release-key.pem`), and creates the draft release with `gh release create --draft`, the `.sig` files included. A missing secret fails the job, so no release is ever drafted unsigned.
+- **release** (tags only; needs `linux` and `mac`): uses the Apple Silicon build's `latest-mac.yml` as it is (there is nothing to merge), runs `check-release.mjs --skip-signatures release` on every downloaded file (it fails if any is a test build), copies the deb, rpm, pacman and dmg files to names without the version with `desktop/release/fixed-names.mjs` (the front page links to them; no update metadata lists them, and a missing installer fails the job), signs every installer (AppImage, deb, rpm, pacman, dmg, zip) with `desktop/release/sign.mjs` and the secret `DESKTOP_SIGNING_KEY` (see "Signing releases"), runs `check-release.mjs release` again (every installer must now have a `.sig` that verifies with `desktop/resources/updater/release-key.pem`), and creates the draft release with `gh release create --draft`, the `.sig` files included. A missing secret fails the job, so no release is ever drafted unsigned.
 
 ## Signing releases
 
@@ -472,7 +472,7 @@ What a user sees for each install type is in [Updates](../docs/DESKTOP.md#update
 
 #### When it checks
 
-Once at launch and then once a day while the app is open (when the switch is on), and whenever the user chooses "Check for Updates…". Nothing is sent while the app is closed. A background check is silent unless there is something to do; a manual one always answers.
+Once at launch and then once a day while the app is open (when the switch is on), and whenever the user chooses "Check for Updates…". Nothing is sent while the app is closed. A check carries nothing that tells one installation from another: electron-updater would make a random number for each, keep it in `.updaterId` and send it along, and `classes.mjs` replaces it with the same zeros everywhere. A background check is silent unless there is something to do; a manual one always answers.
 
 #### Where it looks
 

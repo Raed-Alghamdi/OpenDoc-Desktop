@@ -1,0 +1,20 @@
+/* "Fill it in yourself": its dialog, the second way beside the agent's, and the reader's line. */
+.help-dialog .fill-data-note { margin: 16px 0 0; padding: 8px 10px; border-radius: var(--control-radius); background: var(--notice-surface); color: var(--notice-ink); font-size: var(--body-size); line-height: var(--body-leading); }
+.fill-dialog .create-field .field-hint { color: var(--muted); }
+.help-dialog.fill-dialog { max-height: calc(100dvh - 48px); overflow-y: auto; padding: 30px; scroll-padding-bottom: 90px; }
+/* The buttons stay in view while a short window scrolls the fields under them. */
+.fill-dialog .dialog-actions { position: sticky; bottom: -30px; z-index: 1; margin: 24px -30px -30px; padding: 14px 30px 20px; background: var(--popup-surface); border-top: 1px solid var(--line); }
+@media (max-width: 520px) {
+  .help-dialog.fill-dialog { padding: 26px 18px; max-height: calc(100dvh - 24px); }
+  .fill-dialog .dialog-actions { bottom: -26px; margin: 24px -18px -26px; padding: 12px 18px 16px; }
+}
+
+.template-options .template-fill { width: 100%; margin-top: 8px; }
+.template-options .template-hand-note { margin: 8px 0 0; font-size: var(--caption-size); line-height: var(--caption-leading); color: var(--muted); }
+
+.handoff-choices .handoff-fill { margin-top: 10px; padding-inline: 0; }
+
+.fill-in-line { display: flex; align-items: center; gap: 10px; padding: 6px 12px 6px 30px; background: var(--notice-surface); color: var(--notice-ink); font-size: var(--body-size); line-height: var(--body-leading); }
+.fill-in-line > svg { flex: none; }
+.fill-in-line p { flex: 1; margin: 0; min-width: 0; }
+@media (max-width: 620px) { .fill-in-line { padding-inline: 12px 6px; } }

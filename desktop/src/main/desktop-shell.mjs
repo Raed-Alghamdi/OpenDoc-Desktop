@@ -158,7 +158,7 @@ export class DesktopShell {
   /** The workspace of last time is about to be opened again: its window, for when that takes longer than a moment. */
   #openEarly(path) {
     const create = () => {
-      const window = new WorkspaceWindow({ session: this.#sessionFor(path).session, stateFile: this.windowStateFile });
+      const window = new WorkspaceWindow({ session: this.#sessionFor(this.early.path).session, stateFile: this.windowStateFile });
       const loading = window.ready.then(() => { if (this.early?.window === window) void window.window.loadURL(shellPageUrl('opening.html')).catch(() => {}); });
       return Object.assign(window, { shown: () => loading.then(() => whenShown(window.window)) });
     };
@@ -307,7 +307,7 @@ export class DesktopShell {
       try { root = await realpath(resolve(input)); } catch { return { ok: false, code: 'missing', message: `The folder ${input} was not found.`, path: input }; }
       if (!(await this.#isWorkspace(root)) && !(await this.#hasPackage(root))) return { ok: false, code: 'not-a-workspace', message: `${root} is not an OpenDoc workspace. A workspace has a package.json that pins OpenDoc and, on this device, a .opendoc/workspace.json file; create a new one instead.`, path: root };
       if (this.current?.root === root) { this.#focus(); return { ok: true }; }
-      if (this.early) this.early.name = basename(root);
+      this.early?.opens(root);
       await this.#whenRuntimeReady(signal);
       if (signal.aborted) return { ok: false, canceled: true };
       if (this.runtimeProblem) return { ok: false, code: 'runtime-unavailable', message: this.runtimeProblem, path: root };

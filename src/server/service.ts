@@ -567,7 +567,7 @@ export async function prepareOpenDocService(options: { root: string; production:
         workspace.on('workspace-error', error => console.error('Workspace refresh failed:', error));
         await workspace.refresh();
         // Record any change made while OpenDoc was closed, and apply the retention period.
-        if (!readOnly) void (async () => { for (const id of workspace.states.keys()) await history.record(id, 'external').catch(error => console.error('Could not record document history:', error)); })();
+        if (!readOnly) void (async () => { for (const id of workspace.states.keys()) if (!closed) await history.record(id, 'external').catch(error => console.error('Could not record document history:', error)); })();
       } catch (error) { await close(); throw error; }
     })();
     return started;

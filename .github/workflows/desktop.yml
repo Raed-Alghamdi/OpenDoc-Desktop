@@ -240,6 +240,10 @@ jobs:
       # the app archive of every file about to be attached, and fails the job (and so the release) if one has the mark.
       - name: Check that no release file is a test build
         run: node desktop/tests/packaging/check-release.mjs --skip-signatures release
+      # A copy of the deb, rpm, pacman and dmg files under names without the version, which the front page links to
+      # (/releases/latest/download/<name>). No update metadata lists them. Before signing, so that each is signed too.
+      - name: Add the download names without a version
+        run: node desktop/release/fixed-names.mjs release/desktop-linux release/desktop-mac-*
       # Every installer (AppImage, deb, rpm, pacman, dmg, zip; not the block maps or the update metadata) gets <file>.sig, a raw
       # Ed25519 signature over the whole file. The key reaches this one step through its environment and is never printed. A missing
       # or empty secret, a key that is not Ed25519 and a key that does not match desktop/resources/updater/release-key.pem all fail

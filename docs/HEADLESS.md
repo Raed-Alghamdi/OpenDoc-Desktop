@@ -185,7 +185,7 @@ One comment can cover several places. Give the first block as usual and add `--a
 npx opendoc comments add my-report report-summary "Use the same figure in all three." --also report-findings --also report-table --also-phrase "12%"
 ```
 
-An `--also-phrase "exact words"` (and an `--also-target <field-id>`, needed only when the words appear in more than one text field) belongs to the `--also` just before it. `list --anchors` shows each place under `targets`, and the comment's own `anchorStatus` is the worst of them. `--also-phrase` is refused while the browser edition's service is running (run `npx opendoc stop` first); with opendoc-desktop open, or with nothing running, it works. While the service runs, `--also` takes whole blocks only.
+An `--also-phrase "exact words"` (and an `--also-target <field-id>`, needed only when the words appear in more than one text field) belongs to the `--also` just before it. `list --anchors` shows each place under `targets`, and the comment's own `anchorStatus` is the worst of them. `--also-phrase` is refused while the browser edition's service is running (run `npx opendoc stop` first); with OpenDoc Desktop open, or with nothing running, it works. While the service runs, `--also` takes whole blocks only.
 
 ## Create themes and templates remotely
 
@@ -271,15 +271,15 @@ npx opendoc context --json
 ```
 
 - `init [folder] --no-start` creates the workspace and stops there, without starting OpenDoc or a browser; `--no-open` starts OpenDoc without opening a browser. Without a folder, `init` asks for one at a terminal and refuses when input is not interactive.
-- `status` reports who has the workspace open: `{ "running": true, "mode": "service", "pid": 1234, "origin": "http://127.0.0.1:4310" }` for the browser edition, `{ "running": true, "mode": "desktop", "pid": 1234 }` for opendoc-desktop, and `{ "running": false, "mode": null }` when nothing does.
-- `stop` stops the service that `opendoc start` began. It refuses for opendoc-desktop (`desktop-owns-workspace`: close the app instead), and reports that nothing is running when that is so.
+- `status` reports who has the workspace open: `{ "running": true, "mode": "service", "pid": 1234, "origin": "http://127.0.0.1:4310" }` for the browser edition, `{ "running": true, "mode": "desktop", "pid": 1234 }` for OpenDoc Desktop, and `{ "running": false, "mode": null }` when nothing does.
+- `stop` stops the service that `opendoc start` began. It refuses for OpenDoc Desktop (`desktop-owns-workspace`: close the app instead), and reports that nothing is running when that is so.
 - `context` prints what the app last recorded in `.opendoc/current.json`: the open document, the selection, unsaved text edits and pending comments, with `stale: true` when nothing has the workspace open or the document has moved on since. The plain-text form names only the document, the active block and the first selection's quote; `--json` prints the whole record, including every place of a multi-place selection in `selections`. It fails with `not-found` before the app has written a record.
 
-### While opendoc-desktop or the browser service has the workspace open
+### While OpenDoc Desktop or the browser service has the workspace open
 
 Commands that only read, or that write the workspace's own files (`create`, `documents`, `media edit`, `tags`, `check` and the like), work in every state: the app's file watcher picks the changes up. These behave differently depending on who has the workspace open:
 
-| Command | Nothing running (and Headless) | Browser service running | opendoc-desktop open |
+| Command | Nothing running (and Headless) | Browser service running | OpenDoc Desktop open |
 | --- | --- | --- | --- |
 | `comments add` | Renders the saved source and writes the comment | Posts to the service, which checks its live preview; `--also-phrase` is refused | Works directly, as with nothing running; the app refreshes its window |
 | `export` | Renders fresh and writes `output/` | Exports the service's ready preview | Works directly with its own render |
@@ -289,15 +289,15 @@ Commands that only read, or that write the workspace's own files (`create`, `doc
 | `update` (one that would install) | Installs | Refuses until the service is stopped | Refuses: update the app instead |
 | `update --check` | Reports the available versions | Reports them | Reports them; in a workspace the app manages (see Update) it says so instead |
 | `start` | Starts the service | Reuses the running service | Refuses: the workspace is open in OpenDoc Desktop |
-| `stop` | Reports that nothing is running | Stops the service | Refuses: close opendoc-desktop |
+| `stop` | Reports that nothing is running | Stops the service | Refuses: close OpenDoc Desktop |
 | `status` | `running: false` | `mode: "service"` | `mode: "desktop"` |
 | `review --export` | Works | Works | Works |
 
-Every refusal that names opendoc-desktop ends with the way out of a stale record: if opendoc-desktop is not running, delete `.opendoc/desktop.json` and try again. A record whose process is gone, or is not opendoc-desktop, is ignored on its own.
+Every refusal that names OpenDoc Desktop ends with the way out of a stale record: if OpenDoc Desktop is not running, delete `.opendoc/desktop.json` and try again. A record whose process is gone, or is not OpenDoc Desktop, is ignored on its own.
 
 ### Read-only workspaces
 
-opendoc-desktop opens a workspace read-only when a newer version of OpenDoc made it, when you declined its upgrade, or after you restored a backup. In a workspace that the app manages, the command line follows the same rule for a workspace on a newer patch or minor version than the app. A command that writes then fails with code `workspace-read-only` and a message that says why, for example:
+OpenDoc Desktop opens a workspace read-only when a newer version of OpenDoc made it, when you declined its upgrade, or after you restored a backup. In a workspace that the app manages, the command line follows the same rule for a workspace on a newer patch or minor version than the app. A command that writes then fails with code `workspace-read-only` and a message that says why, for example:
 
 ```json
 { "ok": false, "error": "This workspace was upgraded by OpenDoc 0.7. Update the app to edit it.", "code": "workspace-read-only" }

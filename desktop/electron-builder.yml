@@ -125,6 +125,11 @@ rpm:
 appImage:
   # No version in the name: electron-updater then replaces the file in place, so launchers and the opendoc shim keep working.
   artifactName: ${productName}-${arch}.${ext}
+# The AppImage runtime with FUSE built in. electron-builder's default one needs libfuse2, which Ubuntu 24.04 and other current
+# systems do not have, and there a double click did nothing at all. This one needs only fusermount3 or fusermount (package fuse3 or
+# fuse), which a desktop system has. tests/packaging/check-artifacts.mjs fails an AppImage that asks for libfuse2.
+toolsets:
+  appimage: "1.0.3"
 # The runtime is read-only, and codesign writes into the files it signs: on macOS these hooks open the runtime inside the .app just
 # before signing and close it right after (runtime/mac-signing.mjs). They do nothing for the Linux builds.
 afterPack: ./runtime/mac-signing.mjs

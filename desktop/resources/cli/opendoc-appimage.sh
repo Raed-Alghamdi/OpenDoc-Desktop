@@ -32,7 +32,7 @@ trap 'exit 141' PIPE
 for _ in $(seq 1 200); do [ -s "$mnt_out" ] && break; sleep 0.05; done
 MNT=$(head -n1 "$mnt_out")
 if [ ! -x "$MNT/opendoc-desktop" ]; then
-  echo "opendoc: could not mount $APPIMAGE. AppImages need FUSE (on Ubuntu 24.04: sudo apt install libfuse2t64)." >&2
+  echo "opendoc: could not mount $APPIMAGE. It needs fusermount3, which is in the package fuse3." >&2
   exit 126
 fi
 

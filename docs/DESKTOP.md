@@ -17,6 +17,8 @@ This page is the user guide. The app's package lives in [`desktop/`](../desktop/
 | Start an agent from the app | [Send to Claude Code or Codex](#send-to-claude-code-or-codex) |
 | Know when its work is back | [Notifications](#notifications) |
 | Open a design pack | [Design packs](#design-packs) |
+| Find words in a document | [Find in a document](#find-in-a-document) |
+| Show a presentation | [Present a presentation](#present-a-presentation) |
 | Find the menu items | [Menus](#menus) |
 | See what it writes on your disk | [Files the app writes](#files-the-app-writes) |
 | Know the risks it accepts | [Security and trust](#security-and-trust) |
@@ -54,7 +56,7 @@ Every release also holds `latest-linux.yml` and `latest-mac.yml`: the update inf
 
 ### AppImage
 
-An AppImage needs FUSE 2. On Ubuntu 24.04: `sudo apt install libfuse2t64`. The `opendoc` command also uses `setpriv` (part of util-linux, present on most systems).
+The AppImage needs nothing installed first on a normal desktop. It uses the system's `fusermount3` or `fusermount`; if a minimal system has neither, install the package `fuse3`. The `opendoc` command also uses `setpriv` (part of util-linux, present on most systems).
 
 1. Put the file where you can write to its folder, and keep it there. The name has no version in it, so an update replaces the file in place when you quit the app.
 2. Make it executable and start it:
@@ -175,7 +177,7 @@ The packages carry no signature of their own that your package manager knows (no
 
 ## First run
 
-1. Start OpenDoc Desktop: the menu entry, `opendoc-desktop` in a terminal for a package install, or the AppImage file. With an AppImage the first start takes a few seconds longer while it copies its runtime.
+1. Start OpenDoc Desktop: the menu entry, `opendoc-desktop` in a terminal for a package install, or the AppImage file. An AppImage copies its runtime on its first start and after each update, which takes a few seconds: the window is there meanwhile, and says so when it opens your last workspace.
 2. A window titled "Choose a workspace" asks for a folder. A workspace is a folder that holds your documents, themes and templates; the app opens one at a time. Choose one of:
    - **Create new workspace...** asks for a new or empty folder, and creates the workspace there with OpenDoc's own `init` command. It needs no network and no npm: the new folder's `node_modules` is a link to the app's runtime, and its marker file `.opendoc/workspace.json` says `"managed": true`.
    - **Open existing workspace...** opens a folder that already is one. [Which workspaces open](#which-workspaces-open) says what happens when its OpenDoc version differs from the app's.
@@ -188,7 +190,7 @@ If you open a folder synced from another device (it has a `package.json` pinning
 
 - The app writes `.opendoc/desktop.json` in the workspace, so the `opendoc` command knows the app has it, and removes it when you quit or close the workspace.
 - A workspace is open in only one place at a time. If a browser-edition `opendoc start` is running on the same folder, the app refuses and offers to run `opendoc stop`.
-- The File menu has Reveal Workspace and Workspace Backups.... Help > Show Log shows the service's log, the first place to look when something goes wrong.
+- **File > Reveal Workspace** shows its folder in your file manager. **Help > Show Log** shows the service's log, the first place to look when something goes wrong.
 - **File > Close Workspace** (Ctrl+Shift+W, Cmd+Shift+W on macOS) closes the workspace and keeps the app open on "Choose a workspace", with the closed one selected, so Enter opens it again. The next start shows that screen too. Agents keep using the same default workspace.
 - Closing the window quits the app. The next start opens the workspace again.
 - Closing the workspace, closing the window or quitting while the page holds an unsaved text draft asks Leave or Stay. Stay keeps the window, the service and the draft.
@@ -262,7 +264,7 @@ A workspace's OpenDoc version is the `opendoc` pin in its `package.json` (`npm:@
 
 ### Read-only
 
-Read-only means a banner at the top, and no edits: documents, themes, templates, assets, comments, history and the pin cannot be changed. You can still read, preview and export.
+Read-only means a banner at the top, and no edits: documents, themes, templates, assets, comments, history and the pin cannot be changed. You can still read, search, present, preview and export. The buttons and menu items that would start something new, or send your agent to work here, are not offered. An agent you start yourself is told no by the `opendoc` command, but nothing stops it from editing a file.
 
 The `opendoc` command applies the same table: where the app would upgrade, it says "open this workspace in opendoc-desktop to upgrade it" and never tells you to run `npm install`.
 
@@ -278,7 +280,7 @@ An upgrade does this, in order:
 If all pass, the workspace opens and a message says where the backup is. If a document fails, you see which, and can choose:
 
 - **Copy prompt for your agent**, to fix it under the new version;
-- **Restore backup**: the workspace goes back to how it was and opens read-only.
+- **Restore backup**: the workspace goes back to how it was and opens read-only, as in [Restoring a backup](#restoring-a-backup).
 
 ### Backups
 
@@ -287,14 +289,27 @@ Backups are in the data folder:
 - Linux: `~/.local/share/opendoc-desktop/backups/<workspace>-<date and time>/`
 - macOS: `~/Library/Application Support/opendoc-desktop/backups/`
 
-A backup holds everything except `node_modules`, `.opendoc`, `output` and the metadata of version control and file sync. The app never deletes a backup by itself.
+A backup holds everything except `node_modules`, `.opendoc`, `output` and the metadata of version control and file sync. A link is kept as a link: what it points to outside the workspace is not in the backup. The app never deletes a backup by itself.
 
-File > Workspace Backups... lists them with their sizes, **Reveal** and **Delete** (to the trash, after a question).
+**File > Workspace Backups…** lists them by workspace, newest first, with the date, the OpenDoc version and the size. Each has **Restore…**, **Show files** and **Delete** (to the trash, after a question). A backup that is damaged, incomplete or in a newer format than the app knows says so and has no Restore.
 
-To go back to a backup outside an upgrade:
+### Restoring a backup
 
-1. Choose **Reveal** for it.
-2. Copy the files in its `workspace` folder over the workspace folder.
+**Restore…** asks once, and names what happens to your files: which documents change, which leave the workspace and which come back. If nothing differs, it says so and does nothing. Then:
+
+1. The workspace closes, if it is open here. With unsaved text edits you are asked first; **Stay** stops the restore.
+2. The app checks that nothing else is working on the folder. If OpenDoc is running for it in a browser, you can stop it from the same message.
+3. A copy of every file that is about to change or leave is made. It is a backup in the list, and restoring it undoes the restore, including taking away what the restore added.
+4. The files are put back and the workspace opens again. A message says where the copy is, with **Show**.
+
+A restore is all or nothing. If a file cannot be written, the disk is full or the app is stopped part way, the files go back to how they were; the next start says which happened. A file that you or an agent changed after the app stopped is kept first, as a backup of its own in the same list, so undoing does not lose it.
+
+What a restore does not touch: `node_modules`, `output` (your exports), version control and sync data, and `.opendoc`, so the documents in the workspace's trash stay there.
+
+- **An older OpenDoc.** A backup from before an upgrade puts the workspace back on the older version. It opens read-only, and it is never upgraded by itself, also with "upgrade without asking" on: the next time you open it, you are asked.
+- **The folder is gone.** Restore can create it again at the same place, or in another new or empty folder that you choose.
+- **The folder holds something else** (another workspace, or other files), or the workspace is on a newer OpenDoc than the app: nothing is written, and the list says why.
+- **A copy made before a restore** holds only the files that restore changed. It is put back over the rest, and it cannot create a missing folder.
 
 ### Mixed devices
 
@@ -553,9 +568,11 @@ While no OpenDoc window has the focus, the app can tell you that your agent's wo
 | --- | --- |
 | **Report is ready** | A document asked for from **Create with your agent** arrived and is marked **Final**, or rendered without errors and was not touched for two minutes (ten while it is marked **Draft**) |
 | **4 comments resolved in Report** | Every comment you copied or sent together is resolved |
+| **4 of 5 comments resolved in Report** | The agent resolved some of them and then left the document and its comments alone for ten minutes, as it does with a comment it cannot carry out |
+| **Report needs attention** | A document asked for from **Create with your agent**, or changed while you were away, has an error and was not touched for ten minutes |
 | **Report was updated** | A document's source changed while you were away, after two quiet minutes. Said once until you have been back; more than three at once are said as one |
 
-A newer notification about a document replaces the older one. Nothing is said about what happens while you are looking at the window, and nothing while the app is closed. The browser edition has none.
+A newer notification about a document replaces the older one. Nothing is said about what happens while you are looking at the window, and nothing while the app is closed. The browser edition has none. The waiting card in the library turns to **Ready** at the same moment, in both editions.
 
 To turn them off, set `"notifications": false` in the app's `config.json`. A system without a notification service shows none; the app notes that once in its log.
 
@@ -607,20 +624,49 @@ The app opens the PDF in its own window and brings up your system's print dialog
 
 **File > Export…** (Ctrl+E, or Cmd+E) opens the same Export menu.
 
+## Find in a document
+
+Press `Ctrl+F` (`Cmd+F` on a Mac), or choose **Edit > Find…**, while a document or presentation is open. A bar opens at the top right of the pages with the selected phrase, or your last search, in it.
+
+- The whole document is searched, including pages you have not scrolled to. The bar counts the matches, highlights them on the pages and marks the current one more strongly.
+- `Enter` or **Next match** (`Ctrl+G`) moves on; `Shift+Enter` or **Previous match** (`Ctrl+Shift+G`) goes back. The pages scroll only when the match is out of view.
+- Capital letters, accents and the kind of dash or quote do not matter. In Arabic neither do the short vowels, the tatweel, the form of alef, yaa or taa marbuta, or the kind of digit.
+- Where the exact letters cannot be placed on the page, as in some Arabic lines, the whole line is highlighted. Text that a style sets in capitals is found too, and its whole paragraph is highlighted.
+- The search follows the document as it changes. It reads the document’s text, not the running headers, footers and page numbers, or words inside pictures and charts.
+- `Escape` or **Close find** closes the bar.
+
+The browser edition has the same bar and the same keys.
+
+## Present a presentation
+
+A presentation has a **Present** button in its toolbar. `F5` (also `Cmd+Shift+Enter` on a Mac) and **View > Present** do the same. The slide in view fills the screen on black.
+
+| To | Press |
+|---|---|
+| Go on | Right, Down, Space, Enter, Page Down or a click |
+| Go back | Left, Up, Backspace or Page Up |
+| Jump to the first or last slide | Home or End |
+| Leave | Escape, or the close button that appears with the pointer |
+
+- The pointer and the slide number leave the screen after two seconds without movement. The screen does not sleep while a presentation fills it.
+- After the last slide comes a black screen; one more step leaves. The reader is then at the last slide shown.
+- Right goes on in a right-to-left presentation too.
+- The slides follow the presentation as your agent changes it. Comments, selections and markers are never shown, and neither are unsaved text edits: you are told before it starts.
+- If the system does not give the whole screen, the presentation runs in the window.
+
+The browser edition presents too, with the same button and keys.
+
 ## Menus
 
 | Menu | Items |
 |---|---|
-| File | Open Workspace; New Workspace (a new or empty folder, made with the CLI's `init`); Open Recent; Close Workspace (while one is open); Import Design Pack… (a `.opendoc.zip`, while a workspace is open); Reveal Workspace; Workspace Backups…; Quit. |
-| Edit | The standard roles (macOS needs them for copy and paste). |
-| View | Zoom and full screen only, with no reload and no developer tools. |
+| File | **New Document…** and **New Presentation…** (describe it for your agent, or choose a template); **Open Workspace…**, **New Workspace…** (a new or empty folder, made with the CLI's `init`), **Open Recent** and **Close Workspace**; **Import Design Pack…** (a `.opendoc.zip`); **Export…** and **Print…** for the open document (see [Printing](#printing)); **Reveal Workspace**; **Workspace Backups…**; Quit. |
+| Edit | Undo, copy, paste and the other standard items. In a document, **Find…**, **Find Next** and **Find Previous** (see [Find in a document](#find-in-a-document)). **Search All Documents…** goes to the library's search field, which also looks inside documents (see [Projects](PROJECTS.md#search)). |
+| View | Documents, Presentations, Templates, Themes, Media & Assets, and **Trash**, which lists deleted documents and restores them (see [Projects](PROJECTS.md#in-the-app)); **Present** (see [Present a presentation](#present-a-presentation)); zoom and full screen. There is no reload, and there are no developer tools. |
+| Window | Minimize and Close. |
 | Help | **Keyboard Shortcuts** (Ctrl+/, ⌘/ on macOS) lists the keys that work in the window; [**Report a Problem…**](#report-a-problem) and **Show Log**; a link to the original project. **About OpenDoc Desktop** shows the version, the build number and commit, and credits the original OpenDoc project with its link. |
 
-The menu bar also has a Window menu.
-
-**Edit → Search All Documents…** goes to the library's search field, which also looks inside documents (see [Projects](PROJECTS.md#search)).
-
-**View → Trash** lists deleted documents and restores them (see [Projects](PROJECTS.md#in-the-app)).
+An item with nothing to act on is gray: **Export…** without an open document, or **New Document…** without a workspace. The keys stand beside the items, and **Help > Keyboard Shortcuts** lists them all.
 
 **Edit → Settings…**, the last item of that menu (in the app menu after About on macOS), opens [Settings](#settings).
 
@@ -666,6 +712,7 @@ What the files hold:
 - `window-state.json`: size, position and maximised state of the workspace window. A saved position off every connected display is dropped.
 - `logs/workspace-<id>.log`: what the service printed, and when the app started and restarted it. The crash screen and the Help menu link to it.
 - `backups/`: one folder per upgrade or restore (see [Backups](#backups)).
+- In a workspace: `.opendoc/workspace-id` (written at its first backup, so that a restore can tell it from another workspace in the same folder) and, after a restore until the workspace is on the app's version again, `.opendoc/restored.json`.
 - `runtime/`: an AppImage's runtime copies and the `current` link. Packages and macOS make none.
 - `integrations/` and `integrations.json`: the stable copy of the plugin files, and the record of what the AI apps screen connected (see [AI apps](#ai-apps)).
 

@@ -6,6 +6,7 @@ import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fixture, source, until } from './helpers';
 import { searchDocuments, searchWarmer, type Searchable } from '../src/server/search';
+import { findInUnits, findUnits } from '../src/app/findInDocument';
 import { runDocumentsCli } from '../src/server/documents-cli';
 import { prepareOpenDocService } from '../src/server/service';
 
@@ -68,19 +69,23 @@ test('the page’s filters choose before the fifty are taken', () => {
   assert.deepEqual([answer.total, answer.results.map(result => result.id), answer.unsearched.rendering], [2, ['doc-3', 'doc-57'], 0]);
 });
 
-test('matches what the find bar matches: a block’s text fields one by one, and only words laid out on a page', () => {
+test('matches what the find bar matches: a block’s text fields one by one, and only words whose block is on a page', () => {
   const lines = (text: string, page: number) => [{ page, start: 0, end: text.length }];
   const field = (blockId: string, text: string, page?: number) => ({ blockId, text, lines: page ? lines(text, page) : [] });
-  const state = rendered('a', { table: ['Item Hours Research 237', 1, 2], cut: ['never drawn'], plain: ['A plain plate', 2] }, {
-    textTargets: [field('table', 'Research', 2), field('table', '237', 2), field('table', 'Item', 1), field('table', 'Hours', 1), field('cut', 'never drawn'),
-      { blockId: 'table', text: 'Seen and unseen', lines: [{ page: 2, start: 0, end: 4 }] }],
+  const state = rendered('a', { table: ['Item Hours Research 237', 1, 2], capitals: ['QUIET WORDS', 2], plain: ['A plain plate', 2] }, {
+    textTargets: [field('table', 'Research', 2), field('table', '237', 2), field('table', 'Item', 1), field('table', 'Hours', 1),
+      field('capitals', 'quiet words'), field('cut', 'never drawn'), { blockId: 'table', text: 'Seen and unseen', lines: [{ page: 2, start: 0, end: 4 }] }],
   });
   const total = (query: string) => searchDocuments([state], query).results[0]?.matches ?? 0;
-  // Two cells side by side are not a phrase, and text the layout never placed cannot be shown.
-  assert.deepEqual(['Item Hours', 'Research 237', 'never', 'unseen'].map(total), [0, 0, 0, 0]);
-  assert.deepEqual(['hours', 'seen', 'plain'].map(total), [1, 1, 1]);
+  // Two cells side by side are not a phrase, and a block that is on no page cannot be shown.
+  assert.deepEqual(['Item Hours', 'Research 237', 'never'].map(total), [0, 0, 0]);
+  assert.deepEqual(['hours', 'plain', 'seen'].map(total), [1, 1, 2]);
+  // The layout names no lines for words a style sets in capitals. They are on the page all the same, where their block is.
+  assert.deepEqual(searchDocuments([state], 'quiet').results[0].snippets.map(snippet => [snippet.page, marked(snippet.parts)]), [[2, '[quiet] words']]);
+  const units = findUnits(state.artifact!);
+  for (const query of ['Item Hours', 'never', 'hours', 'seen', 'quiet', 'plain', 'se', 'ar', 'ou', 're']) assert.equal(total(query), findInUnits(units, query).length, query);
   // The first line quoted is the first by page, where the find bar starts too.
-  assert.deepEqual(searchDocuments([state], 'se').results[0].snippets.map(snippet => [snippet.page, marked(snippet.parts)]), [[2, 'Re[se]arch'], [2, '[Se]en and unseen']]);
+  assert.deepEqual(searchDocuments([state], 'se').results[0].snippets.map(snippet => [snippet.page, marked(snippet.parts)]), [[2, 'Re[se]arch'], [2, '[Se]en and un[se]en']]);
   assert.deepEqual(searchDocuments([state], 'ar').results[0].snippets.map(snippet => snippet.page), [2]);
   assert.deepEqual(searchDocuments([state], 'ou').results[0].snippets.map(snippet => snippet.page), [1]);
 });

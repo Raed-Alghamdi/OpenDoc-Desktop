@@ -11,28 +11,32 @@ import { registerAgentCalls } from './agent-launch.mjs';
 import { AiApps, integrationOptions, refreshProblem } from './ai-apps.mjs';
 import { CommandLineTool } from './command-line-tool.mjs';
 import { aiAppsOffered, createConfig, forgetLastWorkspace, forgetWorkspace, markAiAppsOffered, rememberWorkspace, setUpgradeWithoutAsking, startingWorkspace, upgradesWithoutAsking } from './config.mjs';
-import { clearStaleDesktopRecord, inspectDesktopRecord, removeDesktopRecord, writeDesktopRecord } from './desktop-record.mjs';
+import { clearStaleDesktopRecord, removeDesktopRecord, writeDesktopRecord } from './desktop-record.mjs';
 import { appVersion, environment, serviceOrigin } from './identity.mjs';
 import { acquireWorkspaceLock, clearStaleWorkspaceLock, WorkspaceLockError } from './lock.mjs';
 import { installMenu, updateMenuCommands } from './menu.mjs';
 import { createNotifier } from './notices.mjs';
 import { createPackInbox, readPackFile } from './pack-import.mjs';
 import { offeredCommands } from './page-commands.mjs';
+import { OpeningWindow } from './opening-window.mjs';
 import { outputFile, printablePdf } from './output-files.mjs';
 import { printFile } from './print-file.mjs';
 import { offerReport, reportFacts } from './report-problem.mjs';
 import { isShellUrl, originOf } from './policy.mjs';
 import { cliPath, readBuildInfo, runCli } from './runtime.mjs';
-import { inspectService } from './service-session.mjs';
+import { actAsUser, keepAwakeWhileFullScreen } from './presenting.mjs';
 import { applySessionPolicy, openExternal } from './session-policy.mjs';
 import { shellPageUrl } from './shell-pages.mjs';
 import { createSettingsWindow } from './settings-window.mjs';
 import { fitToWorkArea } from './window-fit.mjs';
 import { superviseTransport } from './supervisor.mjs';
 import { serviceLocation, startTransport, TransportError } from './transport.mjs';
+import { RestoreFlow } from './restore-flow.mjs';
+import { deleteQuestion } from './workspace/restore.mjs';
 import { createUpdates } from './updater/electron.mjs';
 import { prepareAppImageRuntime } from './workspace/appimage-runtime.mjs';
-import { cleanPartials, deleteBackup, humanBytes, journalName, listBackups, recoverRestore } from './workspace/backup.mjs';
+import { cleanPartials, deleteBackup, inspectBackup, journalName, listBackups, recoverRestore } from './workspace/backup.mjs';
+import { inUseProblem } from './workspace/in-use.mjs';
 import { prepareWorkspace } from './workspace/prepare.mjs';
 import { removeCreatedOpendocFolders, snapshotOpendocFolders } from './workspace/created-folders.mjs';
 import { readOnlySupported, readRuntimeInfo } from './workspace/runtime-info.mjs';
@@ -58,6 +62,8 @@ export class DesktopShell {
     this.appImage = appImage;
     this.modules = join(runtime, 'node_modules'); // what a workspace's node_modules link names
     this.runtimeProblem = null;
+    this.runtimeReady = Promise.resolve(); // the AppImage's copy of it goes on beside the first window
+    this.early = null; // the workspace window before its workspace is open, at launch (opening-window.mjs)
     this.shellWindows = new Set(); // the status, result, backups and AI apps windows
     this.packs = packs ?? createPackInbox();
     this.pendingPack = null; // { name, bytes }: a pack that waits for a workspace page to take it
@@ -89,30 +95,57 @@ export class DesktopShell {
     this.openTask = null;
     this.stopped = false;
     this.healthInterval = Number(process.env[environment.healthInterval]) || 5000;
+    this.restore = new RestoreFlow(this.#restoreHost());
+  }
+
+  /** What Restore… in Workspace Backups needs of the shell (restore-flow.mjs). */
+  #restoreHost() {
+    const own = () => this.backupsWindow && !this.backupsWindow.isDestroyed() ? this.backupsWindow : null;
+    return {
+      dataDir: this.dataDir,
+      runtime: async () => { await this.runtimeReady; return readRuntimeInfo(this.runtime); },
+      current: () => this.current,
+      opening: () => Boolean(this.opening),
+      detach: () => own()?.setParentWindow(null), // closing the workspace or the picker would close it otherwise
+      done: () => own()?.close(),
+      leave: () => this.#leaveCurrent().finally(() => { this.switching = false; }),
+      open: (root, options) => this.openWorkspace(root, { ...options, fromRestore: true }),
+      ensureWindow: async () => { if (!this.stopped && !this.current && !this.picker) await this.showPicker(); },
+      ask: (box, options) => ask(box, own() ?? this.#parent(), options),
+      stopService: root => this.#stopService(root),
+      clearLock: root => this.#clearLock(root),
+    };
   }
 
   /** True while the app moves between windows, so closing one does not end the app. */
-  get keepAlive() { return this.opening || this.switching; }
+  get keepAlive() { return this.opening || this.switching || this.restore.busy; }
 
   // ---------- start and stop ----------
 
   async start() {
     await this.appearance.load(); // Before the first window, so none starts in the other theme.
     followTheme();
-    await this.#prepareRuntime();
     this.build = await readBuildInfo(this.runtime);
+    this.runtimeReady = this.#prepareRuntime();
     this.version = await appVersion();
     guardAllContents(() => this.#origins());
+    keepAwakeWhileFullScreen();
     this.aiApps = new AiApps(integrationOptions({ ...this.integrationSettings, dataDir: this.dataDir, build: this.build?.build ?? null }), { log: line => console.log(`[integrations] ${line}`) });
     this.#registerIpc();
     await this.#refreshMenu();
     // A pack opened before now (a launch argument, macOS open-file) is read now and waits for a workspace page.
     this.packs.attach(path => void this.#packOpened(path));
     const last = startingWorkspace(await this.config.read());
-    if (last && await this.#isWorkspace(last)) {
-      const result = await this.openWorkspace(last);
-      if (!result.ok) await this.showPicker(result);
-    } else await this.showPicker();
+    const early = last ? this.#openEarly(last) : null;
+    const found = early ? await Promise.race([this.#isWorkspace(last), early.givenUp.then(() => false)]) : false;
+    // Before anything is opened: a restore the app did not live to finish.
+    const interrupted = await this.restore.settleAtStart(settling => early ? early.during({ text: 'Checking a restore that was interrupted.' }, settling) : settling());
+    // A disk that does not answer can hold this up for long: the user may have chosen another workspace in the menu, which stays.
+    const chosen = async () => { while (this.opening) await this.openTask?.catch(() => {}); return Boolean(this.current); };
+    const result = found && !(await chosen()) && !early.gaveUp && !early.closed ? await this.openWorkspace(last) : undefined;
+    if (early?.closed || this.stopped) return; // The window was closed meanwhile, and the app is quitting.
+    if (!result?.ok && !(await chosen())) await this.showPicker(result);
+    if (interrupted) void ask('showMessageBox', this.#parent(), { type: 'info', title: 'A restore was interrupted', message: interrupted.message, detail: interrupted.detail, buttons: ['OK'], noLink: true });
     // The agent command (AppImage launcher, macOS refresh) is set up once a window is up, and never holds the app back.
     // Then the user hears, once, if their shell runs another opendoc.
     void this.commandLine.launch().then(launched => this.commandLine.warnIfHidden(launched));
@@ -120,6 +153,45 @@ export class DesktopShell {
     void this.updates.start();
     // Keeps what the user connected in step with this app's files; a no-op when nothing is connected.
     void this.#refreshIntegrations();
+  }
+
+  /** The workspace of last time is about to be opened again: its window, for when that takes longer than a moment. */
+  #openEarly(path) {
+    const create = () => {
+      const window = new WorkspaceWindow({ session: this.#sessionFor(path).session, stateFile: this.windowStateFile });
+      const loading = window.ready.then(() => { if (this.early?.window === window) void window.window.loadURL(shellPageUrl('opening.html')).catch(() => {}); });
+      return Object.assign(window, { shown: () => loading.then(() => whenShown(window.window)) });
+    };
+    this.early = new OpeningWindow({ path, create, onClosed: () => { this.opening?.abort.abort(); app.quit(); } });
+    void this.early.givenUp.then(() => this.opening?.abort.abort());
+    return this.early;
+  }
+
+  /** The early window, once it is on screen. */
+  #earlyWindow() {
+    const window = this.early?.window?.window;
+    return window && !window.isDestroyed() && window.isVisible() ? window : null;
+  }
+
+  /** The window of `root` that is on screen already, for the workspace that is ready now. */
+  #takeEarly(root) {
+    if (this.early?.path !== root) return null;
+    const window = this.early.take();
+    this.early = null;
+    return window;
+  }
+
+  /** Something else is on screen (the picker, or the workspace under its real path): the early window goes. */
+  #putEarlyAway() {
+    const window = this.early?.take();
+    this.early = null;
+    void window?.ready.then(() => { if (!window.window.isDestroyed()) window.window.destroy(); });
+  }
+
+  /** What needs the runtime waits here for an AppImage's copy of it. */
+  async #whenRuntimeReady(signal) {
+    const ready = () => Promise.race([this.runtimeReady, new Promise(accept => signal?.addEventListener('abort', accept, { once: true }))]);
+    await (this.early ? this.early.during({ text: 'Setting up this version of OpenDoc. This happens once after an update.' }, ready) : ready());
   }
 
   /** The AppImage keeps its runtime in a mount that goes away with the app: use a copy in the data folder (workspace/appimage-runtime.mjs). */
@@ -143,6 +215,7 @@ export class DesktopShell {
   async shutdown() {
     if (this.stopped) return;
     this.stopped = true;
+    await this.restore.settled(); // Files that are being put back are not left half way.
     const opening = this.opening;
     if (opening) {
       opening.abort.abort();
@@ -207,10 +280,11 @@ export class DesktopShell {
   /**
    * Open a workspace. Resolves { ok: true }, { ok: false, canceled: true } or { ok: false, code, message, path }.
    */
-  openWorkspace(input) {
+  openWorkspace(input, { fromRestore = false, justRestored = false } = {}) {
+    if (this.restore.busy && !fromRestore) return Promise.resolve({ ok: false, message: 'A backup is being restored. Wait a moment.' });
     if (this.opening) return Promise.resolve({ ok: false, message: 'Another workspace is opening. Wait a moment.' });
     if (this.stopped) return Promise.resolve({ ok: false, canceled: true });
-    const opening = { abort: new AbortController(), lock: null, created: null };
+    const opening = { abort: new AbortController(), lock: null, created: null, justRestored };
     this.opening = opening;
     const task = this.#open(input, opening).finally(() => { if (this.opening === opening) this.opening = null; });
     this.openTask = task;
@@ -233,16 +307,16 @@ export class DesktopShell {
       try { root = await realpath(resolve(input)); } catch { return { ok: false, code: 'missing', message: `The folder ${input} was not found.`, path: input }; }
       if (!(await this.#isWorkspace(root)) && !(await this.#hasPackage(root))) return { ok: false, code: 'not-a-workspace', message: `${root} is not an OpenDoc workspace. A workspace has a package.json that pins OpenDoc and, on this device, a .opendoc/workspace.json file; create a new one instead.`, path: root };
       if (this.current?.root === root) { this.#focus(); return { ok: true }; }
+      if (this.early) this.early.name = basename(root);
+      await this.#whenRuntimeReady(signal);
+      if (signal.aborted) return { ok: false, canceled: true };
       if (this.runtimeProblem) return { ok: false, code: 'runtime-unavailable', message: this.runtimeProblem, path: root };
       const runtime = await readRuntimeInfo(this.runtime);
       if (!runtime.ok) return { ok: false, code: 'no-runtime', message: runtime.message, path: root };
 
       // Check the workspace before letting go of the one that is open.
-      const owner = await inspectDesktopRecord(root);
-      if (owner.state === 'live') return { ok: false, code: 'open-elsewhere', message: `This workspace is already open in another copy of OpenDoc Desktop (process ${owner.record.pid}). Close it there first.`, path: root };
-      const service = await inspectService(root);
-      if (service.state === 'running') return { ok: false, code: 'service-running', message: `OpenDoc is already running for this workspace in a browser (process ${service.pid}, ${service.origin}). Stop it before opening the workspace here.`, path: root };
-      if (service.state !== 'none') return { ok: false, code: 'service-unclear', message: service.state === 'finishing' ? 'OpenDoc is still finishing its previous session for this workspace. Wait a moment, then try again.' : service.message, path: root };
+      const busy = await inUseProblem(root);
+      if (busy) return { ok: false, ...busy, path: root };
       folders = await snapshotOpendocFolders(root);
       opening.created = { root, folders }; // quitting while a question is open still has to undo what the lock made
       try { lock = await acquireWorkspaceLock(root); }
@@ -257,7 +331,7 @@ export class DesktopShell {
       const prepared = await prepareWorkspace({
         root, runtime, wanted: { path: this.modules }, exact: this.appImage,
         readOnlySupport: await readOnlySupported(this.runtime),
-        upgradeWithoutAsking: await upgradesWithoutAsking(this.config),
+        upgradeWithoutAsking: await upgradesWithoutAsking(this.config), justRestored: opening.justRestored,
         replaceReal: path => this.#replaceModules(path),
         runCli: (args, options) => runCli(this.runtime, args, options),
         ui: this.#workspaceUi(root, opening), dataDir: this.dataDir, signal, log: line => console.log(`[workspace] ${line}`),
@@ -302,7 +376,7 @@ export class DesktopShell {
       this.#follow(current, transport);
       await writeDesktopRecord(root, { version: this.version, build: this.build?.build ?? null, readOnly: prepared.readOnly });
       await rememberWorkspace(this.config, root);
-      current.window = new WorkspaceWindow({ session: ses, stateFile: this.windowStateFile });
+      current.window = this.#takeEarly(root) ?? new WorkspaceWindow({ session: ses, stateFile: this.windowStateFile });
       await current.window.ready;
       current.window.closed.then(() => this.#windowClosed(current));
       // A pack that waits goes to the page each time the workspace page has loaded (also after a reload).
@@ -315,10 +389,11 @@ export class DesktopShell {
       this.#deliverPack();
       await lock.release();
       lock = null;
+      this.#putEarlyAway();
       this.#closePicker();
       await this.#refreshMenu();
       void this.#offerAiApps();
-      for (const note of prepared.notes) void ask('showMessageBox', this.#parent(), { type: 'info', title: note.title, message: note.message, detail: note.detail, buttons: ['OK'], noLink: true });
+      for (const note of prepared.notes) void this.#showNote(note);
       return { ok: true };
     } catch (error) {
       console.error('Could not open the workspace:', error);
@@ -336,6 +411,7 @@ export class DesktopShell {
     const window = current.window?.window;
     if (!window || window.isDestroyed()) return;
     try { await window.loadURL(`${serviceOrigin}/`); } catch (error) { console.error('Could not load the workspace window:', error.message); }
+    if (!window.isDestroyed()) window.webContents.navigationHistory.clear(); // A mouse's Back button must not lead to the app's page that was here before.
   }
 
   /** Send the workspace page (its main frame, and only while it is at app://opendoc) one of the bridge's events. */
@@ -367,7 +443,8 @@ export class DesktopShell {
       if (event?.triggeredByAccelerator) return;
       this.#focus();
     }
-    this.#toPage(this.current, 'opendoc:command', name);
+    if (name !== 'present') this.#toPage(this.current, 'opendoc:command', name);
+    else void actAsUser(target.webContents).then(() => this.#toPage(this.current, 'opendoc:command', name));
   }
 
   /**
@@ -414,6 +491,7 @@ export class DesktopShell {
 
   async createWorkspace(path) {
     const target = resolve(path);
+    await this.#whenRuntimeReady();
     if (this.runtimeProblem) return { ok: false, code: 'runtime-unavailable', message: this.runtimeProblem };
     if (!existsSync(cliPath(this.runtime))) return { ok: false, code: 'no-runtime', message: 'The OpenDoc runtime that comes with the app was not found, so a new workspace cannot be created.' };
     let result;
@@ -421,6 +499,13 @@ export class DesktopShell {
     catch (error) { return { ok: false, code: 'init-failed', message: `Creating the workspace failed: ${error.message}` }; }
     if (result.code !== 0) return { ok: false, code: 'init-failed', message: lastLine(result.stderr) || lastLine(result.stdout) || 'Creating the workspace failed.' };
     return this.openWorkspace(target);
+  }
+
+  /** Something that happened while the workspace was prepared; `show` is a folder the note offers to show. */
+  async #showNote({ title, message, detail, show }) {
+    const buttons = show ? ['OK', 'Show'] : ['OK'];
+    const answer = await ask('showMessageBox', this.#parent(), { type: 'info', title, message, detail, buttons, defaultId: 0, cancelId: 0, noLink: true });
+    if (show && answer.response === 1) shell.showItemInFolder(show);
   }
 
   /** A real node_modules goes to the trash, never to oblivion. */
@@ -434,41 +519,43 @@ export class DesktopShell {
   /** What prepareWorkspace asks and shows: native questions, the progress window and the result screen. */
   #workspaceUi(root, opening) {
     const name = basename(root);
-    const parent = () => this.#parent();
+    const answered = run => this.early ? this.early.ask(run) : run();
+    const question = options => answered(() => ask('showMessageBox', this.#parent(), options));
     return {
-      askAdopt: async () => (await ask('showMessageBox', parent(), {
+      askAdopt: async () => (await question({
         type: 'question', title: 'Use this workspace on this device?', message: `Use "${name}" on this device?`,
         detail: `${root}\n\nThis folder is an OpenDoc workspace (its package.json pins OpenDoc) that has not been used with this app on this device. The app will add a small file, .opendoc/workspace.json, and link node_modules to the app's own OpenDoc. Your documents are not changed.`,
         buttons: ['Use this workspace on this device', 'Cancel'], defaultId: 0, cancelId: 1, noLink: true,
       })).response === 0,
-      askRealModules: async (_root, kind) => (await ask('showMessageBox', parent(), {
+      askRealModules: async (_root, kind) => (await question({
         type: 'warning', title: 'Replace node_modules?', message: `This workspace has its own ${kind === 'file' ? 'file' : 'folder'} named node_modules.`,
         detail: `${join(root, 'node_modules')}\n\nOpenDoc Desktop runs the workspace with the OpenDoc that comes with the app. To do that it replaces node_modules with a link to it. The ${kind === 'file' ? 'file' : 'folder'} you have now is moved to the trash, not deleted.`,
         buttons: ["Use the app's OpenDoc", 'Leave it as it is'], defaultId: 1, cancelId: 1, noLink: true,
       })).response === 0,
-      askRecoveryFailed: async ({ message }) => (await ask('showMessageBox', parent(), {
+      askRecoveryFailed: async ({ message }) => (await question({
         type: 'warning', title: 'An interrupted restore could not be undone', message: `"${name}" has a restore that was interrupted, and the app could not undo it.`,
         detail: `${message}\n\nNo file was deleted: the files as they were before that restore are in the safety copy named above. "Open anyway" opens the workspace as it is now (some files may be from the backup) and does not try to undo the restore again. "Cancel" leaves everything as it is so you can try again.`,
         buttons: ['Open anyway', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true,
       })).response === 0,
-      askUpgrade: async ({ from, to, formatFrom, formatTo }) => {
+      askUpgrade: async ({ from, to, formatFrom, formatTo, restored, offerRemember = true }) => {
         const formatOnly = from === to && Number.isInteger(formatFrom);
-        const answer = await ask('showMessageBox', parent(), {
+        const answer = await question({
           type: 'question', title: 'Upgrade this workspace?', message: formatOnly ? `"${name}" uses an older workspace format (${formatFrom}) than this app writes (${formatTo}).` : `"${name}" is on OpenDoc ${from}. This app has OpenDoc ${to}.`,
-          detail: 'Upgrading copies the workspace to a backup first, then moves it to the new version and checks every document. Or open it read-only, which changes nothing.',
+          detail: `${restored ? 'You restored this workspace from a backup, so it is not upgraded without asking. ' : ''}Upgrading copies the workspace to a backup first, then moves it to the new version and checks every document. Or open it read-only, which changes nothing.`,
           buttons: ['Upgrade', 'Open read-only', 'Cancel'], defaultId: 0, cancelId: 2, noLink: true,
-          checkboxLabel: 'Upgrade my workspaces without asking from now on (you can change this in Settings)', checkboxChecked: false,
+          ...(offerRemember ? { checkboxLabel: 'Upgrade my workspaces without asking from now on (you can change this in Settings)', checkboxChecked: false } : {}),
         });
         return { choice: ['upgrade', 'readonly', 'cancel'][answer.response] ?? 'cancel', remember: answer.checkboxChecked === true };
       },
       remember: () => setUpgradeWithoutAsking(this.config, true),
       progress: text => this.#progress(text, `Upgrading ${name}`),
-      showResult: info => this.#showResult(info, opening.abort.signal),
+      showResult: info => answered(() => this.#showResult(info, opening.abort.signal)),
     };
   }
 
-  /** The progress window of an upgrade: `text` is what is happening; null closes the window. */
+  /** The progress window of an upgrade: `text` is what is happening; null closes the window. At launch the workspace's own window says it. */
   #progress(text, title) {
+    if (this.early) { this.early.doing = text === null ? null : { title, text }; return; }
     if (text === null) {
       const window = this.status;
       this.status = null;
@@ -515,6 +602,7 @@ export class DesktopShell {
     const window = createShellWindow(this.#shellSession(), { width: 960, height: 560, title: 'Workspace backups', parent: this.#parent() });
     this.backupsWindow = window;
     this.#trackShellWindow(window);
+    window.on('close', event => { if (this.restore.writing) event.preventDefault(); });
     window.on('closed', () => { if (this.backupsWindow === window) this.backupsWindow = null; });
     await window.loadURL(shellPageUrl('backups.html')).catch(() => {});
   }
@@ -541,27 +629,26 @@ export class DesktopShell {
   }
 
   async #backupRows() {
-    const notices = await this.#recoverLeftovers();
-    const found = await listBackups(this.dataDir);
-    const rows = found.map(({ name, directory, manifest }) => ({ name, directory, source: manifest.source, time: manifest.time, from: manifest.from, to: manifest.to, kind: manifest.kind, sizeText: `${humanBytes(manifest.bytes)}, ${manifest.files} files` }));
-    return { rows, notices };
+    const notices = this.restore.busy ? [] : await this.#recoverLeftovers();
+    return { rows: await this.restore.rows(), notices };
   }
 
   async #deleteBackup(name) {
+    if (this.restore.busy) return { ok: false, message: 'A backup is being restored. Wait a moment.' };
     const choice = await ask('showMessageBox', this.backupsWindow, {
-      type: 'warning', title: 'Delete this backup?', message: `Move the backup ${name} to the trash?`,
-      detail: 'It is the copy the app made before an upgrade. Once the trash is emptied it cannot be brought back.',
+      type: 'warning', title: 'Delete this backup?', message: deleteQuestion((await inspectBackup(this.dataDir, name))?.manifest, name),
+      detail: 'It is a copy the app made of this workspace. Once the trash is emptied it cannot be brought back.',
       buttons: ['Move to trash', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true,
     });
     if (choice.response !== 0) return { ok: true };
-    try { await deleteBackup({ dataDir: this.dataDir, name: String(name), trash: path => shell.trashItem(path) }); return { ok: true }; }
+    try { await deleteBackup({ dataDir: this.dataDir, name: String(name), trash: path => shell.trashItem(path) }); return { ok: true, message: 'The backup was moved to the trash.' }; }
     catch (error) { return { ok: false, message: error.message }; }
   }
 
   // ---------- windows ----------
 
   #focus() {
-    const window = this.current?.window?.window ?? this.picker;
+    const window = this.#parent();
     if (!window || window.isDestroyed()) return;
     if (window.isMinimized()) window.restore();
     window.show();
@@ -592,13 +679,16 @@ export class DesktopShell {
       const record = () => forgetLastWorkspace(this.config).catch(error => console.error('Could not record the closed workspace:', error.message));
       if (!(await this.#leaveCurrent(closed ? record : undefined))) return;
       if (this.stopped) return;
+      this.early?.hold();
       if (this.picker && !this.picker.isDestroyed()) { this.picker.focus(); return; }
       const window = createPickerWindow(this.#shellSession());
       this.picker = window;
+      if (!this.#earlyWindow()) this.#putEarlyAway(); // Not on screen yet: it would only flash up before the picker.
       window.on('closed', () => { this.picker = null; if (!this.current && !this.keepAlive) app.quit(); });
       const query = failure && !failure.ok && !failure.canceled ? { error: failure.message, code: failure.code ?? '', path: failure.path ?? '' } : closed ? { closed } : {};
       await window.loadURL(shellPageUrl('picker.html', query));
       await whenShown(window); // What start() opens next (an update notice) belongs to this window.
+      this.#putEarlyAway();
       await this.#refreshMenu();
     } finally { this.switching = false; }
   }
@@ -610,7 +700,7 @@ export class DesktopShell {
   }
 
   /** The window that dialogs belong to. */
-  #parent() { return this.current?.window?.window ?? this.picker ?? undefined; }
+  #parent() { return this.current?.window?.window ?? this.picker ?? this.#earlyWindow() ?? undefined; }
 
   // ---------- menu and its actions ----------
 
@@ -704,6 +794,7 @@ export class DesktopShell {
 
   async #stopService(path) {
     try {
+      await this.#whenRuntimeReady();
       const result = await runCli(this.runtime, ['stop'], { cwd: path, timeout: 30_000 });
       if (result.code === 0) return { ok: true };
       return { ok: false, message: lastLine(result.stderr) || lastLine(result.stdout) || 'opendoc stop did not stop it. Close the terminal where it runs.' };
@@ -789,8 +880,8 @@ export class DesktopShell {
     // `only` (a function giving a window) narrows a call to the one window that has a use for it.
     const handle = (channel, run, only) => ipcMain.handle(`shell:${channel}`, (event, ...args) => {
       // Only the app's own pages, in their top frame, may call the main process.
-      // The page must also be in one of the app's own windows (the picker, or the workspace window showing the crash screen).
-      const windows = [this.picker, this.current?.window?.window, ...this.shellWindows].filter(window => window && !window.isDestroyed());
+      // The page must also be in one of the app's own windows (the picker, or the workspace window before its workspace or with the crash screen).
+      const windows = [this.picker, this.current?.window?.window, this.early?.window?.window, ...this.shellWindows].filter(window => window && !window.isDestroyed());
       if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame || !isShellUrl(event.senderFrame.url) || !windows.some(window => window.webContents === event.sender)) throw new Error('Not allowed.');
       if (only && only()?.webContents !== event.sender) throw new Error('Not allowed.');
       return run(...args);
@@ -798,7 +889,9 @@ export class DesktopShell {
     handle('recent', async () => {
       const { recentWorkspaces } = await this.config.read();
       const list = Array.isArray(recentWorkspaces) ? recentWorkspaces.filter(item => typeof item === 'string') : [];
-      return Promise.all(list.map(async path => ({ path, name: basename(path), exists: await this.#isWorkspace(path) })));
+      // A disk that does not answer (a network drive that is gone) must not hold the list back: `exists` is null then.
+      const exists = path => Promise.race([this.#isWorkspace(path), new Promise(accept => setTimeout(accept, 1500, null))]);
+      return Promise.all(list.map(async path => ({ path, name: basename(path), exists: await exists(path) })));
     });
     handle('open-dialog', () => this.#chooseExisting());
     handle('create-dialog', () => this.#chooseNew());
@@ -819,6 +912,8 @@ export class DesktopShell {
       } catch (error) { return { ok: false, message: `The service did not start again: ${error.message}` }; }
     });
     handle('picker', async () => { await this.showPicker(); return { ok: true }; });
+    handle('opening-info', () => this.early?.info() ?? null); // null: the workspace takes the window over
+    handle('opening-other', () => { this.early?.giveUp(); });
     handle('status-info', () => this.statusState);
     handle('result-info', () => this.result ? { ...this.result.info, prompt: undefined } : { failures: [], to: '', backup: null, canOpen: false });
     handle('result-action', action => {
@@ -834,8 +929,10 @@ export class DesktopShell {
       return { ok: true };
     });
     handle('backups', () => this.#backupRows());
+    handle('backup-restore', name => this.restore.restore(String(name)));
+    handle('backup-restore-state', () => this.restore.progress);
     handle('backup-reveal', async name => {
-      const found = (await listBackups(this.dataDir)).find(item => item.name === String(name));
+      const found = await inspectBackup(this.dataDir, String(name));
       if (!found) return { ok: false, message: 'That backup is not there any more.' };
       shell.showItemInFolder(found.directory);
       return { ok: true };

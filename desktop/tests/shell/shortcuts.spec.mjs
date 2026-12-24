@@ -93,8 +93,8 @@ test.describe.serial('keyboard shortcuts', () => {
   test('a read-only workspace lists no key that would change it', async () => {
     await page.evaluate(() => { document.documentElement.dataset.readOnly = 'declined-upgrade'; });
     await help(app);
-    await expect(listOf(page).getByRole('heading', { level: 3 })).toHaveText(['Everywhere', 'Library', 'Reader']);
-    await expect(row(listOf(page), 'Save all changes')).toHaveCount(0);
+    await expect(listOf(page).getByRole('heading', { level: 3 })).toHaveText(['Everywhere', 'Reader']);
+    for (const label of ['Save all changes', 'Create, on Documents, Presentations or a project']) await expect(row(listOf(page), label)).toHaveCount(0);
     await page.keyboard.press('Escape');
     await page.evaluate(() => { delete document.documentElement.dataset.readOnly; });
   });

@@ -263,7 +263,7 @@ export function AssetsBrowser({ selection, generation, documents, themes, connec
   const kinds = <FilterChoices label="Collection" value={tab} onChange={value => { location.hash = `assets/${value}`; }}
     choices={[{ value: 'media', label: 'Media', count: counts.media }, { value: 'logos', label: 'Logos', count: counts.logos }, { value: 'fonts', label: 'Fonts', count: counts.fonts }]} />;
   return <section className="library-content assets-content">
-    <div className="library-heading assets-heading"><h1>Media &amp; Assets</h1>{tab !== 'media' && !id && <Button onClick={() => setEdit({ action: 'create', kind })} disabled={!connected}><Icon name="plus" size={17} />{kind === 'logo' ? 'Add logo' : 'Add fonts'}</Button>}</div>
+    <div className="library-heading assets-heading"><h1>Media &amp; Assets</h1>{tab !== 'media' && !id && <Button data-starts-change onClick={() => setEdit({ action: 'create', kind })} disabled={!connected}><Icon name="plus" size={17} />{kind === 'logo' ? 'Add logo' : 'Add fonts'}</Button>}</div>
     {tab === 'media' ? <MaterialsBrowser connected={connected} selection={id} generation={generation} documents={documents} collections={kinds} /> : <>
       {error && <div className="error-banner" role="alert"><span>{error}</span><Button className="text-button" onClick={() => setRetry(value => value + 1)}>Try again</Button></div>}
       {catalog?.kind === kind && catalog.value.issues.map(issue => <p className="media-problem materials-issue" role="status" key={issue}>{issue}</p>)}

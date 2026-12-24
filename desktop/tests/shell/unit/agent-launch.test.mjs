@@ -14,15 +14,17 @@ import { miseInstall, miseShims, scratch } from './integrations-support.mjs';
 // Everything a shell would read, Arabic, emoji, and line breaks at the end.
 const awkward = 'Apply the comments on “تقرير الربع” (q2).\nIt\'s "quoted", $(touch HACKED) `touch HACKED` ${HOME} \\n %s ; & | > 😀\nمرحبا\n\n';
 
-async function setup({ agents = ['claude'], opendoc = true, terminal = true, env = {}, options = {}, platform } = {}) {
+// The platform is said, not taken from the computer that runs the tests: the way through a terminal and the Mac's way are tested
+// on both. `open` is a stand-in that does not exist, so no test can reach the Terminal of whoever runs it on a Mac.
+async function setup({ agents = ['claude'], opendoc = true, terminal = true, env = {}, options = {}, platform = 'linux' } = {}) {
   const world = await scratch();
   for (const name of agents) await fakeAgent(world, name);
   if (opendoc) await fakeOpendoc(world.bin);
   if (terminal) await fakeTerminal(world);
   world.workspace = join(world.root, 'my work space, it\'s here');
   await mkdir(world.workspace);
-  const integrations = createIntegrations(world.options({ env: world.env(env), ...(platform ? { platform } : {}) }));
-  world.launcher = new AgentLauncher({ environment: () => integrations.terminalEnvironment(), settleMs: 400, restMs: 0, commandFolders: [], temporaryFolder: world.root, ...options });
+  const integrations = createIntegrations(world.options({ env: world.env(env), platform }));
+  world.launcher = new AgentLauncher({ environment: () => integrations.terminalEnvironment(), settleMs: 400, restMs: 0, commandFolders: [], temporaryFolder: world.root, openProgram: join(world.root, 'no-open'), ...options });
   world.send = (prompt = 'Do the work.', app = 'claude') => world.launcher.send(world.workspace, { app, prompt });
   return world;
 }
@@ -94,7 +96,7 @@ test('a mise shim is never run: the installed program is, and a tool that is not
   const { data, shims } = await miseShims(world, ['claude', 'codex']);
   await miseInstall(world, data, 'claude', '1.0.0', 'claude');
   const real = await fakeAgent(world, 'claude', join(data, 'installs', 'claude', '1.0.0', 'bin'));
-  const integrations = createIntegrations(world.options({ env: world.env({ PATH: `${shims}:${world.bin}` }) }));
+  const integrations = createIntegrations(world.options({ env: world.env({ PATH: `${shims}:${world.bin}` }), platform: 'linux' }));
   world.launcher.environment = () => integrations.terminalEnvironment();
   assert.deepEqual((await world.launcher.apps()).map(app => app.id), ['claude']);
   assert.deepEqual(await world.send(), { ok: true });
@@ -195,12 +197,12 @@ test('the terminal is xdg-terminal-exec, then $TERMINAL, then a known one', asyn
   assert.equal(await pick([], 'gone'), null);
 });
 
-// macOS's Terminal takes no arguments. Nobody can run it here, so the script is run with sh, as Terminal would.
+// macOS's Terminal takes no arguments. The script is run with sh, as Terminal would.
 async function macWorld(options = {}) {
   const world = await setup({ platform: 'darwin', terminal: false, ...options });
   // `open -a Terminal <script>`: records what it got and the modes, then runs the script.
   world.launcher.openProgram = await script(join(world.root, 'open'), `printf '%s %s %s' "$1" "$2" "$3" > "$FAKE_STATE/open.args"
-/usr/bin/stat -c %a "$3" "\${3%/*}/prompt.txt" "\${3%/*}" > "$FAKE_STATE/open.modes"
+for file in "$3" "\${3%/*}/prompt.txt" "\${3%/*}"; do /usr/bin/stat -c %a "$file" 2>/dev/null || /usr/bin/stat -f %Lp "$file"; done > "$FAKE_STATE/open.modes"
 /bin/cp "$3" "$FAKE_STATE/open.script"
 exec /bin/sh "$3"
 `);

@@ -244,7 +244,7 @@ export function ThemesBrowser({ themes, selection, generation, loaded, documents
         <ThemeSpecimen key={theme.id} theme={theme} generation={generation} allPages onRefresh={onRefresh} />
         <aside className="theme-options">
           <header><h1 dir="auto" lang={textLang(theme.name, theme.language)}>{theme.name}</h1><p className="lead" dir="auto" lang={textLang(theme.description, theme.language)}>{theme.description}</p></header>
-          <div className="theme-actions"><Button className="primary" disabled={Boolean(theme.error)} onClick={() => onCreate?.({ themeId: theme.id })}>Create with this theme</Button><Button onClick={() => setPromptOpen(true)} aria-describedby="theme-adapt-hint">Adapt this theme</Button><p id="theme-adapt-hint" className="theme-action-hint">Have your coding agent revise this theme or build a new one from it.</p><GuideDialog key={theme.id} kind="theme" id={theme.id} name={theme.name} generation={theme.revision ?? generation} /></div>
+          <div className="theme-actions"><Button className="primary" data-starts-change disabled={Boolean(theme.error)} onClick={() => onCreate?.({ themeId: theme.id })}>Create with this theme</Button><Button data-starts-change onClick={() => setPromptOpen(true)} aria-describedby="theme-adapt-hint">Adapt this theme</Button><p id="theme-adapt-hint" className="theme-action-hint" data-starts-change>Have your coding agent revise this theme or build a new one from it.</p><GuideDialog key={theme.id} kind="theme" id={theme.id} name={theme.name} generation={theme.revision ?? generation} /></div>
           {theme.assetError && <p className="field-error" role="alert">{theme.assetError}</p>}
           <AssetThemeDefaults key={theme.id} themeId={theme.id} generation={generation} connected={connected} />
           <div className="theme-system-details">
@@ -267,7 +267,7 @@ export function ThemesBrowser({ themes, selection, generation, loaded, documents
       <div className="library-heading"><h1 id={themesHeadingId} tabIndex={-1}>Themes</h1>
         <div className="theme-heading-actions">
           <PackHeadingButtons kind="theme" count={themes.length} connected={connected} />
-          <Button onClick={() => setPromptOpen(true)}><Icon name="plus" size={17} />Create theme</Button>
+          <Button data-starts-change onClick={() => setPromptOpen(true)}><Icon name="plus" size={17} />Create theme</Button>
         </div></div>
       <PackSelectionBar kind="theme" available={themes.map(item => item.id)} loaded={loaded} connected={connected} />
       <FilterBar search={{ label: 'Search themes', value: query, onChange: value => update({ q: value }, { replace: true }) }}
@@ -276,7 +276,7 @@ export function ThemesBrowser({ themes, selection, generation, loaded, documents
         sort={{ value: sort, options: sortOptions, onChange: setSort }} />
       <p className="library-count" role="status">{loaded ? summary : 'Reading local themes…'}</p>
       <ThemeGallery themes={visible} generation={generation} onRefresh={onRefresh} organize={organizing || tagging ? { manifest, tags: cardTags, folders: organizing, tagging, showFolder: organizing && !currentFolder, tag: filters.tag, disabled: !connected, onAction: onFolderAction } : undefined} />
-      {loaded && themes.length === 0 && <div className="empty-state"><h2>No themes yet</h2><p>Create a print system with your coding agent. Its reviewed PDF will appear here.</p><Button onClick={() => setPromptOpen(true)}>Create theme</Button></div>}
+      {loaded && themes.length === 0 && <div className="empty-state"><h2>No themes yet</h2><p>Create a print system with your coding agent. Its reviewed PDF will appear here.</p><Button data-starts-change onClick={() => setPromptOpen(true)}>Create theme</Button></div>}
       {loaded && missingFolder && <div className="empty-state"><h2>Folder not found</h2><p>It may have been deleted or renamed in another window. Your themes are still in the library.</p><a href={showAllHash()} className="project-templates-link">Show all themes<Icon name="arrow" size={16} /></a></div>}
       {loaded && folderEmpty && <div className="empty-state theme-folder-empty"><h2><bdi lang={textLang(currentFolder!.name)}>{currentFolder!.name}</bdi> is empty</h2><p>Drag a theme card onto the <bdi lang={textLang(currentFolder!.name)}>{currentFolder!.name}</bdi> button, or choose Move to folder… from a theme’s options menu.</p><a href={showAllHash()} className="project-templates-link">Show all themes<Icon name="arrow" size={16} /></a></div>}
       {loaded && themes.length > 0 && !missingFolder && !folderEmpty && narrowed && !visible.length && <div className="empty-state"><h2>No matching themes{currentFolder && <> in <bdi lang={textLang(currentFolder.name)}>{currentFolder.name}</bdi></>}</h2><p>{currentFolder ? 'Try another search or filter, or choose another folder.' : 'Try another search or filter.'}</p><Button onClick={clearFilters}>Clear filters</Button></div>}

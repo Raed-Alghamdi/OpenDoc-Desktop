@@ -293,14 +293,15 @@ function App() {
   // Closing the dialog returns focus to what opened it, or to the page's Create button after the keyboard shortcut or its menu.
   const createOpener = useRef<HTMLElement | null>(null);
   const openCreate = (preset: CreatePreset) => {
+    if (readOnly) return; // Alt+N; the buttons are hidden
     const active = document.activeElement;
     createOpener.current = active instanceof HTMLElement && active !== document.body && !active.closest('[role="menu"]') ? active : document.querySelector<HTMLElement>('[data-create-trigger]');
     setCreatePreset(preset); setCreating(true);
   };
   const createDocument = (format: DocumentFormat = 'document') => openCreate({ format, projectId: project?.id });
   // The desktop app's menu creates from any view, the reader included.
-  usePageCommand('new-document', () => createDocument('document'), loaded && connected);
-  usePageCommand('new-presentation', () => createDocument('presentation'), loaded && connected);
+  usePageCommand('new-document', () => createDocument('document'), loaded && connected && !readOnly);
+  usePageCommand('new-presentation', () => createDocument('presentation'), loaded && connected && !readOnly);
   usePageCommand('show-documents', () => go('library'));
   usePageCommand('show-presentations', () => go('presentations'));
   usePageCommand('show-templates', () => go('templates'));
@@ -322,16 +323,38 @@ function App() {
   }, [handoffs]);
   useEffect(() => {
     if (!loaded) return;
-    const { handoffs: next, resolved } = reconcileHandoffs(handoffs, handoffDocuments, Date.now());
-    if (next === handoffs) return;
-    savePendingHandoffs(next);
-    for (const handoff of resolved) {
-      const arrived = documents.find(document => document.id === handoff.documentId);
-      if (arrived) notify.current.success(`Your ${documentFormat(arrived)} is ready in ${handoff.projectName ?? (documentFormat(arrived) === 'presentation' ? 'Presentations' : 'Documents')}`, { label: 'Open', onClick: () => { dismissHandoff(handoff.id); go(`document/${arrived.id}`); } });
+    const { handoffs: next } = reconcileHandoffs(handoffs, handoffDocuments, Date.now());
+    if (next !== handoffs) savePendingHandoffs(next);
+  }, [handoffs, handoffDocuments, loaded, handoffClock]);
+  // A finished card has done its job once its document is open, however that was opened.
+  const openedId = current.view === 'document' ? current.id : undefined;
+  useEffect(() => {
+    for (const handoff of handoffs) if (handoff.settledAt && handoff.documentId === openedId) dismissHandoff(handoff.id);
+  }, [handoffs, openedId]);
+  // The same for what was said: "Sent" goes when the work is back, "ready" when its document is open.
+  const saidSent = useRef<string | null>(null);
+  const saidReady = useRef(new Map<string, string>());
+  useEffect(() => {
+    const said = openedId && saidReady.current.get(openedId);
+    if (!said) return;
+    saidReady.current.delete(openedId);
+    notify.current.close(said);
+  }, [openedId]);
+  // The cards turn when the agent is done, and the desktop app says so while its window is in the background.
+  useWorkNotices({ documents, tags: tagState.manifest, handoffs, loaded, generation, onOpen: id => go(`document/${id}`), onSettled: done => {
+    if (saidSent.current) notifications.close(saidSent.current);
+    saidSent.current = null;
+    for (const { documentId, projectName } of done) {
+      const arrived = documents.find(document => document.id === documentId);
+      if (!arrived) continue;
+      const format = documentFormat(arrived);
+      const here = arrived.id === openedId;
+      if (arrived.status !== 'error') {
+        const said = notifications.success(`Your ${format} is ready in ${projectName ?? (format === 'presentation' ? 'Presentations' : 'Documents')}`, here ? undefined : { label: 'Open', onClick: () => go(`document/${arrived.id}`) });
+        if (!here) saidReady.current.set(arrived.id, said);
+      } else if (!here) saidReady.current.set(arrived.id, notifications.error(`Your ${format} needs attention. Its latest version has an error.`));
     }
-  }, [handoffs, handoffDocuments, documents, loaded, handoffClock]);
-  // While the window is in the background, the desktop app says when the agent's work is back.
-  useWorkNotices({ documents, tags: tagState.manifest, handoffs, loaded, generation, onOpen: id => go(`document/${id}`) });
+  } });
   // Each page passes its own format choice and filters, so the cards narrow with the documents.
   const pendingFor = (scope: { projectId: string } | { format: DocumentFormat }) => (filters: HandoffFilters) => <PendingHandoffs handoffs={filteredHandoffs(visibleHandoffs(handoffs, handoffDocuments, scope), handoffDocuments, filters)} documents={documents} now={handoffClock} showProject={!('projectId' in scope)} />;
   return <TagsProvider value={tagContext}><div className={`app ${current.view === "document" ? "reading" : ""}`}>
@@ -366,7 +389,7 @@ function App() {
       </LoadBoundary>
     </main>
     <CreateDocumentDialog open={creating} onOpenChange={setCreating} finalFocus={() => createOpener.current?.isConnected ? createOpener.current : true} preset={createPreset} projects={manifest.projects} themes={themes} themeFolders={themeOrganization.manifest} tags={tagState.manifest} generation={generation} connected={connected}
-      onSent={agent => { notifications.success(`Sent to ${agent}. Follow along in your terminal.`); }}
+      onSent={agent => { saidSent.current = notifications.success(`Sent to ${agent}. Follow along in your terminal.`); }}
       onCopied={handoff => { if (loaded) recordHandoff({ ...handoff, knownIds: documents.map(document => document.id) }); }} />
     <ProjectDialog themes={themes} themeFolders={themeOrganization.manifest} open={Boolean(projectDialog)} project={projectDialog?.project ?? null} documentCount={documents.filter(document => document.projectId === projectDialog?.project?.id).length} connected={connected} onOpenChange={open => { if (!open) setProjectDialog(null); }} onSaved={saved => {
       setManifest(previous => ({ ...previous, projects: previous.projects.some(project => project.id === saved.id) ? previous.projects.map(project => project.id === saved.id ? saved : project) : [...previous.projects, saved] }));

@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import {
   classifyBump, compareVersions, decideRelease, findWaitingIssue, finalReport, minorPublished, nextBuild, parseTag, planWatch, releaseNotes, tagName,
 } from '../../release/decide.mjs';
+import { desktop, readYaml } from './builder-support.mjs';
 
 test('versions compare numerically and classify as same, older, patch or minor', () => {
   assert.equal(compareVersions('0.6.10', '0.6.9'), 1);
@@ -191,6 +192,29 @@ test('the report says what happened and what to do next', () => {
   const stopped = finalReport(row({ kind: 'patch', gate: 'true', desktop: 'failure' }), {});
   assert.match(stopped.title, /a check is red/);
   assert.match(stopped.body, /no release to draft/);
+});
+
+test('the report names what the window lacks, and says nothing when it lacks nothing', () => {
+  const decision = row({ kind: 'patch', gate: 'true' });
+  const window = '- `opendoc documents merge` is new: the window has nothing for it, and no reason is written.\n';
+  const report = finalReport(decision, { promotion: 'success', publication: 'success', window });
+  assert.match(report.body, /window lacks[^\n]*\n- `opendoc documents merge` is new/);
+  assert.equal(report.fail, false);
+  assert.ok(!finalReport(decision, { promotion: 'success', publication: 'success' }).body.includes('window'));
+});
+
+test('the workflows hand the list of what the window lacks from verify.yml to the report', () => {
+  const read = (name) => readYaml(path.join(desktop, '..', '.github', 'workflows', name));
+  const verify = read('verify.yml').jobs.verify.steps, finish = read('upstream-watch.yml').jobs.finish.steps;
+  const upload = verify.find((step) => step.uses?.startsWith('actions/upload-artifact@'));
+  const fetch = finish.find((step) => step.uses?.startsWith('actions/download-artifact@'));
+  assert.equal(upload.with.name, 'window-warnings');
+  // Most runs have no list. By name, the download would fail then and mark every green run with an error; a pattern finds nothing.
+  assert.equal(fetch.with.name, undefined);
+  assert.equal(fetch.with.pattern, upload.with.name);
+  assert.equal(fetch.with['merge-multiple'], true);
+  const report = finish.find((step) => step.id === 'report');
+  assert.ok(report.run.includes(`${fetch.with.path.replace('${{ runner.temp }}', '$RUNNER_TEMP')}/window-warnings.md`), 'the report reads where the list is put');
 });
 
 test('a publication whose merge could not move into the branch, or that failed, is held back as a draft, and the run fails', () => {

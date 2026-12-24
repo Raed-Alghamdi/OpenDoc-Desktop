@@ -114,7 +114,7 @@ test.describe.serial('hardening', () => {
     expect(urls.filter(url => url.startsWith('file:'))).toEqual([]);
   });
 
-  test('permission requests are denied, except copying text after a click', async () => {
+  test('permission requests are denied, except copying text after a click and filling the screen', async () => {
     const outcomes = await page.evaluate(async () => {
       const position = await new Promise(accept => navigator.geolocation.getCurrentPosition(() => accept('granted'), error => accept(`denied:${error.code}`), { timeout: 5000 }));
       return { notifications: await Notification.requestPermission(), position };
@@ -128,6 +128,24 @@ test.describe.serial('hardening', () => {
     const copied = await page.evaluate(() => navigator.clipboard.writeText('opendoc-desktop clipboard check').then(() => 'copied', error => error.name));
     expect(copied).toBe('copied');
     expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe('opendoc-desktop clipboard check');
+  });
+
+  test('the workspace page may fill the screen, to present; the app\'s own pages may not', async () => {
+    expect(await page.evaluate(() => document.documentElement.requestFullscreen().then(() => document.fullscreenElement?.tagName))).toBe('HTML');
+    await page.evaluate(() => document.exitFullscreen());
+    const opened = app.waitForEvent('window');
+    await app.evaluate(async ({ BrowserWindow }) => {
+      const session = BrowserWindow.getAllWindows()[0].webContents.session;
+      await new BrowserWindow({ show: false, webPreferences: { session, sandbox: true, contextIsolation: true } }).loadURL('app://shell/crash.html');
+    });
+    const other = await opened;
+    // A refused request never settles, so it is given a moment and then looked at.
+    expect(await other.evaluate(async () => {
+      void document.documentElement.requestFullscreen().catch(() => {});
+      await new Promise(accept => setTimeout(accept, 1000));
+      return document.fullscreenElement;
+    })).toBeNull();
+    await other.close();
   });
 
   test('no cookies are stored, and the session has its own per-workspace partition', async () => {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { NumberField } from "@base-ui/react/number-field";
 
 export function PageNumberInput({
@@ -15,10 +15,12 @@ export function PageNumberInput({
   const [draft, setDraft] = useState<number | null>(page);
   // Only a number being typed is kept: the field follows the page also while it has the keyboard, after Enter.
   const [typing, setTyping] = useState(false);
+  const givingUp = useRef(false);
   useEffect(() => {
     if (!typing) setDraft(page);
   }, [page, typing]);
   function commit(value: number | null) {
+    if (givingUp.current) return;
     const next = Math.max(1, Math.min(Math.round(value ?? page), count || 1));
     setDraft(next);
     setTyping(false);
@@ -52,9 +54,11 @@ export function PageNumberInput({
           }
           if (event.key === "Escape") {
             event.preventDefault();
-            // Let go first, so that what the field commits on the way out is overruled by the page being shown.
+            // The field commits what it holds as it loses the keyboard: that is not to be gone to.
             const input = event.currentTarget;
+            givingUp.current = true;
             input.blur();
+            givingUp.current = false;
             setDraft(page);
             setTyping(false);
             input.focus({ preventScroll: true });

@@ -183,6 +183,8 @@ test.describe.serial('presenting', () => {
     await input.press('Escape');
     await expect(input).toHaveValue('1');
     await expect(input).toBeFocused();
+    await input.blur();
+    await expect(page.locator('.page-thumb.active')).toHaveAttribute('aria-label', 'Go to slide 1');
   });
 
   test('the menu presents too, and Escape or the system\'s way out of full screen ends it at the slide shown', async () => {

@@ -37,7 +37,7 @@ test('a copy that cannot be written is said, with a way to choose another folder
   await download();
   await waitFor(async () => (await questions()).length === 1, { what: 'the message' });
   const [question] = await questions();
-  expect(question.message).toBe('\u200e\u2068Meeting notes.pdf\u2069 was not saved.');
+  expect(question.message).toBe('\u200e\u2066Meeting notes.pdf\u2069 was not saved.');
   expect(question.detail).toBe('You do not have permission to write to that folder.');
   expect(question.buttons).toEqual(['Choose another folder', 'Cancel']);
 });
@@ -49,7 +49,7 @@ test('an Arabic file name does not turn the sentence around', async () => {
   await download();
   const said = async () => (await questions()).find(options => options.message.includes(name));
   await waitFor(said, { what: 'the message' });
-  expect((await said()).message).toBe(`\u200e\u2068${name}\u2069 was not saved.`);
+  expect((await said()).message).toBe(`\u200e\u2066${name}\u2069 was not saved.`);
 });
 
 test('choosing another folder asks where again, and saves there', async () => {

@@ -38,8 +38,8 @@ async function saveCopy(temporary, name, parent) {
       return;
     } catch (error) {
       console.error('Could not save the download:', error.message);
-      // The marks keep an Arabic name from turning the sentence around, as in a notification (workWatch.ts).
-      const answer = await show('showMessageBox', { type: 'error', title: 'The copy was not saved', message: `\u200e\u2068${basename(choice.filePath)}\u2069 was not saved.`, detail: notSaved[error.code] ?? error.message, buttons: ['Choose another folder', 'Cancel'], defaultId: 0, cancelId: 1, noLink: true });
+      // The marks keep an Arabic name from turning the sentence around, and keep its extension at its end.
+      const answer = await show('showMessageBox', { type: 'error', title: 'The copy was not saved', message: `\u200e\u2066${basename(choice.filePath)}\u2069 was not saved.`, detail: notSaved[error.code] ?? error.message, buttons: ['Choose another folder', 'Cancel'], defaultId: 0, cancelId: 1, noLink: true });
       if (answer.response !== 0) return;
     }
   }

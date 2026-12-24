@@ -9,6 +9,7 @@ import { usePresent } from "./PresentMode";
 import { useReaderPreview } from "./useReaderPreview";
 import { useTextEditing } from "./useTextEditing";
 import { replaceableRange, useFillIn } from "./fillIn";
+import { adoptPlainKeys, documentKey } from "./documentKey";
 import { FillInLine } from "./FillInLine";
 import { CommentDock } from "./CommentDock";
 import { DeletedComments } from "./DeletedComments";
@@ -102,6 +103,9 @@ export function Reader({
   const [responseState, setResponseState] = useState<DocumentState | null>(null);
   const state = responseState && responseState.revision > incomingState.revision ? responseState : incomingState;
   const { id } = state;
+  /** What this page keeps for the document is kept under `key`; the service is asked by `id`. */
+  const key = documentKey(state);
+  useState(() => adoptPlainKeys(id, key));
   const presentation = documentFormat(state) === 'presentation';
   const pageLabel = presentation ? 'Slide' : 'Page';
   const formatLabel = presentation ? 'Presentation' : 'Document';
@@ -143,7 +147,7 @@ export function Reader({
   const [navigation, setNavigation] = useState(false);
   const [navigationMode, setNavigationMode] = useState("pages");
   const [comments, setComments] = useState<Comment[]>([]);
-  const [drafts, setDrafts] = useState<CommentDrafts>(() => commentDrafts.read(id));
+  const [drafts, setDrafts] = useState<CommentDrafts>(() => commentDrafts.read(key));
   const selectedPhrase = isPhrase(selection, getTextTarget(artifact, selection?.targetId));
   // Phrase drafts stay with their phrase; component drafts follow edited wording; several components share one draft.
   const firstDraftKey = selectedPhrase ? commentDraftKey(selection) : componentCommentDraftKey(selection);
@@ -152,8 +156,8 @@ export function Reader({
   const draft = draftKey && Object.hasOwn(drafts, draftKey) ? drafts[draftKey] : drafts[legacyDraftKey] ?? "";
   function setDraft(value: string) {
     if (draftKey) {
-      if (legacyDraftKey) commentDrafts.set(id, legacyDraftKey, '');
-      setDrafts(commentDrafts.set(id, draftKey, value));
+      if (legacyDraftKey) commentDrafts.set(key, legacyDraftKey, '');
+      setDrafts(commentDrafts.set(key, draftKey, value));
     }
   }
   const [zoom, setZoom] = useState("fit");
@@ -297,7 +301,7 @@ export function Reader({
     if (restoredEditor.current || !artifact || state.status !== 'ready') return;
     restoredEditor.current = true;
     try {
-      const value = readOpenEditor(openEditors.get(id) ?? JSON.parse(sessionStorage.getItem(`opendoc:open-editor:${id}`) ?? 'null'));
+      const value = readOpenEditor(openEditors.get(key) ?? JSON.parse(sessionStorage.getItem(`opendoc:open-editor:${key}`) ?? 'null'));
       const target = editing.target(value?.targetId);
       const recovery = value && reconcileEditor(value);
       if (target && recovery) {
@@ -539,12 +543,12 @@ export function Reader({
   }
   function rememberOpenEditor(targetId: string, text: string, baseline?: EditorBaseline) {
     const value = { targetId, text, baseline };
-    openEditors.set(id, value);
-    try { sessionStorage.setItem(`opendoc:open-editor:${id}`, JSON.stringify(value)); } catch { /* The in-memory editor stays available. */ }
+    openEditors.set(key, value);
+    try { sessionStorage.setItem(`opendoc:open-editor:${key}`, JSON.stringify(value)); } catch { /* The in-memory editor stays available. */ }
   }
   function forgetOpenEditor() {
-    openEditors.delete(id);
-    try { sessionStorage.removeItem(`opendoc:open-editor:${id}`); } catch { /* Storage may be unavailable. */ }
+    openEditors.delete(key);
+    try { sessionStorage.removeItem(`opendoc:open-editor:${key}`); } catch { /* Storage may be unavailable. */ }
   }
   function selectComponent(next: DocumentSelection) {
     if (mutationPending.current || editPending || editError) return;
@@ -720,8 +724,8 @@ export function Reader({
           }),
         }),
       );
-      commentDrafts.clearSubmitted(id, legacyDraftKey, draft);
-      setDrafts(commentDrafts.clearSubmitted(id, draftKey, draft));
+      commentDrafts.clearSubmitted(key, legacyDraftKey, draft);
+      setDrafts(commentDrafts.clearSubmitted(key, draftKey, draft));
       clearSelection();
       componentTrigger.current?.focus();
     } catch (e) {
@@ -803,7 +807,7 @@ export function Reader({
   const chooseFromPage = useLatest(selectComponent);
   const editTextFromPage = useLatest(editFromPage);
   // Filling a template in by hand: one click opens the editor with the replaceable words selected.
-  const fillIn = useFillIn(id);
+  const fillIn = useFillIn(id, key);
   const fillFromPage = useLatest((next: DocumentSelection) => editFromPage(next, replaceableRange(getTextTarget(artifact, next.targetId))));
   function showHistoryBlock(ids: string[]) {
     // A section's own ID may not render; derived and nested blocks still locate it.

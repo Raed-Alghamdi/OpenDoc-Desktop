@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chmod, readFile, writeFile, symlink, mkdir } from 'node:fs/promises';
+import { chmod, readFile, writeFile, symlink, mkdir, rename, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { TextEditService } from '../src/server/edits';
 import { createTextSourceResolver } from '../src/server/text-source';
@@ -50,6 +50,22 @@ test('corrections change one exact value, preserve surrounding source, and Undo 
     assert.equal((await service.undo('proof', result.id)).canUndo, false);
     assert.equal(await readFile(f.entry, 'utf8'), original);
     assert.equal((await service.summary('proof'))?.canUndo, false);
+  } finally { await f.cleanup(); }
+});
+
+test('a later document with the ID is not told what was corrected in the earlier one', async () => {
+  const f = await fixture(), folder = resolve(f.root, 'documents/proof');
+  try {
+    const original = document('<Paragraph id="text">Private words</Paragraph>');
+    await writeFile(f.entry, original);
+    const service = new TextEditService(f.root);
+    await service.apply('proof', input(sourceState(original)), sourceState(original));
+    await rename(folder, resolve(f.root, 'aside'));
+    await new Promise(done => setTimeout(done, 20));
+    await mkdir(folder); await writeFile(f.entry, original);
+    assert.equal(await service.summary('proof'), undefined);
+    await rm(folder, { recursive: true }); await rename(resolve(f.root, 'aside'), folder);
+    assert.equal((await service.summary('proof'))?.before, 'Private words', 'Back again, with its Undo.');
   } finally { await f.cleanup(); }
 });
 

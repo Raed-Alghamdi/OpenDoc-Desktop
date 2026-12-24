@@ -9,10 +9,11 @@ import { documentEntry, renderOnce, validId } from './render';
 import { Conflict } from './comments';
 import { serializeSourceValue, textDigest, validateTextSyntax } from './text-source';
 import type { SourceOverride } from './source-overrides';
+import { folderMade } from './document-made';
 
 type EditInput = TextEditInput | TextEditBatchInput;
 interface FileChange { path: string; file: string; before: string; after: string; beforeDigest: string; afterDigest: string }
-interface UndoRecord { summary: ManualEditSummary; files: FileChange[] }
+interface UndoRecord { summary: ManualEditSummary; files: FileChange[]; made?: number }
 interface Prepared { files: FileChange[]; overrides: SourceOverride[]; summary: Omit<ManualEditSummary, 'id' | 'at' | 'canUndo'>; entry: string }
 interface PreviewRecord { id: string; directory: string; at: number; pages: number }
 
@@ -46,7 +47,8 @@ export class TextEditService {
 
   async summary(id: string): Promise<ManualEditSummary | undefined> {
     const record = this.records.get(id);
-    if (!record) return undefined;
+    // A later document with the ID gets none of it: it names words of the earlier one.
+    if (!record || record.made !== await folderMade(this.root, id)) return undefined;
     let canUndo = record.summary.canUndo;
     if (canUndo) {
       try {
@@ -232,7 +234,7 @@ export class TextEditService {
       await this.verifySources(prepared, input, state, id);
       await this.commit(prepared.files, () => current(state, input, id));
       const summary: ManualEditSummary = { ...prepared.summary, id: randomUUID(), at: new Date().toISOString(), canUndo: true };
-      this.records.set(id, { summary, files: prepared.files });
+      this.records.set(id, { summary, files: prepared.files, made: await folderMade(this.root, id) });
       return { ...summary };
     });
   }

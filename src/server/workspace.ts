@@ -13,6 +13,7 @@ import { readComments } from './comments';
 import { documentDependencies, includesDependency, type DocumentDependencies, isRenderRuntimePath, isThemeAssetDefaultsPath } from './dependencies';
 import { readMedia, mediaFreshness } from '../media/files';
 import { readAssetHead, readAssetRevision, readDocumentAssets, readThemeAssetDefaults } from '../assets/files';
+import { folderMade } from './document-made';
 import { documentName, getBlock, type DocumentState, type WorkspaceContext, type RenderArtifact } from '../shared/types';
 import { getEditableSelection, getTextTarget, resolveCommentStatus } from '../shared/anchors';
 import type { ManualEditSummary } from '../shared/selection';
@@ -64,8 +65,11 @@ export class Workspace extends EventEmitter {
         continue;
       }
       found.add(dir.name);
+      // Asked before the document is listed, so that it is never listed without.
+      const made = await folderMade(this.root, dir.name);
       if (!this.states.has(dir.name)) this.states.set(dir.name, { id: dir.name, status: 'rendering', revision: 0 });
       const state = this.states.get(dir.name)!;
+      if (made) state.made = made;
       const format = manifest.formats && Object.hasOwn(manifest.formats, dir.name) ? manifest.formats[dir.name] : 'document';
       const formatChanged = state.format !== undefined && state.format !== format;
       state.format = format;

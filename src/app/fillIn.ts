@@ -13,14 +13,26 @@ const filling = new Set<string>();
 function stored(): string[] {
   try { const value: unknown = JSON.parse(sessionStorage.getItem(openKey) ?? '[]'); return Array.isArray(value) ? value : []; } catch { return []; }
 }
+function keep(ids: string[]) {
+  try { sessionStorage.setItem(openKey, JSON.stringify([...new Set(ids)])); } catch { /* This page load still knows. */ }
+}
 export function startFillingIn(id: string) {
   filling.add(id);
-  try { sessionStorage.setItem(openKey, JSON.stringify([...new Set([...stored(), id])])); } catch { /* This page load still knows. */ }
+  keep([...stored(), id]);
 }
 export const isFillingIn = (id: string) => filling.has(id) || stored().includes(id);
 
-export function useFillIn(id: string) {
-  const [active] = useState(() => isFillingIn(id));
+/** A new document is noted by its ID, which is all there is then; the reader that opens it moves that to its key. */
+export function claimFillingIn(id: string, key: string) {
+  if (key !== id && isFillingIn(id)) {
+    filling.delete(id); filling.add(key);
+    keep([...stored().filter(item => item !== id), key]);
+  }
+  return isFillingIn(key);
+}
+
+export function useFillIn(id: string, key: string) {
+  const [active] = useState(() => claimFillingIn(id, key));
   const [dismissed, setDismissed] = useState(() => { try { return localStorage.getItem(dismissedKey) === 'dismissed'; } catch { return false; } });
   function dismiss() {
     setDismissed(true);

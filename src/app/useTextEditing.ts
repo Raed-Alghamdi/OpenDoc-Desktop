@@ -7,6 +7,7 @@ import {
   rebaseSession, redo, sessionForDocument, undo, updateComponent, type EditSession,
 } from './editSession';
 import { desktopBridge } from './desktopBridge';
+import { documentKey } from './documentKey';
 
 const drafts = createSessionStore(() => window.sessionStorage);
 const memoryDrafts = new Map<string, EditSession>();
@@ -27,22 +28,23 @@ function keepReceipt(id: string, receipt?: SaveReceipt) {
 
 /** Draft PDFs and source saves deliberately have separate lifetimes. */
 export function useTextEditing(state: DocumentState, connected: boolean, onState: (state: DocumentState) => void) {
-  const [storedSession, setSession] = useState<EditSession | null>(() => memoryDrafts.get(state.id) ?? drafts.read(state.id)?.session ?? null);
+  const key = documentKey(state);
+  const [storedSession, setSession] = useState<EditSession | null>(() => memoryDrafts.get(key) ?? drafts.read(key)?.session ?? null);
   const session = sessionForDocument(storedSession, { revision: state.revision, hash: state.artifact?.hash });
   const current = useRef(storedSession);
   const [preview, setPreview] = useState<TextEditPreview | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [error, setError] = useState('');
-  const [saving, setSaving] = useState(() => !!readReceipt(state.id));
-  const [savedId, setSavedId] = useState<string | null>(() => readReceipt(state.id)?.id ?? null);
+  const [saving, setSaving] = useState(() => !!readReceipt(key));
+  const [savedId, setSavedId] = useState<string | null>(() => readReceipt(key)?.id ?? null);
   const [undoing, setUndoing] = useState(false);
   const [saved, setSaved] = useState(false);
   const requestVersion = useRef(0);
   const previewAbort = useRef<AbortController | null>(null);
   const previewTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const busy = useRef(!!readReceipt(state.id));
-  const submitted = useRef<SaveReceipt | null>(readReceipt(state.id) ?? null);
-  const restoredSave = useRef(!!readReceipt(state.id));
+  const busy = useRef(!!readReceipt(key));
+  const submitted = useRef<SaveReceipt | null>(readReceipt(key) ?? null);
+  const restoredSave = useRef(!!readReceipt(key));
   const [persistenceFailed, setPersistenceFailed] = useState(false);
   const changes = session ? pendingEdits(session) : [];
   const count = changes.length;
@@ -52,8 +54,8 @@ export function useTextEditing(state: DocumentState, connected: boolean, onState
   function keep(next: EditSession | null) {
     current.current = next;
     setSession(next);
-    if (next) { memoryDrafts.set(state.id, next); setPersistenceFailed(!drafts.write(state.id, next)); }
-    else { memoryDrafts.delete(state.id); drafts.clear(state.id); setPersistenceFailed(false); }
+    if (next) { memoryDrafts.set(key, next); setPersistenceFailed(!drafts.write(key, next)); }
+    else { memoryDrafts.delete(key); drafts.clear(key); setPersistenceFailed(false); }
     void desktopBridge()?.draftsChanged?.();
     setSaved(false);
   }
@@ -82,12 +84,12 @@ export function useTextEditing(state: DocumentState, connected: boolean, onState
     if (!savedId || (!restoredSave.current && state.revision <= (submitted.current?.revision ?? -1)) || state.status === 'rendering') return;
     restoredSave.current = false;
     if (state.manualEdit?.id !== savedId) {
-      keep(null); keepReceipt(state.id); setPreview(null); setSavedId(null); setSaving(false); busy.current = false;
+      keep(null); keepReceipt(key); setPreview(null); setSavedId(null); setSaving(false); busy.current = false;
       setError('Your changes were saved. The document has since changed; you are viewing its latest version.');
       return;
     }
     if (state.status === 'ready') {
-      keep(null); keepReceipt(state.id); setPreview(null); setSavedId(null); setSaving(false); setError(''); setSaved(true); busy.current = false;
+      keep(null); keepReceipt(key); setPreview(null); setSavedId(null); setSaving(false); setError(''); setSaved(true); busy.current = false;
     } else if (state.status === 'error') {
       setSaving(false); busy.current = false;
       setError('Your changes were saved, but the PDF could not update. Undo the saved changes or ask your agent to repair the document.');
@@ -137,7 +139,7 @@ export function useTextEditing(state: DocumentState, connected: boolean, onState
       });
       if (!next.manualEdit) throw new Error('OpenDoc could not confirm this save. Your draft is still here.');
       submitted.current = { id: next.manualEdit.id, revision: draft.revision };
-      keepReceipt(state.id, submitted.current);
+      keepReceipt(key, submitted.current);
       setSavedId(next.manualEdit.id); onState(next);
       return true;
     } catch (failure) { setError(failureMessage(failure, 'Your draft is kept here; save again once it reconnects.')); setSaving(false); busy.current = false; return false; }
@@ -147,7 +149,7 @@ export function useTextEditing(state: DocumentState, connected: boolean, onState
     busy.current = true; setUndoing(true); setError('');
     try {
       const next = await api<DocumentState>(`/api/documents/${state.id}/edits/${state.manualEdit.id}/undo`, { method: 'POST', body: '{}' });
-      keep(null); keepReceipt(state.id); setPreview(null); setSavedId(null); setSaving(false); onState(next); return true;
+      keep(null); keepReceipt(key); setPreview(null); setSavedId(null); setSaving(false); onState(next); return true;
     } catch (failure) { setError((failure as Error).message); return false; }
     finally { busy.current = false; setUndoing(false); }
   }

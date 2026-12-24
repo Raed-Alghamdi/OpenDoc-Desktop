@@ -293,6 +293,13 @@ test('the AppImage preflight removes the copy a killed swap left, before it coun
   assert.deepEqual(await readdir(apps), ['opendoc-desktop-x86_64.AppImage']);
 });
 
+test('the preflight finds the copy of an AppImage with a version in its name, which was staged under the release name', async () => {
+  const { updater, apps } = await appImageSetup({ name: 'OpenDoc-0.6.1.AppImage' });
+  await writeFile(join(apps, `.opendoc-desktop-x86_64.AppImage.update-${process.pid}`), 'copy');
+  assert.deepEqual(await updater.preflight(), { ok: true });
+  assert.deepEqual(await readdir(apps), ['OpenDoc-0.6.1.AppImage']);
+});
+
 test('the stock swap is not used: doInstall does not unlink the AppImage first', async () => {
   const { updater, appImage } = await appImageSetup({ seams: { swapOps: { copyFile: () => { assert.equal(existsSync(appImage), true, 'the old AppImage is there during the copy'); throw new Error('stop'); } } } });
   assert.equal(updater.installAtQuit(), false);

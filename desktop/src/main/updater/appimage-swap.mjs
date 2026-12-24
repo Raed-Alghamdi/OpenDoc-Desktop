@@ -29,6 +29,9 @@ export function enoughSpace(folder, size, statfs = statfsSync) {
   return { ok: false, message: `There is not enough free space in ${folder} to put the update beside OpenDoc Desktop (${megabytes(size)} needed, ${megabytes(Math.max(free, 0))} free). Free some space and check again.` };
 }
 
+/** The AppImage's file name in a release (electron-builder.yml). */
+export const releaseName = 'opendoc-desktop-x86_64.AppImage';
+
 /** Where the new file goes: over the AppImage, as electron-updater does, or beside it under the new name when the old name has a version in it. */
 export function destinationFor(appImage, installerPath) {
   const existing = basename(appImage);

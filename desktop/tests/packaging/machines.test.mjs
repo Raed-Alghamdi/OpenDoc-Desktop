@@ -93,6 +93,8 @@ test('the watch looks at the two called workflows only, and needs GitHub’s res
   assert.equal(verdict(tryOfWatch({ mac: 'dropped' }), { verify: 'failure', desktop: 'cancelled' }), 'red');
   assert.equal(watchVerdict(tryOfWatch({ mac: 'dropped' }), { verify: 'success', desktop: 'cancelled' }).mac, true);
   assert.equal(watchVerdict(tryOfWatch({ linux: 'dropped' }), { verify: 'success', desktop: 'cancelled' }).mac, false);
+  // What `needs` said about a job that got no machine in run 51552936420, while the list said "cancelled". GitHub's documentation has no such word.
+  assert.deepEqual(watchVerdict(tryOfWatch({ mac: 'dropped' }), { verify: 'success', desktop: 'abandoned' }), { machines: 'waiting', mac: true });
 });
 
 const release = (input) => decideRelease({ version: '0.6.2', build: 1, kind: 'patch', gate: 'true', verify: 'success', desktop: 'cancelled', minorPublished: true, machines: 'waiting', ...input });
@@ -112,7 +114,7 @@ test('waiting moves and publishes nothing, is no failure, and asks again while t
 });
 
 test('nothing but a patch with a green run and the gate on ever publishes, whatever the list of jobs says (every combination)', () => {
-  const states = ['success', 'failure', 'cancelled', 'skipped'];
+  const states = ['success', 'failure', 'cancelled', 'skipped', 'abandoned'];
   for (const kind of ['patch', 'minor', 'rebuild', 'hand-merged', 'conflict']) for (const gate of ['true', 'false', '']) for (const verify of states) for (const desktopResult of states) {
     for (const machines of ['waiting', 'green', 'red', undefined]) for (const minorOut of [true, false]) {
       const decision = release({ kind, gate, verify, desktop: desktopResult, machines, minorPublished: minorOut });

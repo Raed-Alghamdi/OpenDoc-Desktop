@@ -18,7 +18,7 @@
 //   node desktop/release/decide.mjs report --decision <decision.json> --promotion <success|failure|skipped> --publication <success|failure|skipped>
 //        --out-dir <folder> [--run-url ...] [--owner ...] [--target ...] [--candidate-branch ...] [--detail ...] [--window <file of warnings>]
 //        [--newer <tag>] [--issues <file>]   (`gh issue list --state all --json number,title,state,author`)
-// Results are GitHub's: success, failure, cancelled or skipped. Anything but success counts as red. With $GITHUB_OUTPUT set, the
+// Results are GitHub's: success, failure, cancelled, skipped, or abandoned (no machine came). Anything but success counts as red. With $GITHUB_OUTPUT set, the
 // answers are also written there.
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';

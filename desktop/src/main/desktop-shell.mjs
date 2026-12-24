@@ -110,7 +110,7 @@ export class DesktopShell {
       dataDir: this.dataDir,
       runtime: async () => { await this.runtimeReady; return readRuntimeInfo(this.runtime); },
       current: () => this.current,
-      opening: () => Boolean(this.opening),
+      opening: () => Boolean(this.opening || this.creating), // a restore would close the window that shows a creation
       detach: () => own()?.setParentWindow(null), // closing the workspace or the picker would close it otherwise
       done: () => own()?.close(),
       leave: () => this.#leaveCurrent().finally(() => { this.switching = false; }),
@@ -719,7 +719,7 @@ export class DesktopShell {
    */
   async closeWorkspace(window, event) {
     const current = this.current;
-    if (!current || this.opening || this.closingWorkspace) return;
+    if (!current || this.opening || this.creating || this.closingWorkspace) return; // a creation has its own Cancel
     if (event?.triggeredByAccelerator && window && window !== current.window?.window) return;
     this.closingWorkspace = true; // a second press while Leave or Stay is asked would take the workspace down twice
     try { await this.showPicker(undefined, { closed: current.root }); }

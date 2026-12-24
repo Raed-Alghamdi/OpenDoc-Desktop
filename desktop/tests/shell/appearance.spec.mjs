@@ -125,7 +125,7 @@ test.describe.serial('light or dark is one choice for every window', () => {
     await choose('Dark');
     await expect.poll(() => dark(backups)).toBe(true);
     await expect.poll(() => background(backups)).toBe('rgb(24, 24, 24)');
-    expect((await readConfig(profile)).appearance).toBe('dark');
+    await expect.poll(async () => (await readConfig(profile)).appearance).toBe('dark');
     await expect.poll(nativeState).toEqual({ source: 'dark', windows: ['#181818', '#181818'] });
   });
 

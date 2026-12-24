@@ -80,20 +80,26 @@ test('upstream-watch.yml: all three lookups of an issue by title leave a strange
   const { jobs } = readYaml(path.join(desktop, '..', '.github', 'workflows', 'upstream-watch.yml'));
   const step = (job, name) => jobs[job].steps.find((each) => each.name === name);
   const list = step('prepare', 'List the releases and the open issues');
-  assert.match(list.run, /gh issue list .*--json number,title,author /);
+  // Anyone's issues are in these lists: a short one would let a hundred newer strangers push the watch's own out of it.
+  assert.match(list.run, /gh issue list .*--state open --limit 1000 --json number,title,author /);
   const fetch = step('prepare', 'Fetch upstream, mirror it and prepare the merge');
   assert.equal(fetch.env.OWNER, '${{ github.repository_owner }}');
   assert.match(fetch.run, /--owner "\$OWNER"/);
   for (const open of [step('finish', 'Open the issue'), step('electron', 'Open the issue')]) {
     assert.equal(open.env.OWNER, '${{ github.repository_owner }}');
+    assert.match(open.run, /gh issue list .*--limit 1000 /);
     assert.match(open.run, /--json number,title,author --jq 'map\(select\(\.title == env\.TITLE and \(\.author\.is_bot != false or \.author\.login == env\.OWNER\)\)\)/);
   }
 });
 
-test('desktop.yml: every upload replaces what an earlier try of the run left, or Re-run failed jobs stops at the name', () => {
-  const { jobs } = readYaml(path.join(desktop, '..', '.github', 'workflows', 'desktop.yml'));
-  const uploads = Object.values(jobs).flatMap((job) => job.steps).filter((each) => each.uses?.startsWith('actions/upload-artifact@'));
-  assert.deepEqual(uploads.map((each) => [each.with.name, each.with.overwrite]), [['desktop-linux', true], ['desktop-mac-arm64', true]]);
+test('every upload of a release run replaces what an earlier try left, or Re-run failed jobs stops at the name', () => {
+  // The daily job calls all three, and each has steps after its upload that can fail.
+  for (const file of ['desktop.yml', 'verify.yml', 'aur-bump.yml']) {
+    const { jobs } = readYaml(path.join(desktop, '..', '.github', 'workflows', file));
+    const uploads = Object.values(jobs).flatMap((job) => job.steps ?? []).filter((each) => each.uses?.startsWith('actions/upload-artifact@'));
+    assert.ok(uploads.length, `${file} uploads something`);
+    for (const each of uploads) assert.equal(each.with.overwrite, true, `${file}: ${each.with.name}`);
+  }
 });
 
 test('upstream-watch.yml: the candidate is named after the run and its try', () => {

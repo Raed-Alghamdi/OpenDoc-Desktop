@@ -111,7 +111,7 @@ jobs:
         run: |
           set -euo pipefail
           { gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName,isDraft --jq '.[] | select(.isDraft | not) | .tagName'; git tag --list 'desktop-v*'; } | sort -u > "$RUNNER_TEMP/tags.txt"
-          gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --json number,title,author > "$RUNNER_TEMP/issues.json"
+          gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 1000 --json number,title,author > "$RUNNER_TEMP/issues.json"
           echo "Published releases and tags:"
           cat "$RUNNER_TEMP/tags.txt"
       - name: Fetch upstream, mirror it and prepare the merge
@@ -318,7 +318,7 @@ jobs:
           OWNER: ${{ github.repository_owner }}
         run: |
           set -euo pipefail
-          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --json number,title,author --jq 'map(select(.title == env.TITLE and (.author.is_bot != false or .author.login == env.OWNER))) | .[0].number // empty')
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 1000 --json number,title,author --jq 'map(select(.title == env.TITLE and (.author.is_bot != false or .author.login == env.OWNER))) | .[0].number // empty')
           if [ -z "$existing" ]; then
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file "$RUNNER_TEMP/report/issue.md"
           elif [ "$ISSUE" != notice ]; then

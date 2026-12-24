@@ -67,9 +67,9 @@ test.describe.serial('unsaved edits across a lost session', () => {
   });
 
   const same = 'يلتزم الطرفان بأحكام هذا العقد';
-  const write = title => writeDocument(workspace, 'document', { title, paragraphs: [same], arabic: true });
+  const write = (title, ...more) => writeDocument(workspace, 'document', { title, paragraphs: [same, ...more], arabic: true });
   const library = () => page.evaluate(() => { location.hash = 'library'; });
-  const paragraph = () => page.locator('button[data-text-target][aria-label^="Paragraph:"]').first();
+  const paragraph = (index = 0) => page.locator('button[data-text-target][aria-label^="Paragraph:"]').nth(index);
   const open = async title => {
     await library();
     await page.getByRole('link', { name: new RegExp(title) }).first().click(slow);
@@ -81,8 +81,8 @@ test.describe.serial('unsaved edits across a lost session', () => {
     await page.getByLabel('Text correction').fill(text);
     await expect(page.getByText('1 unsaved change').first()).toBeVisible(slow);
   };
-  const comment = async () => {
-    await paragraph().click();
+  const comment = async index => {
+    await paragraph(index).click();
     await page.locator('button').filter({ hasText: /^Comment$/ }).click();
     return page.getByRole('textbox', { name: 'Comment' });
   };
@@ -161,5 +161,47 @@ test.describe.serial('unsaved edits across a lost session', () => {
     await expect(page.getByRole('button', { name: 'Refresh draft' })).toBeVisible(slow);
     await page.keyboard.type(' three');
     await expect(page.getByLabel('Text correction')).toHaveValue('one two three');
+  });
+
+  test('a save whose answer names the new folder before the list does is not offered again, and no typed comment is left behind', async () => {
+    await remove('العقد الرابع');
+    await write('العقد الخامس', 'الفقرة الثانية');
+    await open('العقد الخامس');
+    await (await comment(1)).fill('about the second paragraph');
+    await page.getByRole('button', { name: 'Close comment composer' }).click();
+    await edit('saved words');
+    await page.keyboard.press('Escape');
+    const remark = await comment();
+    await remark.fill('a remark');
+    await page.evaluate(() => {
+      const real = window.fetch, held = {};
+      const release = name => new Promise(accept => { held[name] = accept; });
+      const answer = release('answer'), list = release('list');
+      globalThis.__release = name => held[name]();
+      window.fetch = async (input, init) => {
+        const { pathname, search } = new URL(input, location.href);
+        if (pathname === '/api/documents/document/edits') {
+          const saved = await real(input, init);
+          await answer; // What the service answers when it has looked at the folder in between.
+          return new Response(await (await real('/api/documents/document')).text(), saved);
+        }
+        if (search || pathname === '/api/documents/document') await list;
+        return real(input, init);
+      };
+    });
+    await page.getByRole('button', { name: 'Save all' }).click();
+    await waitFor(async () => (await readFile(join(workspace, 'documents', 'document', 'index.tsx'), 'utf8')).includes('saved words'), { what: 'the saved words' });
+    await makeFolderAgain();
+    await page.evaluate(() => globalThis.__release('answer'));
+    await expect(page.getByText('1 unsaved change')).toHaveCount(0, slow);
+    await expect(remark).toHaveValue('a remark');
+    await remark.pressSequentially(' and more');
+    await page.evaluate(() => globalThis.__release('list'));
+    await expect(remark).toHaveValue('a remark and more');
+    await open('العقد الخامس');
+    await expect(page.locator('button[data-text-target][aria-label^="Paragraph: saved words"]')).toBeVisible(slow);
+    await expect(page.getByText('1 unsaved change')).toHaveCount(0);
+    await expect(await comment(1)).toHaveValue('about the second paragraph');
+    await expect(await comment()).toHaveValue('a remark and more');
   });
 });

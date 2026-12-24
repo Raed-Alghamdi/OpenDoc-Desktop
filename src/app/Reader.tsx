@@ -9,7 +9,7 @@ import { usePresent } from "./PresentMode";
 import { useReaderPreview } from "./useReaderPreview";
 import { useTextEditing } from "./useTextEditing";
 import { replaceableRange, useFillIn } from "./fillIn";
-import { documentKey, keptInMemory } from "./documentKey";
+import { documentKey, keptInMemory, noteDocument } from "./documentKey";
 import { FillInLine } from "./FillInLine";
 import { CommentDock } from "./CommentDock";
 import { DeletedComments } from "./DeletedComments";
@@ -108,7 +108,8 @@ export function Reader({
   const presentation = documentFormat(state) === 'presentation';
   const pageLabel = presentation ? 'Slide' : 'Page';
   const formatLabel = presentation ? 'Presentation' : 'Document';
-  const editing = useTextEditing(state, connected, setResponseState);
+  // Its answer can know of the document's new folder before the list does.
+  const editing = useTextEditing(state, connected, next => { noteDocument(next); setResponseState(next); });
   const readerPreview = useReaderPreview(id, editing.preview ?? { artifact: state.artifact });
   const { pdf, artifact, error: pdfError } = readerPreview;
   const [selection, setSelection] = useState<DocumentSelection | null>(null);

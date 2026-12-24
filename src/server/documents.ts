@@ -237,7 +237,7 @@ export async function listTrash(root: string): Promise<TrashEntry[]> {
     try {
       const receipt = await readReceipt(kept);
       if (!receipt) {
-        listed.push({ restoreId: entry.name, id: '', format: 'document', projectId: null, problem: 'Its deletion record can’t be read.', deletedAt: (await stat(kept)).mtime.toISOString() });
+        listed.push({ restoreId: entry.name, id: '', format: 'document', projectId: null, problem: 'Its details can’t be read.', deletedAt: (await stat(kept)).mtime.toISOString() });
         continue;
       }
       const tags = Array.isArray(receipt.tags) ? receipt.tags.filter(tag => typeof tag === 'string') : [];

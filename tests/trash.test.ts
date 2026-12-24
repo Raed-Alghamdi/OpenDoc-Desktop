@@ -59,7 +59,7 @@ test('a damaged entry is listed with its problem and the others still are', asyn
     const of = (restoreId: string) => entries.find(entry => entry.restoreId === restoreId)!;
     assert.equal(of(good.restoreId).problem, undefined);
     assert.equal(of(broken.restoreId).problem, 'Its index.tsx file is missing.');
-    assert.equal(of(unreadable).problem, 'Its deletion record can’t be read.');
+    assert.equal(of(unreadable).problem, 'Its details can’t be read.');
     const receipt = resolve(f.root, '.opendoc/trash', good.restoreId, 'receipt.json');
     await writeFile(receipt, JSON.stringify({ ...JSON.parse(await readFile(receipt, 'utf8')), deletedAt: 'yesterday' }));
     const dated = (await listTrash(f.root)).find(entry => entry.restoreId === good.restoreId)!;

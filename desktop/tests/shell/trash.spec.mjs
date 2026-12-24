@@ -68,7 +68,7 @@ test.describe.serial('Trash', () => {
     await page.keyboard.press('Enter');
     await expect(row('Field notes')).toBeHidden();
     await expect(trash().getByRole('heading', { level: 1 })).toBeFocused();
-    await expect(page.getByText('Field notes restored')).toBeVisible();
+    await expect(page.getByText(/Field notes.? restored/)).toBeVisible();
     await page.getByRole('button', { name: 'Open', exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Field notes' })).toBeVisible(slow);
     expect((await projects(workspace)).assignments['field-notes']).toBe('getting-started');
@@ -87,6 +87,7 @@ test.describe.serial('Trash', () => {
     const dialog = page.getByRole('dialog', { name: 'Choose where to restore it' });
     await expect(dialog).toContainText('The project it was in no longer exists.');
     await expect(dialog.getByRole('combobox', { name: 'Project' })).toContainText('No project');
+    await expect(dialog.getByRole('combobox', { name: 'Project' })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await expect(restore).toBeFocused();
@@ -116,6 +117,30 @@ test.describe.serial('Trash', () => {
     expect((await projects(workspace)).assignments['field-notes-2']).toBe('getting-started');
     await expect(readFile(join(workspace, 'documents', 'field-notes-2', 'index.tsx'), 'utf8')).resolves.toContain('Field notes');
     await rm(join(workspace, 'documents', 'field-notes'), { recursive: true });
+  });
+
+  test('a refused restore says which item, and a long project name keeps the line in one piece', async () => {
+    const long = 'National coordination programme for every region, its committees and all of their follow-up work';
+    const id = '22222222-2222-4222-8222-222222222222';
+    const manifest = await projects(workspace);
+    await writeFile(join(workspace, 'projects.json'), JSON.stringify({ ...manifest, projects: [...manifest.projects, { id: 'long', name: long, defaultTheme: null }] }));
+    await mkdir(join(workspace, '.opendoc', 'trash', id, 'document'), { recursive: true });
+    await writeFile(join(workspace, '.opendoc', 'trash', id, 'document', 'index.tsx'), 'export default null;\n');
+    await writeFile(join(workspace, '.opendoc', 'trash', id, 'receipt.json'), JSON.stringify({ id: 'weekly', title: 'Weekly update', projectId: 'long', format: 'document', deletedAt: '2026-01-02T10:00:00.000Z' }));
+    await clickView(app, 'Documents');
+    await clickView(app, 'Trash');
+    await expect(row('Weekly update')).toBeVisible();
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(640, 480));
+    const tops = await row('Weekly update').locator('.card-meta > span').evaluateAll(spans => spans.map(span => Math.round(span.getBoundingClientRect().top + span.getBoundingClientRect().height / 2)));
+    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(6);
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1280, 800));
+    await page.evaluate(() => {
+      const real = window.fetch.bind(window);
+      window.fetch = (input, init) => { if (!String(input).endsWith('/restore')) return real(input, init); window.fetch = real; return Promise.resolve(new Response('{"error":"The disk is busy."}', { status: 500 })); };
+    });
+    await row('Weekly update').getByRole('button', { name: /^Restore / }).click();
+    await expect(page.locator('.ui-notification-title[data-type="error"]')).toHaveText(/Couldn’t restore .?Weekly update.?\. The disk is busy\./);
+    await rm(join(workspace, '.opendoc', 'trash', id), { recursive: true });
   });
 
   test('a damaged entry is listed with its problem, and the list still works', async () => {

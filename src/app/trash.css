@@ -7,8 +7,10 @@
 .trash-about { flex: 1; min-width: 0; }
 .trash-about h2 { margin: 0; overflow: hidden; font-size: var(--title-size); line-height: var(--title-leading); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .trash-about h2 bdi { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: top; }
-.trash-about .card-meta { flex-wrap: wrap; row-gap: 2px; margin: 2px 0 0; }
-.trash-project { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; }
+/* One line: a long project name gives way, so the line never starts with a separator. */
+.trash-about .card-meta { flex-wrap: nowrap; margin: 2px 0 0; white-space: nowrap; }
+.trash-about .card-meta > span:not(.trash-project) { flex-shrink: 0; }
+.trash-project { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
 .trash-project::before { flex-shrink: 0; margin-right: 3px !important; }
 .trash-project > svg, .trash-gone { flex-shrink: 0; }
 .trash-project > bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

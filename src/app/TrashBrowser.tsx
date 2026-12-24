@@ -29,6 +29,9 @@ function RestoreDialog({ item, projects, connected, busy, error, onClose, onRest
 }) {
   const [destination, setDestination] = useState(noProject);
   const restore = useRef<HTMLButtonElement>(null);
+  const choice = useRef<HTMLDivElement>(null);
+  // Where there is a project to choose, the focus starts on that choice.
+  const first = () => item?.projectMissing ? choice.current?.querySelector<HTMLElement>('[role="combobox"]') ?? true : restore.current;
   useEffect(() => { setDestination(noProject); }, [item?.restoreId]);
   // A chosen project can be deleted while the dialog is open.
   const chosen = projects.some(project => project.id === destination) ? destination : noProject;
@@ -38,16 +41,16 @@ function RestoreDialog({ item, projects, connected, busy, error, onClose, onRest
   }
   return <Dialog.Root open={Boolean(item)} onOpenChange={open => { if (!open && !busy) onClose(); }}>
     <Dialog.Portal><Dialog.Backdrop className="ui-dialog-backdrop" />
-      <Dialog.Popup className="help-dialog create-dialog trash-dialog" initialFocus={item?.projectMissing ? undefined : restore} finalFocus={false}>
+      <Dialog.Popup className="help-dialog create-dialog trash-dialog" initialFocus={first} finalFocus={false}>
         <Dialog.Close render={<Button className="icon-button modal-close" aria-label="Close restore dialog" disabled={busy} />}><Icon name="close" /></Dialog.Close>
         <Dialog.Title>{item?.projectMissing ? 'Choose where to restore it' : 'Restore as a second copy?'}</Dialog.Title>
         <Dialog.Description render={<div />}>
           {item && <p className="trash-dialog-name"><bdi lang={textLang(trashTitle(item))}>{trashTitle(item)}</bdi></p>}
           {item?.projectMissing && <p>The project it was in no longer exists.</p>}
-          {item?.idTaken && <p>A newer document uses the same folder name, so this one is restored as <bdi>{item.freeId}</bdi>. Both are kept.</p>}
+          {item?.idTaken && <p>A newer document uses the same folder name, so this one will be restored as <bdi>{item.freeId}</bdi>. Both are kept.</p>}
         </Dialog.Description>
         <form onSubmit={submit} aria-busy={busy}>
-          {item?.projectMissing && <div className="create-field"><span>Project</span><div className="purpose-select" inert={busy || undefined}>
+          {item?.projectMissing && <div className="create-field"><span>Project</span><div ref={choice} className="purpose-select" inert={busy || undefined}>
             <SelectControl label="Project" value={chosen} onValueChange={setDestination} items={[{ value: noProject, label: 'No project' }, ...projects.map(project => ({ value: project.id, label: project.name }))]} />
           </div></div>}
           {error && <p className="field-error" role="alert">{error}</p>}
@@ -104,14 +107,14 @@ export function TrashBrowser({ projects, generation, connected, readOnly, onRest
       setAsking(null);
       setItems(previous => previous?.filter(row => row.restoreId !== item.restoreId));
       await onRestored(result.id);
-      notifications.success(`${trashTitle(item)} restored`, { label: 'Open', onClick: () => { location.hash = `document/${result.id}`; } });
+      notifications.success(`${isolate(trashTitle(item))} restored`, { label: 'Open', onClick: () => { location.hash = `document/${result.id}`; } });
     } catch (error) {
       // What is in the way may have changed since the list was read: read it again, then ask or say so.
       const blocked = error instanceof ApiError && Boolean(error.details?.projectMissing || error.details?.idTaken);
       const now = (await load())?.find(row => row.restoreId === item.restoreId);
       if (blocked && now) { setAsking(item.restoreId); setDialogError(asking ? (error as Error).message : ''); }
       else if (asking && now) setDialogError((error as Error).message);
-      else { setAsking(null); focusRow.current = now?.restoreId ?? ''; notifications.error((error as Error).message); }
+      else { setAsking(null); focusRow.current = now?.restoreId ?? ''; notifications.error(`Couldn’t restore ${isolate(trashTitle(item))}. ${(error as Error).message}`); }
     } finally { working.current = false; setBusy(null); }
   }
 
@@ -119,7 +122,7 @@ export function TrashBrowser({ projects, generation, connected, readOnly, onRest
   return <section ref={page} className="library-content trash-content">
     <div className="library-heading"><h1 tabIndex={-1}>Trash</h1></div>
     {count > 0 && <p className="library-count" role="status">{count} deleted {count === 1 ? 'item' : 'items'}</p>}
-    {failure && connected && <div className="trash-failure" role="alert"><p>{failure}</p><Button onClick={() => setAttempt(value => value + 1)}>Try again</Button></div>}
+    {failure && connected && <div className="trash-failure" role="alert"><p>Couldn’t load Trash. {failure}</p><Button onClick={() => setAttempt(value => value + 1)}>Try again</Button></div>}
     {count > 0 && <ul className="trash-list">{items!.map(item => {
       const title = trashTitle(item);
       const type = splitTags('documents', item.tags).type;
@@ -130,8 +133,8 @@ export function TrashBrowser({ projects, generation, connected, readOnly, onRest
         <div className="trash-about">
           <h2 title={title}><bdi dir="auto" lang={textLang(title)}>{title}</bdi></h2>
           <p className="card-meta">
-            {!item.id ? <span>Unknown item</span> : <><span>{formatLabel(item.format)}</span>{type && <span>{typeLabel(type)}</span>}
-              <span className="trash-project"><Icon name="folder" size={13} />
+            {item.id && <><span>{formatLabel(item.format)}</span>{type && <span>{typeLabel(type)}</span>}
+              <span className="trash-project" title={project}><Icon name="folder" size={13} />
                 {project ? <bdi lang={textLang(project)}>{project}</bdi> : <span>{item.projectId ? 'A project' : 'No project'}</span>}
                 {item.projectMissing && <span className="trash-gone">(deleted)</span>}
               </span></>}

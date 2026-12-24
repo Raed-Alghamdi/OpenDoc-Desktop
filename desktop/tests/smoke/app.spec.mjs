@@ -29,7 +29,8 @@ test.describe.serial('the packaged app', () => {
     makeWorkspace(runtime, workspace, version);
     profile = path.join(scratch, 'profile');
     await mkdir(profile);
-    await writeFile(path.join(profile, 'config.json'), JSON.stringify({ defaultWorkspace: workspace }));
+    // The unpacked app counts as a package with an old build number: it would download the published release at every run.
+    await writeFile(path.join(profile, 'config.json'), JSON.stringify({ defaultWorkspace: workspace, checkForUpdates: false }));
     expect(appProcesses(app.root), 'an earlier copy of the app is still running').toEqual([]);
     running = await launchApp({ app, profile, env: appEnvironment(scratch) });
     page = running.page;

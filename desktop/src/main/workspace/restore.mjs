@@ -24,7 +24,8 @@ const markerPath = '.opendoc/workspace.json';
 export async function readRestored(root) {
   try {
     const record = JSON.parse(await readFile(recordFile(root), 'utf8'));
-    return record && typeof record.backup === 'string' ? record : null;
+    // A damaged list of folders, or one that came with the folder, must not keep the workspace from opening.
+    return record && typeof record.backup === 'string' ? { ...record, kept: Array.isArray(record.kept) ? record.kept : [] } : null;
   } catch { return null; }
 }
 

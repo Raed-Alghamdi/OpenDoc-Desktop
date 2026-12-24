@@ -1,5 +1,6 @@
 // Loaded into the app's main process before the app (electron -r), for tests of what the user sees while something takes long. A copy
-// (the AppImage's runtime, a backup) or a look at a workspace on a slow disk waits for as long as a file stands for it (hold.mjs).
+// (the AppImage's runtime, a backup), a look at a workspace on a slow disk or the making of a new one waits for as long as a file
+// stands for it (hold.mjs).
 const { readFileSync } = require('node:fs');
 const files = require('node:fs/promises');
 const { syncBuiltinESMExports } = require('node:module');
@@ -14,7 +15,8 @@ async function held(name, path) {
     await new Promise(accept => setTimeout(accept, 40));
   }
 }
-const { cp, stat } = files;
+const { cp, mkdtemp, stat } = files;
 files.cp = async (from, ...rest) => { await held('copy', from); return cp(from, ...rest); };
 files.stat = async (path, ...rest) => { await held('look', path); return stat(path, ...rest); };
+files.mkdtemp = async (prefix, ...rest) => { await held('make', prefix); return mkdtemp(prefix, ...rest); };
 syncBuiltinESMExports();

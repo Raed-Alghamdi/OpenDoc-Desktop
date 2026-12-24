@@ -28,8 +28,21 @@ async function shoot(app, page, name) {
   await page.emulateMedia({ colorScheme: 'light' });
 }
 
-/** A drag from outside the window: `paths` are files or folders on disk. */
+/** Nothing in the page came, went or was replaced for a moment. */
+const still = page => page.evaluate(() => new Promise(accept => {
+  const end = () => { observer.disconnect(); clearTimeout(timer); clearTimeout(limit); accept(); };
+  const observer = new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(end, 300); });
+  let timer = setTimeout(end, 300);
+  const limit = setTimeout(end, 10_000);
+  observer.observe(document.body, { childList: true, subtree: true });
+}));
+
+/**
+ * A drag from outside the window: `paths` are files or folders on disk. A drop goes to the element the last move was over, and
+ * is lost when the page replaces that one in between (a list of pictures that comes in): the page has to be still.
+ */
 async function drag(page, paths, target, { drop = true } = {}) {
+  await still(page);
   const box = await page.locator(target).first().boundingBox();
   const session = await page.context().newCDPSession(page);
   const data = { items: [], files: paths, dragOperationsMask: 1 };

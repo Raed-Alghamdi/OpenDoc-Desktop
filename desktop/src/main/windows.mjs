@@ -186,6 +186,7 @@ export class WorkspaceWindow {
         // Such a page answers neither a question nor close(), so the window goes. The copy of its unsaved edits on disk
         // stays (drafts.mjs), and they are back when the workspace is next opened.
         this.#remember();
+        this.asking = null; // no answer is waited for any more, and the quit that this leads to is not held up by it
         if (!this.window.isDestroyed()) this.window.destroy();
         return true;
       }

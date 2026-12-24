@@ -147,3 +147,16 @@ test('Quit answered with "Stay" does not end the making of a new workspace', asy
     await waitFor(async () => (await readdir(dirname(made))).includes(basename(made)), { timeout: 60_000, what: 'the new workspace' });
   });
 });
+
+test('a page that hangs does not hold a quit while a new workspace is being made', async () => {
+  await whileMaking(await newWorkspace('making-hung'), async ({ app, page, made, hold, begin }) => {
+    await begin();
+    await busy(page, 60_000);
+    const child = app.process();
+    await app.evaluate(({ app: electron }) => { setImmediate(() => electron.quit()); });
+    await waitFor(() => !app.windows().length, { what: 'both windows to go' });
+    hold.let('make'); // it is given up, which the app waits for
+    expect(await waitForExit(child, 30_000), app.output.join('').slice(-2000)).toBe(true);
+    await expect(access(made)).rejects.toThrow();
+  });
+});

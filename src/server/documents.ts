@@ -9,7 +9,7 @@ import { validId } from './render';
 import { documentDisplayName, ProjectError, requireProject, withProjects } from './projects';
 import { staticMeta } from './document-listing';
 import { historyFolder } from './history-paths';
-import { readTagsFile, restoreDocumentTags } from './tags';
+import { forgetDocumentTags, readTagsFile, restoreDocumentTags } from './tags';
 import type { DocumentStatus } from '../shared/tags';
 import type { ProjectsManifest } from '../shared/projects';
 
@@ -164,6 +164,7 @@ export async function duplicateDocument(root: string, id: string, title: string,
       await save();
       try { await rename(staging, resolve(root, 'documents', copyId)); }
       catch (error) { delete manifest.assignments[copyId]; delete manifest.names[copyId]; if (manifest.formats) delete manifest.formats[copyId]; await save(); throw error; }
+      await forgetDocumentTags(root, copyId).catch(() => {});
       await restoreTags(root, copyId, { tags: (await documentTags(root, id)).tags, version: 2 });
       return { id: copyId, projectId: project.id, name };
     } finally { await rm(staging, { recursive: true, force: true }); }
@@ -197,6 +198,7 @@ export async function deleteDocument(root: string, id: string, title?: string) {
     if (manifest.formats) delete manifest.formats[id];
     try { await save(); }
     catch (error) { await rename(resolve(trash, 'document'), source); await rm(trash, { recursive: true, force: true }); throw error; }
+    await forgetDocumentTags(root, id).catch(() => {}); // a tags file problem never blocks
     return { id, restoreId };
   });
 }

@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DOCUMENT_ID_MAX_LENGTH, TITLE_MAX_LENGTH, listStarters, type CreatedDocument, type StarterId, type StarterSummary } from '../shared/starters';
 import { validId } from './render';
+import { forgetDocumentTags } from './tags';
 import { requireProject, selectedTheme, withProjects } from './projects';
 import { projectDefaultTheme } from '../shared/projects';
 import { resolveThemeAssets } from '../assets/files';
@@ -157,6 +158,8 @@ async function createInProject(root: string, values: Awaited<ReturnType<typeof i
     const previous = Object.hasOwn(manifest.assignments, values.id) ? manifest.assignments[values.id] : undefined;
     const previousFormat = manifest.formats && Object.hasOwn(manifest.formats, values.id) ? manifest.formats[values.id] : undefined;
     let assigned = false;
+    // A document whose folder was removed by hand may have left its tags and status under this ID.
+    if (!await lstat(resolve(root, 'documents', values.id)).catch(() => null)) await forgetDocumentTags(root, values.id).catch(() => {});
     return reserveDocument(root, values, contents, async () => {
       manifest.assignments[values.id] = project.id;
       if (values.format === 'presentation' || previousFormat !== undefined) (manifest.formats ??= {})[values.id] = values.format;

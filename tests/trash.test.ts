@@ -7,7 +7,8 @@ import { resolve } from 'node:path';
 import { fixture, source, until } from './helpers';
 import { deleteDocument, listTrash, renameDocument, restoreDocument, RestoreBlocked } from '../src/server/documents';
 import { assignProject, createProject, deleteProject, readProjects } from '../src/server/projects';
-import { readTags, setDocumentStatus } from '../src/server/tags';
+import { readTags, setDocumentStatus, setItemTags } from '../src/server/tags';
+import { createDocument } from '../src/server/create';
 import { HistoryStore } from '../src/server/history';
 import { trashListing } from '../src/server/trash-http';
 import { runDocumentsCli } from '../src/server/documents-cli';
@@ -180,4 +181,29 @@ test('the Trash routes list, say what is in the way, and restore with the chosen
     server.closeAllConnections(); server.close();
     await service.close(); await f.cleanup();
   }
+});
+
+test('a new document never takes over the tags or status of a deleted one that had its ID', async () => {
+  const f = await fixture();
+  try {
+    await setDocumentStatus(f.root, 'proof', 'final');
+    await setItemTags(f.root, 'document', 'proof', ['سري']);
+    const removed = await deleteDocument(f.root, 'proof');
+    assert.deepEqual((await readTags(f.root)).documents, {});
+    assert.deepEqual((await readTags(f.root)).status, {});
+    await createDocument(f.root, { id: 'proof', title: 'Another', projectId: 'test-project', starter: 'blank' });
+    assert.equal((await readTags(f.root)).status.proof, undefined);
+    assert.equal((await readTags(f.root)).documents.proof, undefined);
+
+    // Removed by hand, so nothing told the tags file: creating under that ID clears it.
+    await setDocumentStatus(f.root, 'proof', 'final');
+    await rm(resolve(f.root, 'documents/proof'), { recursive: true });
+    await createDocument(f.root, { id: 'proof', title: 'A third', projectId: 'test-project', starter: 'blank' });
+    assert.equal((await readTags(f.root)).status.proof, undefined);
+
+    await deleteDocument(f.root, 'proof');
+    await restoreDocument(f.root, removed.restoreId);
+    assert.equal((await readTags(f.root)).status.proof, 'final');
+    assert.deepEqual((await readTags(f.root)).documents.proof, ['سري']);
+  } finally { await f.cleanup(); }
 });

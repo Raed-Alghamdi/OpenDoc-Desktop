@@ -647,8 +647,8 @@ test.describe.serial('upgrade', () => {
       expect((await readJson(join(backups, name, 'workspace', 'package.json'))).dependencies.opendoc).toBe(pin('0.5.0'));
       // check and review ran: the review left its output in the workspace.
       expect(await exists(join(one, 'output', 'reviews'))).toBe(true);
-      // The success message says where the backup is.
-      const [done] = await asked(app, 'Workspace upgraded');
+      // The success message says where the backup is. It comes once the workspace is open.
+      const [done] = await waitFor(async () => { const said = await asked(app, 'Workspace upgraded'); return said.length && said; }, { what: 'the message' });
       expect(done.detail).toContain(join(backups, name));
       expect((await readConfig(app.profile)).upgradeWithoutAsking).toBe(true);
       expect(Object.keys(await readConfig(app.profile)).includes('skipUpgradePrompt')).toBe(false);

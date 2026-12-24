@@ -37,6 +37,9 @@ export function ExportMenu({ state, connected, ready, unsaved, saving, correctio
   const [copying, setCopying] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const showFile = useRef<HTMLButtonElement>(null);
+  const printButton = useRef<HTMLButtonElement>(null);
+  /** The result on screen came from Print…, so the keyboard stays on Print…. */
+  const fromPrint = useRef(false);
   const showHistory = useRef(false);
   const formatField = useRef<HTMLDivElement>(null);
   /** The menu's Export… puts the keyboard on the first item; a click keeps to the filename. */
@@ -47,7 +50,14 @@ export function ExportMenu({ state, connected, ready, unsaved, saving, correctio
   const printable = connected && ready && !unsaved && !saving && !correctionError;
   const activeFormat = result?.format ?? attempt?.format ?? format;
   const formatLabel = exportInfo(activeFormat).label;
-  useEffect(() => { if (open && result) showFile.current?.focus(); }, [open, result]);
+  useEffect(() => {
+    if (!open || !result) return;
+    const target = fromPrint.current ? printButton : showFile;
+    fromPrint.current = false;
+    // A frame later: the button that was pressed has just been removed, and the popup takes the focus for itself first.
+    const frame = requestAnimationFrame(() => target.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [open, result]);
   useEffect(() => {
     if (!open || !connected) return;
     let current = true;
@@ -89,7 +99,7 @@ export function ExportMenu({ state, connected, ready, unsaved, saving, correctio
     const tab = desktop?.printFile ? null : window.open('', '_blank');
     working.current = true; setBusy(true); setPrinting(true); setError(''); setNotice('');
     let saved: SavedExport;
-    try { saved = await exportForPrinting(state); setResult(saved); }
+    try { saved = await exportForPrinting(state); fromPrint.current = true; setResult(saved); }
     catch (failure) { tab?.close(); setError((failure as Error).message); return; }
     finally { working.current = false; setBusy(false); setPrinting(false); }
     // The print dialog can stay open for long; the menu stays usable meanwhile.
@@ -113,7 +123,7 @@ export function ExportMenu({ state, connected, ready, unsaved, saving, correctio
     } catch (failure) { setError(failure instanceof ApiError ? failure.message : 'OpenDoc could not confirm the copy. Check your connection and try again.'); }
     finally { working.current = false; setBusy(false); setCopying(false); }
   }
-  const printItem = <Button className="ui-menu-item" disabled={!printable || busy} focusableWhenDisabled={printing} onClick={() => void print()}><Icon name="print" size={16} />Print…</Button>;
+  const printItem = <Button ref={printButton} className="ui-menu-item" disabled={!printable || busy} focusableWhenDisabled={printing} onClick={() => void print()}><Icon name="print" size={16} />Print…</Button>;
   return <Popover.Root open={open} onOpenChange={next => {
     setOpen(next);
     if (!next) fromCommand.current = false;
@@ -151,7 +161,8 @@ export function ExportMenu({ state, connected, ready, unsaved, saving, correctio
         <Button ref={showFile} className="ui-menu-item" onClick={() => void reveal()} disabled={busy || !connected}><Icon name="folder" size={16} />Show in folder</Button>
         <a className="ui-menu-item" href={`/api/exports/${result.id}/download`} download={result.filename} onClick={() => setNotice('Download requested. Your browser handles where the copy is saved.')}><Icon name="download" size={16} />Download a copy</a>
         {canCopy && <Button className="ui-menu-item" onClick={() => void copy()} disabled={busy || !connected} focusableWhenDisabled={copying}><Icon name="copy" size={16} />Copy to clipboard</Button>}
-        {activeFormat === 'pdf' && (inApp ? printItem : <a className="ui-menu-item" href={`/api/exports/${result.id}/open`} target="_blank" rel="noreferrer"><Icon name="arrow" size={16} />Open PDF to print</a>)}
+        {/* After a PowerPoint, Print… stays, as it was before saving: it prints the slides from a PDF. */}
+        {activeFormat !== 'pdf' || inApp ? printItem : <a className="ui-menu-item" href={`/api/exports/${result.id}/open`} target="_blank" rel="noreferrer"><Icon name="arrow" size={16} />Open PDF to print</a>}
         <Button className="ui-menu-item" disabled={busy} onClick={() => { setResult(null); setError(''); setNotice(''); setCustomName(null); }}><Icon name="plus" size={16} />Export another copy</Button>
       </div>}
       <div className="ui-menu-separator" />

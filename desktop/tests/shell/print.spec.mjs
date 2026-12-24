@@ -68,6 +68,8 @@ test.describe.serial('print', () => {
     expect(await exports()).toEqual(['Welcome to OpenDoc.pdf']);
     expect(job).toEqual({ url: expect.stringMatching(/^file:.*\/output\/Welcome%20to%20OpenDoc\.pdf$/), state: 'success', pages: 8 });
     await waitFor(async () => await windows(app) === 1, { what: 'the print window to close' });
+    // The Print… that was pressed is redrawn with the result; the keyboard stays on it.
+    await expect(menu().getByRole('button', { name: 'Print…' })).toBeFocused();
   });
 
   test('printing again with nothing changed uses the same file; a cancelled dialog says nothing', async () => {
@@ -112,5 +114,15 @@ test.describe.serial('print', () => {
     expect((await printed(app)).length).toBe(before);
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Discard' }).click();
+  });
+
+  test('after a PowerPoint is saved, Print… is still in the menu', async () => {
+    await page.evaluate(() => { location.hash = '#document/welcome-presentation'; });
+    await page.getByRole('button', { name: 'Export presentation' }).click({ timeout: 90_000 });
+    await menu().getByRole('combobox', { name: 'Export format' }).click();
+    await page.getByRole('option', { name: /PowerPoint/ }).click();
+    await menu().getByRole('button', { name: 'Save PowerPoint' }).click({ timeout: 90_000 });
+    await expect(menu().getByText('PowerPoint saved')).toBeVisible({ timeout: 90_000 });
+    await expect(menu().getByRole('button', { name: 'Print…' })).toBeEnabled();
   });
 });

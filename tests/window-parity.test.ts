@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import ts from 'typescript';
 import { projectRoot } from './helpers';
@@ -16,8 +16,8 @@ import { commandsFor } from '../src/cli/registry';
 // The requests are read from the syntax tree of `src/app` and `desktop/src`. A call of one of `senders` counts,
 // with its method, its path (a value filled in at run time shows as `*`, the query is dropped) and the keys of its
 // JSON body. A path or method kept in a `const`, chosen by a condition, or built by a small local function is
-// followed; choices that hang on the same condition are made together. A file the page never imports, or a request
-// inside a function nothing uses, does not count.
+// followed; choices that hang on the same condition are made together. A request counts only while something leads
+// to it from what `main.tsx` runs: a view taken off the page, or a handler whose button is gone, leaves no request.
 
 /** `call` is `METHOD /api/path` as the file's own code makes it; `body` is a key that tells commands on one route apart. */
 interface Call { file: string; call: string; body?: string }
@@ -125,12 +125,13 @@ export const notInWindow: Record<string, Reason> = {
   'templates check': 'Agents only: it looks for faults in a template being written; the page shows its preview or error.',
   'themes check': 'Agents only: it looks for faults in a theme being written; the page shows its preview or error.',
   'media record': 'Agents only: after review, it records the files a generated picture was made from.',
-  'assets bind': 'Agents only: a binding does nothing until the document’s source places it, which is authoring.',
-  'assets unbind': 'Agents only: removing a binding goes with removing its use from the document’s source.',
 
   // Gaps: a person could want these in the window, and it has no way yet.
   'create': { reason: 'Not yet: New document writes a prompt for an agent; nothing creates one in the window.', until: 'POST /api/templates/*/documents' },
   'media import': { reason: 'Not yet: the window cannot add a picture to a document.', until: 'POST /api/materials/*/import' },
+  // A bound font changes the document at once, with no source to write. Only a logo waits for the source to place it.
+  'assets bind': { reason: 'Not yet: the window sets a theme’s default fonts, not the fonts or logo of one document.', until: 'PUT /api/documents/*/assets' },
+  'assets unbind': { reason: 'Not yet: nothing in the window takes a font or logo off one document.', until: 'PUT /api/documents/*/assets' },
   'tags delete': { reason: 'Not yet: a custom tag stays in the suggestions after its last item loses it.', until: 'DELETE /api/tags/*' },
 };
 
@@ -235,13 +236,129 @@ function variants(call: ts.CallExpression, chosen: Chosen = new Map()): Omit<Req
   }
 }
 
-/** The name of the top level declaration that holds a node. */
-function owner(node: ts.Node): string | undefined {
-  let current = node;
-  while (current.parent && !ts.isSourceFile(current.parent)) current = current.parent;
-  if (ts.isFunctionDeclaration(current) || ts.isClassDeclaration(current)) return current.name?.text;
-  if (ts.isVariableStatement(current)) return current.declarationList.declarations[0].name.getText();
-  return undefined;
+// What the page runs
+// ------------------
+
+/** The name a declaration, a key or a type only writes down: not a use of what it names. */
+function writes(node: ts.Identifier) {
+  const parent = node.parent;
+  if (ts.isShorthandPropertyAssignment(parent) || ts.isPropertyAccessExpression(parent)) return false;
+  return (parent as { name?: ts.Node }).name === node || (ts.isBindingElement(parent) && parent.propertyName === node);
+}
+
+/**
+ * The top level declarations and statements something leads to: from what `main.tsx` runs, through every name used,
+ * to the file that declares it. A view loaded with `import()` counts when its loader is used. The desktop app has
+ * several entry points, so all of its code counts.
+ */
+function reach(trees: Map<string, ts.SourceFile>) {
+  interface Module { declared: Map<string, ts.Node>; imported: Map<string, { file: string; name: string }>; stars: string[]; loads: string[]; runs: ts.Node[] }
+  const target = (file: string, from: ts.Expression | undefined) => {
+    if (!from || !ts.isStringLiteralLike(from) || !from.text.startsWith('.')) return undefined;
+    const base = relative(projectRoot, resolve(projectRoot, dirname(file), from.text));
+    return ['', '.ts', '.tsx', '/index.ts', '/index.tsx'].map(end => base + end).find(path => trees.has(path));
+  };
+  const modules = new Map<string, Module>();
+  for (const [file, tree] of trees) {
+    const module: Module = { declared: new Map(), imported: new Map(), stars: [], loads: [], runs: [] };
+    modules.set(file, module);
+    for (const statement of tree.statements) {
+      if (ts.isImportDeclaration(statement)) {
+        const to = target(file, statement.moduleSpecifier), clause = statement.importClause;
+        if (!to || clause?.isTypeOnly) continue;
+        module.loads.push(to);
+        if (clause?.name) module.imported.set(clause.name.text, { file: to, name: 'default' });
+        const named = clause?.namedBindings;
+        if (named && ts.isNamespaceImport(named)) module.imported.set(named.name.text, { file: to, name: '*' });
+        else for (const element of named?.elements ?? []) module.imported.set(element.name.text, { file: to, name: (element.propertyName ?? element.name).text });
+      } else if (ts.isExportDeclaration(statement)) {
+        const to = target(file, statement.moduleSpecifier), named = statement.exportClause;
+        if (statement.isTypeOnly) continue;
+        if (to) module.loads.push(to);
+        if (to && !named) module.stars.push(to);
+        if (named && ts.isNamedExports(named)) for (const element of named.elements) {
+          const name = (element.propertyName ?? element.name).text;
+          if (to) module.imported.set(element.name.text, { file: to, name });
+          else if (element.name.text !== name) module.imported.set(element.name.text, { file, name });
+        }
+      } else if (ts.isVariableStatement(statement)) {
+        for (const declaration of statement.declarationList.declarations) module.declared.set(declaration.name.getText(), declaration);
+      } else if (ts.isExportAssignment(statement)) {
+        module.declared.set('default', statement);
+      } else if (ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) {
+        const fallback = statement.modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.DefaultKeyword);
+        if (statement.name) module.declared.set(statement.name.text, statement);
+        if (fallback) module.declared.set('default', statement);
+      } else if (!ts.isInterfaceDeclaration(statement) && !ts.isTypeAliasDeclaration(statement)) module.runs.push(statement);
+    }
+  }
+
+  const live = new Set<ts.Node>(), queue: { file: string; node: ts.Node }[] = [], loaded = new Set<string>();
+  const enter = (file: string, node: ts.Node) => { if (!live.has(node)) { live.add(node); queue.push({ file, node }); } };
+  const load = (file: string) => {
+    if (loaded.has(file)) return;
+    loaded.add(file);
+    const module = modules.get(file)!;
+    for (const statement of module.runs) enter(file, statement);
+    for (const next of module.loads) load(next);
+  };
+  const use = (file: string, name: string, seen = new Set<string>()) => {
+    const module = modules.get(file)!;
+    if (seen.has(`${file} ${name}`)) return;
+    seen.add(`${file} ${name}`);
+    const own = module.declared.get(name), from = module.imported.get(name);
+    if (own) enter(file, own);
+    else if (from && from.name !== '*') use(from.file, from.name, seen);
+    else if (!from) for (const star of module.stars) use(star, name, seen);
+  };
+  /** The names taken from `import()`: `.then(view => view.Name)` or `const { name } = await`; otherwise any of them. */
+  const taken = (call: ts.CallExpression, all: Iterable<string>) => {
+    const then = call.parent, run = then.parent;
+    if (ts.isPropertyAccessExpression(then) && then.name.text === 'then' && ts.isCallExpression(run)) {
+      const made = run.arguments[0];
+      if (made && ts.isArrowFunction(made) && ts.isPropertyAccessExpression(made.body) && made.body.expression.getText() === made.parameters[0]?.name.getText()) return [made.body.name.text];
+    }
+    if (ts.isAwaitExpression(then) && ts.isVariableDeclaration(run) && ts.isObjectBindingPattern(run.name)) return run.name.elements.map(element => (element.propertyName ?? element.name).getText());
+    return [...all];
+  };
+  load('src/app/main.tsx');
+  for (const [file, module] of modules) if (!file.startsWith('src/app/')) { load(file); for (const node of module.declared.values()) enter(file, node); }
+  for (const { file, node } of queue) {
+    const walk = (child: ts.Node) => {
+      if (ts.isTypeNode(child)) return;
+      if (ts.isCallExpression(child) && child.expression.kind === ts.SyntaxKind.ImportKeyword) {
+        const to = target(file, child.arguments[0]);
+        if (to) { load(to); for (const name of taken(child, modules.get(to)!.declared.keys())) use(to, name); }
+      }
+      if (ts.isIdentifier(child) && !writes(child)) {
+        const parent = child.parent;
+        // `thing.name` uses `name` only where `thing` is a whole file.
+        if (ts.isPropertyAccessExpression(parent) && parent.name === child) {
+          const whole = ts.isIdentifier(parent.expression) ? modules.get(file)!.imported.get(parent.expression.text) : undefined;
+          if (whole?.name === '*') use(whole.file, child.text);
+        } else use(file, child.text);
+      }
+      ts.forEachChild(child, walk);
+    };
+    walk(node);
+  }
+  return live;
+}
+
+/** A function or constant declared inside another, such as a handler, has its name used somewhere in that one. */
+function wired(node: ts.Node): boolean {
+  let top = node;
+  while (top.parent && !ts.isSourceFile(top.parent) && !(ts.isVariableDeclaration(top) && ts.isVariableStatement(top.parent.parent) && ts.isSourceFile(top.parent.parent.parent))) top = top.parent;
+  for (let inner = node; inner !== top && inner.parent !== top; inner = inner.parent) {
+    const name = ts.isFunctionDeclaration(inner) ? inner.name
+      : (ts.isArrowFunction(inner) || ts.isFunctionExpression(inner)) && ts.isVariableDeclaration(inner.parent) ? inner.parent.name : undefined;
+    if (!name || !ts.isIdentifier(name)) continue;
+    let used = false;
+    const look = (child: ts.Node) => { if (ts.isIdentifier(child) && child !== name && child.text === name.text && !writes(child)) used = true; else if (!used) ts.forEachChild(child, look); };
+    look(top);
+    if (!used) return false;
+  }
+  return true;
 }
 
 interface Source { file: string; text: string }
@@ -255,29 +372,20 @@ function windowSources(): Source[] {
 
 /** The requests the window makes. */
 export function scanRequests(sources: Source[]): Request[] {
-  const trees = sources.map(({ file, text }) => ({ file, tree: ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, /x$/.test(file) ? ts.ScriptKind.TSX : ts.ScriptKind.TS) }));
-  const walk = (node: ts.Node, visit: (node: ts.Node) => void) => { visit(node); ts.forEachChild(node, child => walk(child, visit)); };
-  const used = new Set<string>(), imports = new Map<string, string[]>(), calls: { file: string; call: ts.CallExpression }[] = [];
-  for (const { file, tree } of trees) walk(tree, node => {
-    if (ts.isIdentifier(node) && !ts.isImportSpecifier(node.parent) && !ts.isExportSpecifier(node.parent)) {
-      const declared = (ts.isFunctionDeclaration(node.parent) || ts.isClassDeclaration(node.parent) || ts.isVariableDeclaration(node.parent)) && node.parent.name === node;
-      if (!declared) used.add(node.text);
-    }
-    const from = ts.isImportDeclaration(node) || ts.isExportDeclaration(node) ? node.moduleSpecifier
-      : ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword ? node.arguments[0] : undefined;
-    if (from && ts.isStringLiteral(from) && from.text.startsWith('.')) {
-      const base = resolve(projectRoot, dirname(file), from.text);
-      const found = ['', '.ts', '.tsx'].map(end => base + end).find(path => /\.\w+$/.test(path) && existsSync(path));
-      if (found) imports.set(file, [...imports.get(file) ?? [], relative(projectRoot, found)]);
-    }
-    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && senders.has(node.expression.text) && node.arguments.length) calls.push({ file, call: node });
-  });
-  const reached = new Set(['src/app/main.tsx']);
-  for (const file of reached) for (const next of imports.get(file) ?? []) reached.add(next);
-  return calls
-    .filter(({ file }) => !file.startsWith('src/app/') || reached.has(file))
-    .filter(({ call }) => { const name = owner(call); return !name || used.has(name); })
-    .flatMap(({ file, call }) => variants(call).map(found => ({ file, ...found })));
+  const trees = new Map(sources.map(({ file, text }) => [file, ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, /x$/.test(file) ? ts.ScriptKind.TSX : ts.ScriptKind.TS)]));
+  const found: Request[] = [];
+  const live = reach(trees);
+  for (const [file, tree] of trees) {
+    const walk = (node: ts.Node, running: boolean) => {
+      const runs = running || live.has(node);
+      if (runs && ts.isCallExpression(node) && ts.isIdentifier(node.expression) && senders.has(node.expression.text) && node.arguments.length && wired(node)) {
+        found.push(...variants(node).map(request => ({ file, ...request })));
+      }
+      ts.forEachChild(node, child => walk(child, runs));
+    };
+    walk(tree, false);
+  }
+  return found;
 }
 
 // The check
@@ -357,4 +465,24 @@ test('the scan follows the ways the window writes a request, and only code that 
   // A function nothing calls, and a file nothing imports.
   assert.deepEqual(page("export function Page() {}\nexport const forgotten = () => api('/api/materials');"), []);
   assert.deepEqual(scanRequests([{ file: 'src/app/main.tsx', text: '' }, { file: 'src/app/Orphan.tsx', text: "api('/api/materials');" }]), []);
+});
+
+test('a request counts only while something on the page leads to it', () => {
+  const page = (main: string, view: string) => scanRequests([{ file: 'src/app/main.tsx', text: main }, { file: 'src/app/Trash.tsx', text: view }]).length;
+  const view = "export function Trash() { api('/api/materials'); }";
+  // A view loaded on demand, as the page loads Trash and the reader: taking it off the page leaves the loader behind.
+  const loader = "const Trash = lazyView(() => import('./Trash').then(module => module.Trash));\n";
+  assert.equal(page(`${loader}render(<Trash />);`, view), 1);
+  assert.equal(page(`${loader}render(<p />);`, view), 0);
+  // Its name elsewhere, as a key or a property of something else, is not a use of it.
+  assert.equal(page("import { Trash } from './Trash';\nrender({ Trash: 1 }, menu.Trash, <p Trash />);", view), 0);
+  // An import of a type alone loads nothing.
+  assert.equal(page("import type { Props } from './Trash';\nrender();", "export type Props = {}; api('/api/materials');"), 0);
+  // A handler whose button is gone.
+  const handler = (button: string) => page("import { Trash } from './Trash';\nrender(<Trash />);", `export function Trash() { async function empty() { api('/api/materials'); } return ${button}; }`);
+  assert.equal(handler('<button onClick={empty} />'), 1);
+  assert.equal(handler('<button />'), 0);
+  // Re-exports, a namespace and a default all lead to the request.
+  assert.equal(page("import * as views from './Trash';\nrender(<views.Trash />);", view), 1);
+  assert.equal(page("import Trash from './Trash';\nrender(<Trash />);", `export default ${view.slice(7)}`), 1);
 });

@@ -221,6 +221,8 @@ If you open a folder synced from another device (it has a `package.json` pinning
 
 The app checks for a new build only while it is open: once at launch, then once a day. Nothing runs while it is closed. The check carries nothing about you, your documents or your installation.
 
+What such a check has to ask (**Restart to Update**, or a new version to download) waits while a presentation fills the screen, and Enter answers it with **Later** or **Not Now**. When you choose **Check for Updates...** or **Restart to Update** yourself, the answer comes at once.
+
 The address it asks is this repository's releases, unless `config.json` has an `updateFeed` (https only). A release is an update when its version is higher, or when it is the same version with a higher build number.
 
 What the app does next depends on how it was installed:

@@ -1,0 +1,101 @@
+// A workspace page that hangs or whose process dies. Close and quit still work, a dead page is loaded again, and unsaved
+// text edits are there afterwards. Playwright loses a page whose process died, so that page is read from the main process.
+import { expect, test } from '@playwright/test';
+import { access } from 'node:fs/promises';
+import { join } from 'node:path';
+import { launchApp, nativeCalls, newHome, newProfile, newWorkspace, stubNative } from './support/app.mjs';
+import { hostPid, libraryReady, slow, waitFor, waitForExit } from './support/helpers.mjs';
+import { waitForNoElectron } from './support/processes.mjs';
+
+const change = '1 unsaved change';
+const inWindow = (app, script) => app.evaluate(async ({ BrowserWindow }, code) => {
+  const [window] = BrowserWindow.getAllWindows();
+  if (!window || window.webContents.isLoadingMainFrame()) return null;
+  return { url: window.webContents.getURL(), value: await window.webContents.executeJavaScript(code) };
+}, script).catch(() => null);
+const shows = (app, text) => waitFor(async () => (await inWindow(app, `document.body.innerText.includes(${JSON.stringify(text)})`))?.value, { timeout: 120_000, what: `"${text}" in the window` });
+const crash = app => app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].webContents.forcefullyCrashRenderer(); });
+/** Keep the page busy. Resolves once it is, so that what comes next finds it so. */
+const busy = async (page, milliseconds) => {
+  await page.evaluate(time => { setTimeout(() => { const until = Date.now() + time; while (Date.now() < until); }, 0); }, milliseconds);
+  await new Promise(accept => setTimeout(accept, 300));
+};
+const closeWindow = app => app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].close(); });
+
+const home = newHome('page-gone-home'); // one home, so that the next start finds what was kept
+
+/** The end of a test: whatever is unsaved goes, so that no question keeps the app open. */
+async function leave(app) {
+  await stubNative(app, { messageChoice: 'Leave' }).catch(() => {});
+  await app.close().catch(() => {});
+}
+
+async function start(profile) {
+  const app = await launchApp({ profile, env: { HOME: home } });
+  await stubNative(app, { messageChoice: 'Stay' });
+  const page = await app.firstWindow();
+  await libraryReady(page);
+  return { app, page };
+}
+const openDocument = async page => {
+  await page.getByText('Welcome to OpenDoc').first().click();
+  await page.waitForSelector('canvas', { state: 'attached' });
+};
+async function editText(page) {
+  await openDocument(page);
+  await page.locator('button[data-text-target][aria-label^="Paragraph: A local place"]').first().click({ timeout: slow.timeout });
+  await page.getByRole('button', { name: 'Edit selected text' }).click();
+  const field = page.getByLabel('Text correction');
+  await field.fill((await field.inputValue()).replace('A local place', 'A tiny local place'));
+  await page.keyboard.press('Control+Enter');
+  await expect(page.getByText(change).first()).toBeVisible(slow);
+}
+
+test('a page that hangs does not hold close or quit, and its unsaved edits come back', async () => {
+  test.setTimeout(240_000);
+  const workspace = await newWorkspace('hang');
+  const profile = await newProfile('hang-profile', { defaultWorkspace: workspace });
+  let { app, page } = await start(profile);
+  try {
+    await editText(page);
+    // Slow is not hung: a page busy for a few seconds is still asked about.
+    await busy(page, 2500);
+    await closeWindow(app);
+    await waitFor(async () => (await nativeCalls(app)).messages.length === 1, { what: 'the question' });
+    await expect(page.getByText(change).first()).toBeVisible(slow);
+
+    await busy(page, 60_000); // far longer than the app waits for an answer
+    const child = app.process();
+    await app.evaluate(({ app: electron }) => { setImmediate(() => electron.quit()); });
+    expect(await waitForExit(child, 30_000), app.output.join('').slice(-2000)).toBe(true);
+    expect(await waitForNoElectron(30_000)).toEqual([]);
+    await expect(access(join(workspace, '.opendoc', 'desktop.json'))).rejects.toThrow(); // the service was stopped first
+
+    ({ app, page } = await start(profile));
+    await openDocument(page);
+    await expect(page.getByText(change).first()).toBeVisible(slow);
+  } finally { await leave(app); }
+});
+
+test('a page that died is loaded again, the second time within a minute it is said, and the edits are there', async () => {
+  const profile = await newProfile('gone-profile', { defaultWorkspace: await newWorkspace('gone') });
+  const { app, page } = await start(profile);
+  try {
+    await editText(page);
+    const service = hostPid(app);
+    await crash(app);
+    await shows(app, change);
+    await crash(app);
+    await shows(app, 'stopped twice within a minute');
+    expect((await inWindow(app, '1')).url).toBe('app://shell/crash.html');
+    // "Try again" goes to the library, not back to the page that died; the document still has the edit.
+    await inWindow(app, "document.getElementById('retry').click()");
+    await shows(app, 'Welcome to OpenDoc');
+    await inWindow(app, "location.hash = 'document/welcome'");
+    await shows(app, change);
+    expect(hostPid(app)).toBe(service); // only the page was loaded again
+    // And the window still closes, with its question.
+    await closeWindow(app);
+    await waitFor(async () => (await nativeCalls(app)).messages.length === 1, { what: 'the question' });
+  } finally { await leave(app); }
+});

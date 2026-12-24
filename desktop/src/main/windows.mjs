@@ -7,6 +7,7 @@ import { contextTemplate } from './context-menu.mjs';
 import { displayName } from './identity.mjs';
 import { classifyNavigation, classifyWindowOpen, isPdfViewerFrame, originOf } from './policy.mjs';
 import { openExternal } from './session-policy.mjs';
+import { forgetRestart } from './updater/restart.mjs';
 import { showWhenReady } from './window-show.mjs';
 import { defaultSize, loadWindowState, minimumSize, restoreBounds, saveWindowState } from './window-state.mjs';
 
@@ -109,6 +110,7 @@ function confirmLeaveNow(window) {
   return dialog.showMessageBoxSync(window, leaveOptions) === 0;
 }
 
+const answerMs = 5000; // how long the page may take to say whether it has unsaved edits, before it counts as not answering
 const draftsScript = "(() => { try { return Object.keys(sessionStorage).some(key => key.startsWith('opendoc:text-draft:')); } catch { return false; } })()";
 
 /**
@@ -141,7 +143,7 @@ export class WorkspaceWindow {
       if (this.approved || confirmLeaveNow(window)) {
         event.preventDefault();
         void this.drafts?.forget();
-      }
+      } else forgetRestart(); // "Stay": a later quit is not the restart an update asked for
     });
     window.on('close', event => {
       this.#remember();
@@ -164,18 +166,31 @@ export class WorkspaceWindow {
     void saveWindowState(this.stateFile, { x, y, width, height, maximized: window.isMaximized() }).catch(() => {});
   }
 
+  /** True or false; null when the page does not answer, as one that hangs or has died does not. */
   async hasUnsavedDrafts() {
     const window = this.window;
     if (!window || window.isDestroyed()) return false;
-    try { return await window.webContents.executeJavaScript(draftsScript) === true; } catch { return false; }
+    let timer;
+    const silence = new Promise(accept => { timer = setTimeout(accept, answerMs, null); });
+    try { return await Promise.race([window.webContents.executeJavaScript(draftsScript).then(answer => answer === true), silence]); }
+    catch { return false; }
+    finally { clearTimeout(timer); }
   }
 
   /** Ask if needed, then close the window. Resolves true when the window closed, false when the user stayed. */
   requestClose() {
     if (this.asking) return this.asking;
     const pending = (async () => {
-      if (await this.hasUnsavedDrafts()) {
-        if (!(await confirmLeave(this.window))) return false;
+      const unsaved = await this.hasUnsavedDrafts();
+      if (unsaved === null) {
+        // Such a page answers neither a question nor close(), so the window goes. The copy of its unsaved edits on disk
+        // stays (drafts.mjs), and they are back when the workspace is next opened.
+        this.#remember();
+        if (!this.window.isDestroyed()) this.window.destroy();
+        return true;
+      }
+      if (unsaved) {
+        if (!(await confirmLeave(this.window))) { forgetRestart(); return false; }
         this.approved = true;
         await this.drafts?.forget();
       }

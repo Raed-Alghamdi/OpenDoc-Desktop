@@ -181,7 +181,7 @@ The packages carry no signature of their own that your package manager knows (no
 
 1. Start OpenDoc Desktop: the menu entry, `opendoc-desktop` in a terminal for a package install, or the AppImage file. An AppImage copies its runtime on its first start and after each update, which takes a few seconds: the window is there meanwhile, and says so when it opens your last workspace.
 2. The first time, the window is "Welcome to OpenDoc Desktop". It shows the folder your documents will be kept in, `My OpenDoc` in your Documents folder (under the name your system gives that folder), or `My OpenDoc 2` and so on when that one is taken. Such a folder is a workspace: it holds your documents, themes and templates, and the app opens one at a time.
-   - **Create workspace** creates it there with OpenDoc's own `init` command. It needs no network and no npm: the new folder's `node_modules` is a link to the app's runtime, and its marker file `.opendoc/workspace.json` says `"managed": true`. The window says what is happening; **Cancel** (or Esc, or closing the window) stops it and leaves nothing behind.
+   - **Create workspace** creates it there with OpenDoc's own `init` command. It needs no network and no npm: the new folder's `node_modules` is a link to the app's runtime, and its marker file `.opendoc/workspace.json` says `"managed": true`. The window says what is happening; **Cancel** (or Esc, or closing the window) stops it and leaves nothing behind. Until then **Close Workspace** does nothing and a backup cannot be restored.
    - **Change...** picks another place. An empty folder is used as it is; in a folder with files in it, a new `My OpenDoc` folder is made.
    - **Open existing workspace...** opens a folder that already is one. When `My OpenDoc` in your Documents folder is a workspace (one synced from another device, or one OpenDoc's own command-line setup made in `~/Documents`), **Open it** does that without a folder dialog. [Which workspaces open](#which-workspaces-open) says what happens when its OpenDoc version differs from the app's.
 
@@ -203,6 +203,8 @@ If you open a folder synced from another device (it has a `package.json` pinning
 - Closing the window quits the app. The next start opens the workspace again.
 - Closing the workspace, closing the window or quitting while the page holds an unsaved text draft asks Leave or Stay. Stay keeps the window, the service and the draft.
 - When the workspace folder is renamed, moved or deleted, or its drive is taken out, the app closes the workspace within a few seconds and says so on "Choose a workspace". Nothing is made at the old path. The workspace opens again by itself when the folder is back (**Try again** looks at once); if you moved it, **Open existing workspace...** opens it where it is now. Unsaved text edits are kept, as after a power cut.
+- A window whose page no longer answers (it hangs, or it has stopped) closes after about five seconds without the question, so closing and quitting always work. Unsaved drafts are not removed: they are back when the workspace is next opened.
+- If the page of a workspace stops by itself, the app loads it again, with the unsaved drafts. When it stops a second time within a minute, the screen **OpenDoc stopped** says so, and **Try again** loads it once more.
 - A log out, a crash or a power cut ends the window with no question. A copy of the unsaved drafts is kept in the data folder, and they are back when the workspace is next opened. A save, a discard or Leave removes the copy. Text you were still typing into a field at that instant can be missing.
 
 ## Settings
@@ -223,6 +225,8 @@ If you open a folder synced from another device (it has a `package.json` pinning
 ## Updates
 
 The app checks for a new build only while it is open: once at launch, then once a day. Nothing runs while it is closed. The check carries nothing about you, your documents or your installation.
+
+What such a check has to ask (**Restart to Update**, or a new version to download) waits while a presentation fills the screen, and Enter answers it with **Later** or **Not Now**. When you choose **Check for Updates...** or **Restart to Update** yourself, the answer comes at once. With unsaved text edits you are asked **Leave** or **Stay** before the restart; after **Stay** the app does not restart by itself, and the new version starts the next time you open it.
 
 The address it asks is this repository's releases, unless `config.json` has an `updateFeed` (https only). A release is an update when its version is higher, or when it is the same version with a higher build number.
 

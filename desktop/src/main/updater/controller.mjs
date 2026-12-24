@@ -33,13 +33,14 @@ export class UpdateController {
    * @param options.openExternal (url) => void, opens the system browser
    * @param options.relaunch, quit: the app's relaunch and quit
    * @param options.onChange called when the menu must be rebuilt
+   * @param options.whenNotPresenting () => Promise, resolves when no page of the app fills the screen (presenting.mjs)
    * @param options.onAppImageMoved async (newPath): the AppImage got a new file name, so the opendoc command must follow it
    * @param options.helperLogs async () => lines the macOS swap helper left from the last run (and removes them)
    * @param options.removeLeftovers async () => the names of what earlier updates left beside the app and that is now gone (macOS)
    * Everything else is for tests: platform, env, readText(path), createSchedule.
    */
-  constructor({ config, packaged, allowLoopbackFeed = false, resourcesDir, getVersion, getBuild, createUpdater, show, openExternal, relaunch = () => {}, quit = () => {}, onChange = () => {}, onAppImageMoved = async () => {}, helperLogs = async () => [], removeLeftovers = async () => [], log = () => {}, platform = process.platform, env = process.env, readText = path => readFileSync(path, 'utf8'), scheduleFactory = createSchedule }) {
-    Object.assign(this, { config, packaged, allowLoopbackFeed, resourcesDir, getVersion, getBuild, createUpdater, show, openExternal, relaunch, quit, onChange, onAppImageMoved, helperLogs, removeLeftovers, log, platform, env, readText });
+  constructor({ config, packaged, allowLoopbackFeed = false, resourcesDir, getVersion, getBuild, createUpdater, show, openExternal, relaunch = () => {}, quit = () => {}, onChange = () => {}, onAppImageMoved = async () => {}, helperLogs = async () => [], removeLeftovers = async () => [], whenNotPresenting = async () => {}, log = () => {}, platform = process.platform, env = process.env, readText = path => readFileSync(path, 'utf8'), scheduleFactory = createSchedule }) {
+    Object.assign(this, { config, packaged, allowLoopbackFeed, resourcesDir, getVersion, getBuild, createUpdater, show, openExternal, relaunch, quit, onChange, onAppImageMoved, helperLogs, removeLeftovers, whenNotPresenting, log, platform, env, readText });
     this.schedule = scheduleFactory({ run: () => this.check({ manual: false }), log });
     this.kind = { type: 'inactive', active: false, reason: 'not started' };
     this.base = this.kind; // the install type with the user's switch left out: what a manual check works with
@@ -55,6 +56,7 @@ export class UpdateController {
     this.blocked = null;
     this.ready = null;
     this.installing = false;
+    this.asked = 0; // raised by every offer and install: a question that waited for a presentation to end is then dropped
     this.checking = null;
     this.downloading = null; // the update that is being downloaded
     this.available = null; // { info, reason }: a newer build that this install did not download
@@ -295,10 +297,14 @@ export class UpdateController {
     while (this.checking && this.checkingGeneration !== this.generation) await this.checking; // one dropped by the switch is not joined
     if (!this.checking) {
       this.checkIsManual = manual;
+      this.answerAsked = manual && !quiet; // Settings shows its result in its own row: it asks for no question
       this.checkingGeneration = this.generation;
       this.checking = this.#runCheck().finally(() => { this.checking = null; this.#changed(); });
       this.#changed();
-    } else if (manual) this.checkIsManual = true; // a click that joins a background check wants its answer
+    } else if (manual) {
+      this.checkIsManual = true; // a click that joins a background check wants its answer
+      this.answerAsked ||= !quiet;
+    }
     const mine = this.generation;
     const result = await this.checking;
     if (mine !== this.generation) return { status: 'none' }; // switched off meanwhile: nothing is said
@@ -347,18 +353,21 @@ export class UpdateController {
 
   /** What the user is told. A background check says nothing unless there is something to do. */
   async #report(result, manual) {
+    const unasked = !manual && !this.answerAsked; // a click in the menu that joined a background check asked for its answer
     const installsOnQuit = this.updaterType === 'appimage';
     switch (result.status) {
       case 'downloaded':
         if (installsOnQuit) {
           if (manual) await this.#say('info', 'An update is ready', `${describeInfo(result.info)} has been downloaded. It is installed when you quit OpenDoc Desktop, and the next start runs it.${this.#feedNote()}`);
-        } else await this.#offerRestart(result.info);
+        } else await this.#offerRestart(result.info, { unasked });
         break;
       case 'available': {
         const key = `${describeInfo(result.info)}`;
         if (!manual && (this.updaterType === 'appimage' || this.noticed.has(key))) break; // the launch notice already told the AppImage user
+        const reason = this.blocked?.message ?? 'This update was not downloaded.';
+        if (unasked && !(await this.#waitToAsk(() => this.available && describeInfo(this.available.info) === key))) break;
         this.noticed.add(key);
-        await this.#offerDownloadPage(result.info, this.blocked?.message ?? 'This update was not downloaded.');
+        await this.#offerDownloadPage(result.info, reason, { unasked });
         break;
       }
       case 'up-to-date':
@@ -375,14 +384,28 @@ export class UpdateController {
     return this.show({ type, title, message, detail, buttons: ['OK'], defaultId: 0, cancelId: 0, noLink: true });
   }
 
-  async #offerDownloadPage(info, reason) {
+  /**
+   * Nobody asked for this question, so it waits until no page fills the screen. False when it is not to be asked any more: the
+   * switch went off, the update is no longer the one `current` looks for, or an offer or an install came first (a click in the menu).
+   */
+  async #waitToAsk(current) {
+    const { asked, generation } = this;
+    await this.whenNotPresenting();
+    if (asked !== this.asked || generation !== this.generation || !current()) return false;
+    this.asked++; // here, not at the dialog: another question that waited for the same moment is looked at next
+    return true;
+  }
+
+  /** `unasked`: a background check found it, and then the button that does nothing is the default, for a key meant elsewhere. */
+  async #offerDownloadPage(info, reason, { unasked = false } = {}) {
+    this.asked++;
     const answer = await this.show({
       type: 'info',
       title,
       message: `A new version is available: ${describeInfo(info)}`,
       detail: reason,
       buttons: ['Open the Release Page', 'Not Now'],
-      defaultId: 0,
+      defaultId: unasked ? 1 : 0,
       cancelId: 1,
       noLink: true,
     });
@@ -394,9 +417,11 @@ export class UpdateController {
     return this.feedLabel ? `\n\nThis update comes from ${this.feedLabel}, the update address set in config.json. Install it only if you set that address.` : '';
   }
 
-  async #offerRestart(info) {
+  async #offerRestart(info, { unasked }) {
+    if (unasked && !(await this.#waitToAsk(() => this.ready && !this.installing && describeInfo(this.ready.info) === describeInfo(info)))) return;
     if (this.offering) return;
     this.offering = true;
+    this.asked++;
     try {
       const mac = this.updaterType === 'mac';
       const answer = await this.show({
@@ -405,7 +430,7 @@ export class UpdateController {
         message: `A new version is ready: ${describeInfo(info)}`,
         detail: `It has been downloaded and checked. OpenDoc Desktop restarts to install it.${mac ? '' : ' Your system asks for your password, because the app is installed for all users.'}${this.#feedNote()}`,
         buttons: ['Restart to Update', 'Later'],
-        defaultId: 0,
+        defaultId: unasked ? 1 : 0,
         cancelId: 1,
         noLink: true,
       });
@@ -419,6 +444,7 @@ export class UpdateController {
   async restartToUpdate() {
     if (!this.ready || this.installing || !this.updater?.installDownloaded) return { outcome: 'none' };
     this.installing = true;
+    this.asked++;
     this.#changed();
     let result;
     try { result = await this.updater.installDownloaded(); }

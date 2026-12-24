@@ -277,7 +277,7 @@ Tests of a packaged app (the updater specs against a real package, the AppImage 
 | `opening-window.mjs` | The workspace's window before the workspace is open, at launch: when it comes, what it says meanwhile, who goes on in it (see [The window at launch](#the-window-at-launch)). Tested without Electron. |
 | `policy.mjs` | The rules above as pure functions (tested without Electron). |
 | `config.mjs`, `desktop-record.mjs`, `lock.mjs`, `service-session.mjs`, `window-state.mjs` | The files the app reads and writes, each with its own tests. |
-| `presenting.mjs` | What presenting needs of the main process: the display stays awake while a page fills the screen, and the Present menu item counts as the user's own action. |
+| `presenting.mjs` | What presenting needs of the main process: the display stays awake while a page fills the screen, the Present menu item counts as the user's own action, and a question the updater asks by itself can wait until no page fills the screen. |
 | `menu.mjs`, `about.mjs` | The application menu and the About dialog. The menu items are listed in [Menus](../docs/DESKTOP.md#menus) in the user guide. |
 | `workspace/` | Linking a workspace to the app's OpenDoc, the version table, the upgrade, backups and the AppImage's runtime copy (see [Workspaces and versions](#workspaces-and-versions)). |
 | `report-problem.mjs` | Help > Report a Problem…: the question and the GitHub address, with only checked versions and names in it. |

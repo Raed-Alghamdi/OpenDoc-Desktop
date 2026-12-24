@@ -5,12 +5,14 @@ import { readFileSync } from 'node:fs';
 import { appendFile, mkdir, rename, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { whenNotPresenting } from '../presenting.mjs';
 import { openExternal } from '../session-policy.mjs';
 import { createUpdaterClass } from './classes.mjs';
 import { UpdateController } from './controller.mjs';
 import { macBundleState, readHelperLogs, removeLeftovers } from './mac-install.mjs';
 import { isLoopbackHost, updateConfigIsLoopback } from './feed.mjs';
 import { guardRedirects, guardSession } from './http-guard.mjs';
+import { restartAtQuit } from './restart.mjs';
 import { readTestBuild, testDialogAnswer, testModeAllowed } from '../build-mode.mjs';
 
 /**
@@ -107,10 +109,11 @@ export function createUpdates({ config, getVersion, getBuild, parent, onChange, 
       return window && !window.isDestroyed() ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options);
     },
     openExternal,
-    relaunch: () => app.relaunch(),
+    relaunch: restartAtQuit,
     quit: () => app.quit(),
     onChange,
     onAppImageMoved,
+    whenNotPresenting,
     helperLogs: () => (process.platform === 'darwin' ? readHelperLogs() : Promise.resolve([])),
     removeLeftovers: async () => (process.platform === 'darwin' && app.isPackaged ? removeLeftovers(await macBundleState()) : []),
     log: fileLogger(join(app.getPath('userData'), 'logs')),

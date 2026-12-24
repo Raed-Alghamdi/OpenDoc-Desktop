@@ -125,6 +125,22 @@ check('rpm', () => {
   return `${field(text, 'Version')}-${field(text, 'Release')}`;
 });
 
+// rpm runs the old package's removal script after the new one's install script, so only a posttrans script leaves the command there.
+check('rpm update scripts', () => {
+  if (!rpmName) {
+    if (values['require-rpm']) throw new Error('no .rpm in dist');
+    return 'no .rpm in dist (not required without --require-rpm)';
+  }
+  const scripts = tool('rpm', ['-qp', '--scripts', path.join(dist, rpmName)]);
+  if (scripts === null) {
+    if (values['require-rpm']) throw new Error('rpm is not available to read the package');
+    return 'not read: rpm is not installed';
+  }
+  const posttrans = scripts.split(/^(?=[a-z]+ (?:scriptlet|program))/m).find((part) => part.startsWith('posttrans scriptlet')) ?? '';
+  assert.match(posttrans, /^\s*update-alternatives --install \/usr\/bin\/opendoc-desktop opendoc-desktop \/opt\/opendoc-desktop\/opendoc-desktop \d+/m, 'no posttrans script makes the opendoc-desktop link again');
+  return 'posttrans makes /usr/bin/opendoc-desktop again';
+});
+
 check('AppImage', () => {
   const name = only('.AppImage');
   assert.equal(name, 'opendoc-desktop-x86_64.AppImage');

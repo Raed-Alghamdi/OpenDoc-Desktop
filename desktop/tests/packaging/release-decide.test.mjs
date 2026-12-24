@@ -67,6 +67,47 @@ test('planWatch: an open issue for that version holds the run back, unless it is
   assert.equal(planWatch({ targetVersion: '0.6.1', upstreamVersion: '0.6.2', issues, rehearsal: true }).action, 'merge');
 });
 
+test('planWatch: only the bot’s or the owner’s issue holds the run back, not a stranger’s under the same title', () => {
+  const issue = (author) => [{ number: 7, title: '[upstream-watch] OpenDoc 0.6.2: draft waiting for you', ...(author && { author }) }];
+  const action = (author) => planWatch({ targetVersion: '0.6.1', upstreamVersion: '0.6.2', issues: issue(author), owner: 'owner' }).action;
+  assert.equal(action({ is_bot: false, login: 'stranger' }), 'merge');
+  assert.equal(action({ is_bot: false, login: 'owner' }), 'waiting');
+  assert.equal(action({ is_bot: true, login: 'app/github-actions' }), 'waiting');
+  assert.equal(action(), 'waiting', 'an issue that names no author counts');
+});
+
+test('upstream-watch.yml: all three lookups of an issue by title leave a stranger’s out', () => {
+  const { jobs } = readYaml(path.join(desktop, '..', '.github', 'workflows', 'upstream-watch.yml'));
+  const step = (job, name) => jobs[job].steps.find((each) => each.name === name);
+  const list = step('prepare', 'List the releases and the open issues');
+  // Anyone's issues are in these lists: a short one would let a hundred newer strangers push the watch's own out of it.
+  assert.match(list.run, /gh issue list .*--state open --limit 1000 --json number,title,author /);
+  const fetch = step('prepare', 'Fetch upstream, mirror it and prepare the merge');
+  assert.equal(fetch.env.OWNER, '${{ github.repository_owner }}');
+  assert.match(fetch.run, /--owner "\$OWNER"/);
+  for (const open of [step('finish', 'Open the issue'), step('electron', 'Open the issue')]) {
+    assert.equal(open.env.OWNER, '${{ github.repository_owner }}');
+    assert.match(open.run, /gh issue list .*--limit 1000 /);
+    assert.match(open.run, /--json number,title,author --jq 'map\(select\(\.title == env\.TITLE and \(\.author\.is_bot != false or \.author\.login == env\.OWNER\)\)\)/);
+  }
+});
+
+test('every upload of a release run replaces what an earlier try left, or Re-run failed jobs stops at the name', () => {
+  // The daily job calls all three, and each has steps after its upload that can fail.
+  for (const file of ['desktop.yml', 'verify.yml', 'aur-bump.yml']) {
+    const { jobs } = readYaml(path.join(desktop, '..', '.github', 'workflows', file));
+    const uploads = Object.values(jobs).flatMap((job) => job.steps ?? []).filter((each) => each.uses?.startsWith('actions/upload-artifact@'));
+    assert.ok(uploads.length, `${file} uploads something`);
+    for (const each of uploads) assert.equal(each.with.overwrite, true, `${file}: ${each.with.name}`);
+  }
+});
+
+test('upstream-watch.yml: the candidate is named after the run and its try', () => {
+  const { jobs } = readYaml(path.join(desktop, '..', '.github', 'workflows', 'upstream-watch.yml'));
+  const fetch = jobs.prepare.steps.find((each) => each.id === 'prepare');
+  assert.match(fetch.run, /--run-id "\$GITHUB_RUN_ID" --attempt "\$GITHUB_RUN_ATTEMPT"/);
+});
+
 const green = { verify: 'success', desktop: 'success', minorPublished: true };
 const row = (input) => decideRelease({ version: '0.6.2', build: 1, ...green, ...input });
 const shape = (decision) => ({ outcome: decision.outcome, release: decision.release, publish: decision.publish, promote: decision.promote, fail: decision.fail });

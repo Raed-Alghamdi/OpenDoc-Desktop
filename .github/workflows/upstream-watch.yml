@@ -11,6 +11,7 @@ name: Upstream watch
 #   desktop  desktop.yml on the candidate: every installer, the smoke tests and a DRAFT release desktop-v<version>-<build>.
 #   finish   decides (desktop/release/decide.mjs). Only when verify and desktop are green does the merge move into the target branch,
 #            by fast-forward. It publishes the draft only if all of these hold: the repository variable DESKTOP_AUTO_PUBLISH is `true`,
+#            the draft is the one this run built (another run of the version replaces it under the same tag),
 #            no newer release is out (this may be an old run that was run again),
 #            it is an upstream patch release, the merge was clean, every check is green, and an earlier release of the same x.y line has
 #            gone out. A new minor, a rebuild, a hand-merged conflict, a red check and a conflict never publish. A published release
@@ -110,7 +111,7 @@ jobs:
         run: |
           set -euo pipefail
           { gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName,isDraft --jq '.[] | select(.isDraft | not) | .tagName'; git tag --list 'desktop-v*'; } | sort -u > "$RUNNER_TEMP/tags.txt"
-          gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --json number,title > "$RUNNER_TEMP/issues.json"
+          gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 1000 --json number,title,author > "$RUNNER_TEMP/issues.json"
           echo "Published releases and tags:"
           cat "$RUNNER_TEMP/tags.txt"
       - name: Fetch upstream, mirror it and prepare the merge
@@ -121,10 +122,11 @@ jobs:
           MODE: ${{ inputs.mode || 'auto' }}
           RETRY: ${{ inputs.retry }}
           ASSUME_MINOR_PUBLISHED: ${{ inputs.assume_minor_published }}
+          OWNER: ${{ github.repository_owner }}
         run: |
           node desktop/release/prepare.mjs --target "$TARGET_BRANCH" --upstream-url "$UPSTREAM_URL" --upstream-branch "$UPSTREAM_BRANCH" \
-            --upstream-ref "$UPSTREAM_REF" --mode "$MODE" --run-id "$GITHUB_RUN_ID" \
-            --tags "$RUNNER_TEMP/tags.txt" --issues "$RUNNER_TEMP/issues.json" \
+            --upstream-ref "$UPSTREAM_REF" --mode "$MODE" --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" \
+            --tags "$RUNNER_TEMP/tags.txt" --issues "$RUNNER_TEMP/issues.json" --owner "$OWNER" \
             --retry "${RETRY:-false}" --assume-minor-published "${ASSUME_MINOR_PUBLISHED:-false}"
       # Upstream's tags are mirrored as they are. Never forced, and never allowed to fail the run.
       - name: Mirror upstream's tags
@@ -235,17 +237,27 @@ jobs:
           git fetch --quiet origin "refs/heads/$CANDIDATE_BRANCH"
           test "$(git rev-parse FETCH_HEAD)" = "$CANDIDATE_SHA"
           git push origin "$CANDIDATE_SHA:refs/heads/$TARGET_BRANCH"
+      # Every run of a version builds under the same tag and replaces the draft that is there, so a run that is run again later may
+      # find another's: the commit the release names says which. One that is not this run's is left as it is, notes and all, and
+      # is not published.
       - name: Write the release notes
+        id: notes
         if: steps.decide.outputs.release != 'none'
         env:
           UPSTREAM_SHA: ${{ needs.prepare.outputs.upstream_sha }}
         run: |
+          built=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json targetCommitish --jq .targetCommitish)
+          if [ "$built" != "$CANDIDATE_SHA" ]; then
+            echo "The release $TAG was built from $built, and this run checked $CANDIDATE_SHA."
+            echo "other=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           node desktop/release/decide.mjs notes --decision "$RUNNER_TEMP/decision.json" --out "$RUNNER_TEMP/release-notes.md" \
             --commit "$CANDIDATE_SHA" --upstream-sha "$UPSTREAM_SHA" --repository "$GITHUB_REPOSITORY"
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/release-notes.md"
       - name: Publish the release
         id: publish
-        if: steps.decide.outputs.publish == 'true' && steps.promote.outcome == 'success'
+        if: steps.decide.outputs.publish == 'true' && steps.promote.outcome == 'success' && steps.notes.outputs.other != 'true'
         continue-on-error: true
         run: |
           # This run may be an old one that was run again: never put an older release in front of one that is out.
@@ -272,6 +284,7 @@ jobs:
           PROMOTE: ${{ steps.promote.outcome }}
           PUBLISH: ${{ steps.publish.outcome }}
           NEWER: ${{ steps.publish.outputs.newer }}
+          OTHER: ${{ steps.notes.outputs.other }}
           OWNER: ${{ github.repository_owner }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           DETAIL: ${{ needs.prepare.outputs.reason }} ${{ needs.prepare.outputs.detail }}
@@ -280,7 +293,7 @@ jobs:
           if [ -n "${DETAIL//[[:space:]]/}" ]; then detail=(--detail "$DETAIL"); fi
           if [ -f "$RUNNER_TEMP/window/window-warnings.md" ]; then detail+=(--window "$RUNNER_TEMP/window/window-warnings.md"); fi
           gh issue list --repo "$GITHUB_REPOSITORY" --state all --limit 1000 --json number,title,state,author > "$RUNNER_TEMP/notices.json" || echo '[]' > "$RUNNER_TEMP/notices.json"
-          node desktop/release/decide.mjs report --decision "$RUNNER_TEMP/decision.json" --promotion "$PROMOTE" --publication "$PUBLISH" --newer "$NEWER" \
+          node desktop/release/decide.mjs report --decision "$RUNNER_TEMP/decision.json" --promotion "$PROMOTE" --publication "$PUBLISH" --newer "$NEWER" --other-build "$OTHER" \
             --out-dir "$RUNNER_TEMP/report" --owner "$OWNER" --run-url "$RUN_URL" --target "$TARGET_BRANCH" \
             --candidate-branch "$CANDIDATE_BRANCH" --issues "$RUNNER_TEMP/notices.json" "${detail[@]}"
           cat "$RUNNER_TEMP/report/issue.md" >> "$GITHUB_STEP_SUMMARY"
@@ -295,8 +308,8 @@ jobs:
           node desktop/release/decide.mjs leftovers --branches "$RUNNER_TEMP/branches.txt" --version "$VERSION" --rehearsal "$REHEARSAL" \
             --own "$CANDIDATE_BRANCH" | while read -r branch; do git push --quiet origin --delete "$branch"; done
       # One issue per outcome that needs the repository owner: a draft waiting, a stop, a red check, and a notice of what published itself. A second
-      # run with the same title adds a comment instead of a second issue. The notice that a version waits for a machine never gets one,
-      # and anyone can open an issue under its title, so only this repository's own, or its owner's, counts as that notice.
+      # run with the same title adds a comment instead of a second issue. The notice that a version waits for a machine never gets one.
+      # Anyone can open an issue under these titles, so only this repository's own, or its owner's, counts.
       - name: Open the issue
         if: steps.report.outputs.issue != 'none'
         env:
@@ -305,7 +318,7 @@ jobs:
           OWNER: ${{ github.repository_owner }}
         run: |
           set -euo pipefail
-          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --json number,title,author --jq 'map(select(.title == env.TITLE and (env.ISSUE != "notice" or .author.is_bot or .author.login == env.OWNER))) | .[0].number // empty')
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 1000 --json number,title,author --jq 'map(select(.title == env.TITLE and (.author.is_bot != false or .author.login == env.OWNER))) | .[0].number // empty')
           if [ -z "$existing" ]; then
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file "$RUNNER_TEMP/report/issue.md"
           elif [ "$ISSUE" != notice ]; then
@@ -376,15 +389,17 @@ jobs:
           node desktop/release/electron-check.mjs --package desktop/package.json --registry "$RUNNER_TEMP/electron.json" \
             --out "$RUNNER_TEMP/electron-issue.md" --owner "$OWNER"
           cat "$RUNNER_TEMP/electron-issue.md" >> "$GITHUB_STEP_SUMMARY"
-      # One issue per title, ever: a closed issue of the same title means the owner has answered for that version.
+      # One issue per title, ever: a closed issue of the same title means the owner has answered for that version. Another person's
+      # issue under it answers nothing.
       - name: Open the issue
         if: steps.check.outputs.behind == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TITLE: ${{ steps.check.outputs.title }}
+          OWNER: ${{ github.repository_owner }}
         run: |
           set -euo pipefail
-          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --limit 1000 --json number,title --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --limit 1000 --json number,title,author --jq 'map(select(.title == env.TITLE and (.author.is_bot != false or .author.login == env.OWNER))) | .[0].number // empty')
           if [ -z "$existing" ]; then
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file "$RUNNER_TEMP/electron-issue.md"
           fi

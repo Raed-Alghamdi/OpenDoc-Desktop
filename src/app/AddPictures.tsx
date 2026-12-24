@@ -36,10 +36,13 @@ export function AddPicturesButton({ documents, connected }: { documents: Documen
 }
 
 export function AddPicturesMenuItem({ documentId, connected }: { documentId: string; connected: boolean }) {
-  return <Menu.Item className="ui-menu-item add-pictures-open" disabled={!connected}
-    onClick={() => openPictures({ documentId, returnFocus: '.reader-actions [aria-label$=" options"]' })}>
-    <Icon name="image" size={16} /><span>Add pictures…</span>
-  </Menu.Item>;
+  return <>
+    <Menu.Item className="ui-menu-item add-pictures-open" disabled={!connected}
+      onClick={() => openPictures({ documentId, returnFocus: '.reader-actions [aria-label$=" options"]' })}>
+      <Icon name="image" size={16} /><span>Add pictures…</span>
+    </Menu.Item>
+    <Menu.Separator className="ui-menu-separator" />
+  </>;
 }
 
 /** The files of a drop, read at once: the browser empties the list when the handler returns. */
@@ -139,6 +142,11 @@ function PictureDialog({ documents, preset, reading, connected }: { documents: D
   const latest = useRef(rows);
   latest.current = rows;
   const taken = useRef<Request | null>(null);
+  const fresh = useRef(false);
+  /** Where the keyboard goes: the document still to choose, the first description still to write, or the file button. */
+  const nextStep = () => form.current?.querySelector<HTMLElement>('[data-picture-document="unset"]:has(~ .add-pictures-rows > li) [role="combobox"]')
+    ?? Array.from(form.current?.querySelectorAll<HTMLInputElement>('[id^="picture-description-"]') ?? []).find(field => !field.value)
+    ?? form.current?.querySelector<HTMLElement>('.add-pictures-choose button') ?? true;
   const notifications = useNotifications();
   const { agents, chosen } = useAgents(true);
   const agentSend = useAgentSend();
@@ -148,11 +156,29 @@ function PictureDialog({ documents, preset, reading, connected }: { documents: D
     if (taken.current === incoming) return;
     taken.current = incoming;
     const added = incoming.files.map(toRow);
+    fresh.current = added.length > 0 && !working.current;
     if (added.length && done) { setRows(added); setDone(false); setWhere(''); } else setRows(previous => [...previous, ...added]);
   }, [incoming, done]);
   useEffect(() => {
     setDocumentId(value => value || incoming.documentId || preset || (documents.length === 1 ? documents[0].id : ''));
   }, [incoming, preset, documents]);
+  // Files chosen or dropped while the dialog is open; on opening, the dialog's own first focus does the same.
+  useEffect(() => {
+    if (!fresh.current || !rows.length) return;
+    fresh.current = false;
+    const target = nextStep();
+    if (target !== true) target.focus();
+  }, [rows]);
+  // A failure is brought into view; with something added, going on with it is the likely next step.
+  const wasBusy = useRef(false);
+  useEffect(() => {
+    const finished = wasBusy.current && !busy;
+    wasBusy.current = busy;
+    const failure = finished ? form.current?.querySelector('[data-status="failed"]') : null;
+    if (!failure) return;
+    failure.scrollIntoView({ block: 'nearest' });
+    form.current?.querySelector<HTMLElement>('[data-picture-continue]')?.focus({ preventScroll: true });
+  }, [busy]);
 
   const owner = documents.find(item => item.id === documentId);
   const name = owner ? documentName(owner) : '';
@@ -160,6 +186,7 @@ function PictureDialog({ documents, preset, reading, connected }: { documents: D
   const usable = rows.filter(row => !row.refused);
   const pending = usable.filter(row => row.status !== 'added');
   const added = usable.filter(row => row.status === 'added');
+  const retry = pending.length > 0 && pending.every(row => row.status === 'failed');
   const change = (key: number, next: Partial<Row>) => setRows(previous => previous.map(row => row.key === key ? { ...row, ...next } : row));
   const close = () => { if (!working.current) publish(null); };
 
@@ -229,11 +256,11 @@ function PictureDialog({ documents, preset, reading, connected }: { documents: D
   return <Dialog.Root open disablePointerDismissal onOpenChange={open => { if (!open) close(); }}>
     <Dialog.Portal>
       <Dialog.Backdrop className="ui-dialog-backdrop" />
-      <Dialog.Popup className="help-dialog create-dialog add-pictures-dialog" finalFocus={finalFocus}>
+      <Dialog.Popup className="help-dialog create-dialog add-pictures-dialog" initialFocus={nextStep} finalFocus={finalFocus}>
         <Dialog.Close render={<Button className="icon-button modal-close" aria-label="Close" disabled={busy} />}><Icon name="close" /></Dialog.Close>
         <Dialog.Title>{done ? `${count(added.length)} added` : 'Add pictures'}</Dialog.Title>
         {done ? <>
-          <Dialog.Description>{added.length === 1 ? 'It is' : 'They are'} in the library of <bdi dir="auto" lang={textLang(name)}>{name}</bdi>, not on a page yet. Your agent can place {added.length === 1 ? 'it' : 'them'}.</Dialog.Description>
+          <Dialog.Description>{added.length === 1 ? 'It is' : 'They are'} in the library of <bdi dir="auto" lang={textLang(name)}>{name}</bdi>, not on a page yet.</Dialog.Description>
           <ul className="add-pictures-added">{added.map(row => <li key={row.key}><Thumbnail file={row.file} /><bdi dir="auto" lang={textLang(row.title)}>{row.title}</bdi></li>)}</ul>
           <h3 className="add-pictures-next">Ask your agent to place {added.length === 1 ? 'it' : 'them'}</h3>
           <div className="create-field"><label htmlFor="picture-where">Where should {added.length === 1 ? 'it' : 'they'} go? <span className="muted">(optional)</span></label>
@@ -252,7 +279,7 @@ function PictureDialog({ documents, preset, reading, connected }: { documents: D
         </> : <>
           <Dialog.Description>{fixedOwner ? <>To <bdi dir="auto" lang={textLang(name)}>{name}</bdi>. </> : ''}PNG or JPEG, up to 50 MB each. They go into the document’s library, not yet onto a page.</Dialog.Description>
           <form ref={form} onSubmit={event => void add(event)} aria-busy={busy} noValidate>
-            {!fixedOwner && <div className="create-field" data-picture-document><span aria-hidden="true">Document</span><div className="purpose-select" inert={busy || added.length > 0 || undefined}>
+            {!fixedOwner && <div className="create-field" data-picture-document={owner ? 'set' : 'unset'}><span aria-hidden="true">Document</span><div className="purpose-select" inert={busy || added.length > 0 || undefined}>
               <SelectControl label="Document" value={owner ? documentId : ''} onValueChange={value => { setDocumentId(value); setMissing(''); }}
                 items={[...(owner ? [] : [{ value: '', label: documents.length ? 'Choose a document' : 'No documents yet' }]), ...documents.map(item => ({ value: item.id, label: `${documentName(item)} · ${formatLabel(documentFormat(item))}` }))]} />
             </div></div>}
@@ -260,11 +287,13 @@ function PictureDialog({ documents, preset, reading, connected }: { documents: D
               {row.refused ? <span className="add-pictures-thumb"><Icon name="image" size={24} /></span> : <Thumbnail file={row.file} />}
               <div className="add-pictures-row">
                 <div className="add-pictures-name"><bdi dir="auto">{row.file.name}</bdi>
-                  <IconButton label={`Remove ${row.file.name}`} disabled={busy || row.status === 'added'} onClick={() => { setRows(previous => previous.filter(item => item.key !== row.key)); form.current?.querySelector<HTMLElement>('.add-pictures-choose button')?.focus(); }}><Icon name="close" size={14} /></IconButton>
+                  {row.status !== 'added' && <IconButton label={`Remove ${row.file.name}`} disabled={busy} onClick={() => { setRows(previous => previous.filter(item => item.key !== row.key)); form.current?.querySelector<HTMLElement>('.add-pictures-choose button')?.focus(); }}><Icon name="close" size={14} /></IconButton>}
                 </div>
+                {row.status === 'failed' && <p className="add-pictures-problem" role="alert"><span className="sr-only">{row.file.name}: </span>Not added. {row.error}</p>}
                 {row.refused ? <p className="add-pictures-problem" role="alert"><span className="sr-only">{row.file.name}: </span>{row.refused}</p>
                   : row.status === 'added' ? <p className="add-pictures-state"><Icon name="check" size={14} />Added</p>
                   : <fieldset disabled={busy}>
+                    <legend className="sr-only">{row.file.name}</legend>
                     <label htmlFor={`picture-title-${row.key}`}>Title</label>
                     <input id={`picture-title-${row.key}`} dir="auto" lang={textLang(row.title)} value={row.title} maxLength={200} required onChange={event => { change(row.key, { title: event.target.value }); setMissing(''); }} />
                     <label htmlFor={`picture-description-${row.key}`}>Short description</label>
@@ -273,7 +302,6 @@ function PictureDialog({ documents, preset, reading, connected }: { documents: D
                     <input id={`picture-alt-${row.key}`} dir="auto" lang={textLang(row.alt)} value={row.alt} placeholder="For someone who cannot see it." onChange={event => change(row.key, { alt: event.target.value })} />
                   </fieldset>}
                 {row.status === 'adding' && <p className="add-pictures-state"><progress aria-label={`Adding ${row.file.name}`} />Adding…</p>}
-                {row.status === 'failed' && <p className="add-pictures-problem" role="alert"><span className="sr-only">{row.file.name}: </span>Not added. {row.error}</p>}
               </div>
             </li>)}</ul>
             <input ref={picker} type="file" hidden accept={pictureAccept} multiple aria-label="Picture files" onChange={event => { choose(event.target.files); event.target.value = ''; }} />
@@ -281,12 +309,13 @@ function PictureDialog({ documents, preset, reading, connected }: { documents: D
               <Button disabled={busy} onClick={() => picker.current?.click()}><Icon name="plus" size={16} />{rows.length ? 'Choose more files…' : 'Choose files…'}</Button>
               {!rows.length && <span className="muted">Or drop them here.</span>}
             </div>
-            {missing && <p className="field-error" role="alert">{missing}</p>}
-            {!connected && <p className="field-error" role="status">Connection lost. What you entered is kept here.</p>}
             <div className="dialog-actions">
-              <Button disabled={busy} onClick={close}>Cancel</Button>
-              {added.length > 0 && !busy && <Button onClick={() => setDone(true)}>Continue with {count(added.length)}</Button>}
-              <Button className="primary" type="submit" focusableWhenDisabled disabled={busy || !connected || !pending.length}>{busy ? 'Adding…' : 'Add'}</Button>
+              {/* Beside the buttons, so that it is in view wherever the rows are scrolled to. */}
+              {missing && <p className="field-error" role="alert">{missing}</p>}
+              {!connected && <p className="field-error" role="status">Connection lost. What you entered is kept here.</p>}
+              <Button disabled={busy} onClick={close}>{added.length ? 'Close' : 'Cancel'}</Button>
+              {added.length > 0 && !busy && <Button data-picture-continue className={retry || !pending.length ? 'primary' : undefined} onClick={() => setDone(true)}>Continue with {count(added.length)}</Button>}
+              {(pending.length > 0 || !added.length) && <Button className={retry && added.length ? undefined : 'primary'} type="submit" focusableWhenDisabled disabled={busy || !connected || !pending.length}>{busy ? 'Adding…' : retry ? 'Try again' : 'Add'}</Button>}
             </div>
           </form>
           <span className="sr-only" role="status">{adding >= 0 ? `Adding ${adding + 1} of ${usable.length}` : ''}</span>

@@ -85,6 +85,7 @@ test.describe.serial('add pictures by hand', () => {
     await open.click();
     await expect(dialog()).toBeVisible();
     await expect(dialog().getByText('Or drop them here.')).toBeVisible();
+    await expect(dialog().getByRole('button', { name: 'Choose files…' })).toBeFocused();
     await expect(dialog().getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
     await shoot(app, page, 'empty');
     await page.keyboard.press('Escape');
@@ -93,6 +94,8 @@ test.describe.serial('add pictures by hand', () => {
     await page.keyboard.press('Enter');
     await dialog().getByLabel('Picture files').setInputFiles([files.harbour, files.heic, files.broken, files.notes]);
     await expect(rows()).toHaveCount(4);
+    // With several documents, choosing one is the next step, and the keyboard is on it.
+    await expect(dialog().getByRole('combobox', { name: 'Document' })).toBeFocused();
     await expect(dialog().getByRole('textbox', { name: 'Title' }).first()).toHaveValue('Harbour at dawn');
     await expect(dialog().getByText('HEIC pictures cannot be used yet. Save it as JPEG first.')).toBeVisible();
     await expect(dialog().getByText('Only PNG and JPEG pictures can be added.')).toBeVisible();
@@ -113,6 +116,11 @@ test.describe.serial('add pictures by hand', () => {
     await expect(rows().filter({ hasText: 'broken.png' }).getByRole('alert')).toContainText('broken.png: Not added.', slow);
     expect(await media()).toEqual(['harbour-at-dawn']);
     expect(await meta('harbour-at-dawn')).toMatchObject({ title: 'Harbour at dawn', description: 'Boats in the harbour', alt: 'Two boats at sunrise', kind: 'image' });
+    // Only the failed one is left to add, so going on is the likely step and Add says what it would do.
+    await expect(dialog().getByRole('button', { name: 'Continue with 1 picture' })).toBeFocused();
+    await expect(dialog().getByRole('button', { name: 'Try again' })).toBeEnabled();
+    await expect(dialog().getByRole('button', { name: 'Remove harbour_at-dawn.png' })).toHaveCount(0);
+    await expect(rows().filter({ hasText: 'broken.png' }).getByRole('alert')).toBeInViewport();
     await shoot(app, page, 'one-failed');
 
     await dialog().getByRole('button', { name: 'Remove broken.png' }).click();
@@ -149,6 +157,9 @@ test.describe.serial('add pictures by hand', () => {
     await expect(dialog().getByRole('combobox', { name: 'Document' })).toHaveCount(0);
     await expect(rows().filter({ hasText: 'holiday' })).toContainText('Folders cannot be added.');
     await expect(dialog().getByRole('textbox', { name: 'Title' }).nth(1)).toHaveAttribute('lang', 'ar');
+    // The document is known, so the first description is next. Each group of fields carries its file's name.
+    await expect(dialog().getByRole('textbox', { name: 'Short description' }).first()).toBeFocused();
+    await expect(dialog().getByRole('group', { name: 'our-office.jpg' })).toBeVisible();
     expect(page.url()).toBe(url);
     await describe(['The office', 'مبنى المركز من الخارج']);
     await shoot(app, page, 'reader-drop');

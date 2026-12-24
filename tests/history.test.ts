@@ -91,6 +91,29 @@ test('history tolerates sync conflict copies and damaged manifests, and prunes a
   } finally { await f.cleanup(); }
 });
 
+test('the first change in months keeps the wording it replaces for 90 more days', async () => {
+  const f = await fixture();
+  try {
+    const time = clock();
+    const store = new HistoryStore(f.root, { now: time.now });
+    const settled = (await store.capture('proof', 'external')).version!;
+    const blobs = resolve(f.root, 'documents/proof/.history/blobs');
+    const age = async () => { for (const name of await readdir(blobs)) await utimes(resolve(blobs, name), new Date(time.now()), new Date(time.now())); };
+    await age();
+    time.advance(120 * day);
+    await writeFile(f.entry, source('<Paragraph id="added">Rewritten in spring.</Paragraph>'));
+    const rewritten = (await store.capture('proof', 'external')).version!;
+    assert.deepEqual((await store.list('proof')).map(item => item.id), [rewritten.id, settled.id]);
+    assert.doesNotMatch(await store.readBlob('proof', (await store.version('proof', settled.id)).files['index.tsx'].hash), /Rewritten in spring/);
+    await age();
+    time.advance(89 * day);
+    assert.equal((await store.prune('proof')).removed, 0);
+    time.advance(2 * day);
+    assert.deepEqual(await store.prune('proof'), { removed: 1, blobs: 1 }, 'It was replaced more than 90 days ago.');
+    assert.deepEqual((await store.list('proof')).map(item => item.id), [rewritten.id]);
+  } finally { await f.cleanup(); }
+});
+
 test('the recorder debounces bursts into one version and ignores feedback, media, and history paths', async () => {
   const f = await fixture();
   try {

@@ -16,6 +16,7 @@ This page is the user guide. The app's package lives in [`desktop/`](../desktop/
 | Start an agent from the app | [Send to Claude Code or Codex](#send-to-claude-code-or-codex) |
 | Know when its work is back | [Notifications](#notifications) |
 | Open a design pack | [Design packs](#design-packs) |
+| Find words in a document | [Find in a document](#find-in-a-document) |
 | Find the menu items | [Menus](#menus) |
 | See what it writes on your disk | [Files the app writes](#files-the-app-writes) |
 | Know the risks it accepts | [Security and trust](#security-and-trust) |
@@ -591,12 +592,25 @@ The app opens the PDF in its own window and brings up your system's print dialog
 
 **File > Export…** (Ctrl+E, or Cmd+E) opens the same Export menu.
 
+## Find in a document
+
+Press `Ctrl+F` (`Cmd+F` on a Mac), or choose **Edit > Find…**, while a document or presentation is open. A bar opens at the top right of the pages with the selected phrase, or your last search, in it.
+
+- The whole document is searched, including pages you have not scrolled to. The bar counts the matches, highlights them on the pages and marks the current one more strongly.
+- `Enter` or **Next match** (`Ctrl+G`) moves on; `Shift+Enter` or **Previous match** (`Ctrl+Shift+G`) goes back. The pages scroll only when the match is out of view.
+- Capital letters, accents and the kind of dash or quote do not matter. In Arabic neither do the short vowels, the tatweel, the form of alef, yaa or taa marbuta, or the kind of digit.
+- Where the exact letters cannot be placed on the page, as in some Arabic lines, the whole line is highlighted. Text that a style sets in capitals is found too, and its whole paragraph is highlighted.
+- The search follows the document as it changes. It reads the document’s text, not the running headers, footers and page numbers, or words inside pictures and charts.
+- `Escape` or **Close find** closes the bar.
+
+The browser edition has the same bar and the same keys.
+
 ## Menus
 
 | Menu | Items |
 |---|---|
 | File | Open Workspace; New Workspace (a new or empty folder, made with the CLI's `init`); Open Recent; Close Workspace (while one is open); Import Design Pack… (a `.opendoc.zip`, while a workspace is open); Reveal Workspace; Workspace Backups…; Quit. |
-| Edit | The standard roles (macOS needs them for copy and paste). |
+| Edit | The standard roles (macOS needs them for copy and paste). In a document, **Find…**, **Find Next** and **Find Previous** (see [Find in a document](#find-in-a-document)). |
 | View | Zoom and full screen only, with no reload and no developer tools. |
 | Help | **Keyboard Shortcuts** (Ctrl+/, ⌘/ on macOS) lists the keys that work in the window; [**Report a Problem…**](#report-a-problem) and **Show Log**; a link to the original project. **About OpenDoc Desktop** shows the version, the build number and commit, and credits the original OpenDoc project with its link. |
 

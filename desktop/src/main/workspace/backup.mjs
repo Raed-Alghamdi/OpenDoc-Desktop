@@ -357,9 +357,10 @@ export async function putText(path, text) {
 const bytesOf = (tree, paths) => paths.reduce((sum, relative) => sum + (tree.get(relative)?.size ?? 0), 0);
 
 /** The temporary files (`.<name>.opendoc-<pid>.part`) a killed restore left beside any path of its plan, at any depth. */
-async function removeTemps(root, plan) {
+async function removeTemps(root, plan, rootReal) {
   const names = new Map(); // folder -> the file names of the plan in it
   for (const key of Object.keys(plan)) for (const relative of plan[key]) {
+    if (!(await assertInside(rootReal, root, relative).then(() => true, () => false))) continue;
     const folder = dirname(join(root, relative));
     if (!names.has(folder)) names.set(folder, new Set());
     names.get(folder).add(basename(relative));
@@ -431,7 +432,7 @@ async function rollback({ root, journal, step }) {
     try { await step({ stage, path: relative }); await assertInside(rootReal, root, relative); await run(); } catch (error) { errors.push(`${relative}: ${error.message}`); }
   };
   const was = { file: new Set([...plan.remove, ...plan.replace]), dir: new Set(plan.rmdirs) }; // what a path was before the restore
-  await removeTemps(root, plan);
+  await removeTemps(root, plan, rootReal);
   // What the restore added goes, the deepest first, unless what is there is what the path held before (the restore had not got to it).
   for (const relative of [...new Set([...plan.add, ...plan.mkdirs])].sort((a, b) => depth(b) - depth(a))) {
     await attempt('rollback-add', relative, async () => {
@@ -454,7 +455,7 @@ async function rollback({ root, journal, step }) {
       await placeAtomically(join(savedRoot, relative), info, join(root, relative));
     });
   }
-  await removeTemps(root, plan);
+  await removeTemps(root, plan, rootReal);
   for (const relative of restored) {
     if (errors.some(message => message.startsWith(`${relative}:`))) continue;
     const [saved, now] = [await describe(join(savedRoot, relative)), await describe(join(root, relative))];
@@ -467,7 +468,9 @@ async function rollback({ root, journal, step }) {
   return later;
 }
 
-const pathsOf = list => Array.isArray(list) ? list.filter(path => typeof path === 'string' && path && !path.split('/').includes('..') && !path.startsWith('/')) : [];
+/** A path below a folder: relative, and never up out of it. */
+const isSafePath = path => typeof path === 'string' && path !== '' && !path.split('/').includes('..') && !path.startsWith('/');
+const pathsOf = list => Array.isArray(list) ? list.filter(isSafePath) : [];
 
 /**
  * What a restore of the backup `name` into `root` would do, without doing anything. The question the user is asked and the
@@ -606,33 +609,73 @@ export async function restoreBackup({ root, dataDir, name, now = new Date(), fre
   return { before: beforeInfo, restored: manifest, replaced: plan.replace.length, added: plan.add.length, removed: plan.remove.length, kept };
 }
 
+// The journal is a file inside the workspace, so it may have come with a folder someone sent. No path in it is used: its `before` is
+// the name of a folder in this device's backups, and the paths of its plan are followed below the workspace only.
+
+const isFolderName = name => typeof name === 'string' && name !== '' && name === basename(name) && !name.startsWith('.');
+const planLists = ['mkdirs', 'replace', 'add', 'remove', 'rmdirs'];
+
+/** The journal's plan and state as `rollback` may use them (only the five lists), or null when one of them is not as a restore writes it. */
+function journalContents({ backup, plan, state }) {
+  if (!isFolderName(backup) || !planLists.every(key => Array.isArray(plan?.[key]) && plan[key].every(isSafePath))) return null;
+  if (state !== undefined && !(Array.isArray(state) && state.every(entry => isSafePath(entry?.path) && (entry.text === null || typeof entry.text === 'string')))) return null;
+  return { backup, plan: Object.fromEntries(planLists.map(key => [key, plan[key]])), state };
+}
+
+/**
+ * `{ name, directory }` of the backup called `name` on this device, when it is one of kind `kind` made of `root`; else null. For a
+ * name read from a file inside a workspace, which may have come with a folder someone sent.
+ */
+export async function ownBackup(dataDir, name, root, kind) {
+  if (!isFolderName(name)) return null;
+  const directory = join(backupsDirectory(dataDir), name);
+  const manifest = await readManifestOf(directory);
+  return manifest?.kind === kind && manifest.source === root ? { name, directory } : null;
+}
+
+/** The folder of the safety copy the journal names, when it is the one a restore of this very folder made and its files are there; else null. */
+async function safetyCopy(root, dataDir, journal) {
+  const directory = (await ownBackup(dataDir, journal?.before, root, 'before-restore'))?.directory;
+  return directory && (await describe(join(directory, copyFolder)))?.type === 'dir' ? directory : null;
+}
+
+function needDataDir(dataDir) {
+  if (typeof dataDir !== 'string' || !dataDir) throw new TypeError('The data folder is needed to know which safety copy is this workspace’s.');
+}
+
 /**
  * A restore that was interrupted (the app or the machine stopped) leaves `.opendoc/restore-journal.json`. Roll it back from the
- * safety copy, so the workspace is as it was before the restore. Resolves null when there is no journal, or
- * `{ message, kept }` after a rollback (`kept`: the backup of what was changed since, or null); throws a BackupError when the rollback cannot be completed (the journal and the safety copy are kept).
+ * safety copy in `dataDir`, so the workspace is as it was before the restore. Resolves null when there is no journal, or
+ * `{ message, kept }` after a rollback (`kept`: the backup of what was changed since, or null); throws a BackupError when the
+ * journal is not one a restore wrote ('journal-damaged'), has no safety copy of this workspace here ('journal-orphan'), or the
+ * rollback cannot be completed ('rollback-failed'). Nothing is deleted, copied or written for the first two.
  */
-export async function recoverRestore({ root, step = async () => {} }) {
+export async function recoverRestore({ root, dataDir, step = async () => {} }) {
+  needDataDir(dataDir);
   let text;
   try { text = await readFile(journalFile(root), 'utf8'); } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
   let journal;
   try { journal = JSON.parse(text); } catch { throw new BackupError('journal-damaged', `${journalFile(root)} is damaged, so the app cannot tell how to undo an interrupted restore. The safety copies are in the backups folder; nothing was changed.`); }
-  if (!journal?.plan || typeof journal.beforeDirectory !== 'string') throw new BackupError('journal-damaged', `${journalFile(root)} is not a restore journal, so the app cannot undo an interrupted restore. Nothing was changed.`);
-  if (!(await describe(join(journal.beforeDirectory, copyFolder)))) throw new BackupError('journal-orphan', `A restore of this workspace was interrupted, and its safety copy (${journal.beforeDirectory}) is not there, so it cannot be undone automatically. The journal is ${journalFile(root)}; nothing was changed.`);
-  const later = await rollback({ root, journal, step });
-  return { kept: later, message: `A restore of this workspace from the backup ${journal.backup} was interrupted. The app undid it: the workspace is as it was before the restore began.${keptWords(later)}` };
+  const contents = journal?.plan ? journalContents(journal) : null;
+  if (!contents) throw new BackupError('journal-damaged', `${journalFile(root)} is not a restore journal, so the app cannot undo an interrupted restore. Nothing was changed.`);
+  const beforeDirectory = await safetyCopy(root, dataDir, journal);
+  if (!beforeDirectory) throw new BackupError('journal-orphan', `A restore of this workspace was interrupted, and the safety copy of this folder is not among the backups on this device, so it cannot be undone automatically. If the folder was renamed or moved since, put it back as it was and open it again. The journal is ${journalFile(root)}; nothing was changed.`);
+  const later = await rollback({ root, journal: { ...contents, beforeDirectory }, step });
+  return { kept: later, message: `A restore of this workspace from the backup ${contents.backup} was interrupted. The app undid it: the workspace is as it was before the restore began.${keptWords(later)}` };
 }
 
 /**
  * The way forward when `recoverRestore` cannot finish: set the journal aside so the workspace can be opened and is never rolled
- * back later over edits the user makes from here on. The journal moves into the safety copy's folder (or, when that is gone or
- * the journal is unreadable, to `.opendoc/restore-journal.abandoned-<time>.json`); nothing else is touched, and the safety copy
- * is kept. Resolves `{ directory }`, the folder that holds the files as they were before the restore (null when unknown).
+ * back later over edits the user makes from here on. The journal moves into the safety copy's folder (or, when this workspace has
+ * none or the journal is unreadable, to `.opendoc/restore-journal.abandoned-<time>.json`); nothing else is touched, and the safety
+ * copy is kept. Resolves `{ directory }`, the folder that holds the files as they were before the restore (null when unknown).
  */
-export async function abandonRestore({ root, now = new Date() }) {
+export async function abandonRestore({ root, dataDir, now = new Date() }) {
+  needDataDir(dataDir);
   let text;
   try { text = await readFile(journalFile(root), 'utf8'); } catch (error) { if (error.code === 'ENOENT') return { directory: null }; throw error; }
   let directory = null;
-  try { const journal = JSON.parse(text); if (typeof journal?.beforeDirectory === 'string' && await describe(journal.beforeDirectory)) directory = journal.beforeDirectory; } catch { /* unreadable: kept beside the workspace's own files */ }
+  try { directory = await safetyCopy(root, dataDir, JSON.parse(text)); } catch { /* unreadable: kept beside the workspace's own files */ }
   // Never over an earlier one: two abandons in the same second (or two journals of the same safety copy) each keep their own file.
   const [folder, base] = directory ? [directory, 'abandoned-restore-journal'] : [join(root, '.opendoc'), `restore-journal.abandoned-${stamp(now)}`];
   for (let attempt = 1; ; attempt++) {

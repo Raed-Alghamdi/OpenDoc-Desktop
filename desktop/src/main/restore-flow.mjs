@@ -169,7 +169,7 @@ export class RestoreFlow {
       folders = await snapshotOpendocFolders(root);
       lock = await this.#lock(root);
       await this.#checkInUse(root);
-      const undone = await recoverRestore({ root });
+      const undone = await recoverRestore({ root, dataDir: host.dataDir });
       if (undone?.kept) await this.host.ask('showMessageBox', { type: 'info', title: 'An interrupted restore was undone', message: undone.message, buttons: ['OK'], noLink: true });
       if (fresh) {
         const now = await inspectTarget(root, { manifest: entry.manifest, appVersion: runtime.version, workspaceFormat: runtime.workspaceFormat });

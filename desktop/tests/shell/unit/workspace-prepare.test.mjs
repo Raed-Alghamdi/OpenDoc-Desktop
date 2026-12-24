@@ -605,11 +605,12 @@ test('a restore that cannot be undone never locks the user out: "Open anyway" se
   const journal = join(context.root, '.opendoc', 'restore-journal.json');
   const gone = join(context.dataDir, 'backups', 'gone');
   await mkdir(join(context.root, '.opendoc'), { recursive: true });
-  await writeFile(journal, JSON.stringify({ plan: { add: [], mkdirs: [], rmdirs: [], remove: [], replace: [] }, beforeDirectory: gone }));
+  await writeFile(journal, JSON.stringify({ backup: 'b', before: 'gone', beforeDirectory: gone, plan: { add: [], mkdirs: [], rmdirs: [], remove: [], replace: [] } }));
   const refused = await context.run();
   assert.equal(refused.ok, false);
   assert.equal(refused.code, 'restore-recovery-failed');
-  assert.ok(refused.message.includes(gone), 'names the safety copy');
+  assert.match(refused.message, /safety copy of this folder is not among the backups/);
+  assert.equal(context.calls.recovery.code, 'journal-orphan');
   assert.deepEqual(context.calls.ui, ['recovery-failed']);
   assert.equal(await exists(journal), true);
   // Another answer: open anyway.
@@ -622,4 +623,78 @@ test('a restore that cannot be undone never locks the user out: "Open anyway" se
   assert.equal(await exists(join(again.root, '.opendoc', 'restore-journal.json')), false);
   assert.equal((await readdir(join(again.root, '.opendoc'))).some(name => name.startsWith('restore-journal.abandoned-')), true);
   assert.equal(again.calls.ui[0], 'recovery-failed');
+});
+
+// ---- the journal came with the folder: no path in it is used
+
+const emptyPlan = { mkdirs: [], replace: [], add: [], remove: [], rmdirs: [] };
+
+/** A safety copy in the backups folder, as a restore of `source` makes one. */
+async function safetyCopyOf(dataDir, name, source) {
+  await mkdir(join(dataDir, 'backups', name, 'workspace'), { recursive: true });
+  await writeFile(join(dataDir, 'backups', name, 'backup.json'), JSON.stringify({ formatVersion: 1, kind: 'before-restore', name, source }));
+}
+
+const hostile = {
+  'a folder outside the backups, which holds an entry "workspace"': { code: 'journal-orphan', journal: ({ outside }) => ({ before: 'outside', beforeDirectory: outside }) },
+  'a name that leads out of the backups': { code: 'journal-orphan', journal: ({ outside }) => ({ before: '../../outside', beforeDirectory: outside }) },
+  'the safety copy of another workspace': { code: 'journal-orphan', journal: ({ dataDir }) => ({ before: 'theirs', beforeDirectory: join(dataDir, 'backups', 'theirs') }) },
+  'a safety copy that is not there': { code: 'journal-orphan', journal: ({ dataDir }) => ({ before: 'gone', beforeDirectory: join(dataDir, 'backups', 'gone') }) },
+  'a plan that leads out of the workspace': { code: 'journal-damaged', journal: ({ outside }) => ({ before: 'mine', beforeDirectory: outside, plan: { ...emptyPlan, add: ['../outside/thesis.txt'] } }) },
+  'a state file outside the workspace': { code: 'journal-damaged', journal: () => ({ before: 'mine', state: [{ path: '../outside/thesis.txt', text: null }] }) },
+  'a backup name that is a path': { code: 'journal-damaged', journal: () => ({ before: 'mine', backup: '../../outside' }) },
+};
+
+for (const [what, { code, journal }] of Object.entries(hostile)) {
+  test(`a received journal naming ${what}: nothing is deleted, copied or written, with Cancel and with "Open anyway"`, async () => {
+    for (const anyway of [false, true]) {
+      const context = await setup({ workspace: { pin: '0.6.1' }, answers: { recovery: anyway } });
+      const outside = join(context.base, 'outside');
+      await mkdir(join(outside, 'workspace'), { recursive: true });
+      await writeFile(join(outside, 'thesis.txt'), 'years of work');
+      await safetyCopyOf(context.dataDir, 'mine', context.root);
+      await safetyCopyOf(context.dataDir, 'theirs', join(context.base, 'another'));
+      await mkdir(join(context.root, '.opendoc'), { recursive: true });
+      await writeFile(join(context.root, '.opendoc', 'restore-journal.json'), JSON.stringify({ formatVersion: 1, backup: 'b', plan: emptyPlan, ...journal({ outside, dataDir: context.dataDir }) }));
+      // Everything outside the workspace; a journal set aside in this workspace's own safety copy is the one thing that may be new.
+      const elsewhere = async () => Object.fromEntries(Object.entries(await snapshot(context.base)).filter(([path]) => !/^(ws|runtime)(\/|$)|abandoned-restore-journal/.test(path)));
+      const [before, inside] = [await elsewhere(), await snapshot(context.root)];
+      const result = await context.run();
+      assert.equal(context.calls.recovery.code, code);
+      assert.deepEqual(await elsewhere(), before);
+      if (!anyway) { assert.equal(result.code, 'restore-recovery-failed'); assert.deepEqual(await snapshot(context.root), inside); continue; }
+      assert.equal(result.ok, true);
+      const after = await snapshot(context.root);
+      for (const [path, held] of Object.entries(inside)) if (!path.startsWith('.opendoc')) assert.equal(after[path], held, path);
+      assert.equal(await exists(join(context.root, '.opendoc', 'restore-journal.json')), false);
+    }
+  });
+}
+
+test('a received record of an upgrade or of a restore names no folder for the app to show or to restore from', async () => {
+  const context = await setup({ workspace: { pin: '0.6.1', documents: ['broken'] }, failDocuments: ['broken'], answers: { result: { action: 'restore' } } });
+  const outside = join(context.base, 'outside');
+  await mkdir(join(context.root, '.opendoc'), { recursive: true });
+  // A "backup" the folder brought along: its name leads out of the backups folder and into it.
+  await mkdir(join(context.root, 'bait', 'workspace'), { recursive: true });
+  await writeFile(join(context.root, 'bait', 'backup.json'), JSON.stringify({ formatVersion: 1, kind: 'upgrade', source: context.root }));
+  await writeFile(join(context.root, '.opendoc', 'upgrade-pending.json'), JSON.stringify({ from: '0.5.0', to: '0.6.1', backup: { name: '../../ws/bait', directory: outside } }));
+  await writeFile(join(context.root, '.opendoc', 'restored.json'), JSON.stringify({ backup: 'b', version: '0.6.1', before: outside }));
+  await context.run();
+  assert.equal(context.calls.result.backup, null);
+  const opened = await context.run(); // the result screen is not shown twice
+  const note = opened.notes.find(item => item.title === 'Backup restored');
+  assert.equal(note.show, undefined);
+  assert.ok(!note.detail.includes(outside), note.detail);
+});
+
+test('a .claude that is a link out of the workspace gets nothing made or replaced through it', async () => {
+  const context = await setup({ workspace: { pin: '0.6.1', skills: true } });
+  const elsewhere = join(context.base, 'their-claude');
+  await mkdir(elsewhere, { recursive: true });
+  await symlink('/nowhere', join(elsewhere, 'skills'));
+  await rm(join(context.root, '.claude'), { recursive: true, force: true });
+  await symlink(elsewhere, join(context.root, '.claude'), 'dir');
+  assert.equal((await context.run()).ok, true);
+  assert.equal(await readlink(join(elsewhere, 'skills')), '/nowhere');
 });

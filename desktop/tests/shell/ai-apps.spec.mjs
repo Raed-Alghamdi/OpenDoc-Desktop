@@ -207,7 +207,9 @@ test.describe.serial('first run and the menu', () => {
     const manifest = JSON.parse(await readFile(join(app.dataFolder, 'integrations.json'), 'utf8'));
     expect(Object.keys(manifest.apps)).toEqual(['codex']);
     expect(JSON.parse(await readFile(join(work, 'fake-claude.json'), 'utf8'))).toEqual({ marketplaces: [], plugins: [] });
-    await goBack(page);
+    // The list says so from its first moment, not only once it has loaded again.
+    expect(await page.evaluate(() => { document.getElementById('back').click(); return [...document.querySelectorAll('li.app[data-app="claude"] .badge')].map(item => item.textContent); })).toEqual(['Installed']);
+    await expect(page.locator('#apps')).toBeVisible();
     expect(await badges(row(page, 'claude'))).toEqual(['Installed']);
     expect(await badges(row(page, 'codex'))).toEqual(['Installed', 'Connected']);
   });

@@ -19,6 +19,7 @@ const long = `/home/someone/Documents/Shared with the whole department/2026/Quar
 const claude = {
   id: 'claude', name: 'Claude Code', installed: true, executable: `${long}/bin/claude`, canConnect: true,
   targets: [{ id: 'claude', label: '~/.claude', state: 'available', note: 'The claude command in a terminal uses this folder.' }, { id: 'claude@w', label: `~/.claude-${arabic}`, state: 'connected', managed: true, stale: true, note: 'OpenDoc is set up here.' }],
+  badges: [{ kind: 'installed', text: 'Installed' }, { kind: 'connected', text: 'Connected in 1 of 2 folders' }],
 };
 
 const fake = {
@@ -28,7 +29,7 @@ const fake = {
   'status-info': { title: `Upgrading ${arabic}`, text: 'Copying the workspace to a backup (1,240 of 3,900 files)…' },
   'result-info': { failures: [{ label: `Document ${arabic}`, message: 'تعذر عرض الصفحة 3: the table does not fit on one page.' }, { label: 'Document quarterly-review', message: `Could not read ${long}/documents/quarterly-review/index.tsx` }], to: '0.7.0', backup: { directory: `${long}/.local/share/opendoc-desktop/backups/upgrade-${arabic}-2026-12-24` }, canOpen: true },
   backups: { notices: [`${arabic}: a restore that was interrupted was undone.`], rows: [{ name: `upgrade-${arabic}-20261224-101500`, source: long, time: '2026-12-24T07:15:00Z', from: '0.6.1', to: '0.7.0', kind: 'upgrade', sizeText: '12.4 MB, 310 files' }, { name: 'before-restore-reports-20261201-090000', source: '/home/someone/Reports', time: '2026-12-01T06:00:00Z', kind: 'before-restore', sizeText: '1.1 MB, 42 files' }] },
-  'ai-apps-overview': { apps: [{ ...claude, badges: [{ kind: 'installed', text: 'Installed' }, { kind: 'connected', text: 'Connected in 1 of 2 folders' }] }, { id: 'codex', name: 'Codex', badges: [{ kind: 'broken', text: 'Needs attention' }] }, { id: 'cursor', name: 'Cursor', badges: [{ kind: 'absent', text: 'Not installed' }] }], tryPrompt: 'Make a one-page PDF with OpenDoc: a short memo titled Test.', other: { skillFolder: `${long}/integrations/skills/opendoc`, skillFolderExists: true, command: '/usr/bin/opendoc' } },
+  'ai-apps-overview': { apps: [claude, { id: 'codex', name: 'Codex', badges: [{ kind: 'broken', text: 'Needs attention' }] }, { id: 'cursor', name: 'Cursor', badges: [{ kind: 'absent', text: 'Not installed' }] }], tryPrompt: 'Make a one-page PDF with OpenDoc: a short memo titled Test.', other: { skillFolder: `${long}/integrations/skills/opendoc`, skillFolderExists: true, command: '/usr/bin/opendoc' } },
 };
 const ready = async page => { await page.evaluate(() => document.fonts.ready); };
 /** The one shell window of this launch loads `name`; resolves its page once the script has filled it. */

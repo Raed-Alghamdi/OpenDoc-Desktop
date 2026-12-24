@@ -116,7 +116,9 @@ export class WorkspaceWindow {
   async #create(session) {
     const saved = restoreBounds(await loadWindowState(this.stateFile), screen.getAllDisplays().map(display => display.workArea));
     const { maximized, ...bounds } = saved;
-    const window = new BrowserWindow({ ...defaultSize, ...bounds, minWidth: minimumSize.width, minHeight: minimumSize.height, show: false, title: displayName, backgroundColor: backgroundFor(nativeTheme), webPreferences: secureWebPreferences({ session }) });
+    // The page's clock keeps time while the window is hidden or minimised, so it can say when work is back (notices.mjs).
+    const webPreferences = secureWebPreferences({ session, backgroundThrottling: false });
+    const window = new BrowserWindow({ ...defaultSize, ...bounds, minWidth: minimumSize.width, minHeight: minimumSize.height, show: false, title: displayName, backgroundColor: backgroundFor(nativeTheme), webPreferences });
     this.window = window;
     if (maximized) window.maximize();
     showHidden(window);

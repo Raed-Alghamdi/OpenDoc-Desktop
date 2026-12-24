@@ -1,5 +1,5 @@
 // The shell: which workspace is open, its service, its window and the picker. One workspace at a time.
-import { app, clipboard, dialog, ipcMain, nativeTheme, screen, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, Notification, screen, session, shell } from 'electron';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile, realpath, stat } from 'node:fs/promises';
@@ -15,6 +15,7 @@ import { clearStaleDesktopRecord, inspectDesktopRecord, removeDesktopRecord, wri
 import { appVersion, environment, serviceOrigin } from './identity.mjs';
 import { acquireWorkspaceLock, clearStaleWorkspaceLock, WorkspaceLockError } from './lock.mjs';
 import { installMenu, updateMenuCommands } from './menu.mjs';
+import { createNotifier } from './notices.mjs';
 import { createPackInbox, readPackFile, revealablePackPath } from './pack-import.mjs';
 import { offeredCommands } from './page-commands.mjs';
 import { isShellUrl, originOf } from './policy.mjs';
@@ -817,6 +818,12 @@ export class DesktopShell {
         ? this.appearance.pageStarts(stored) : null;
     });
     handlePage('commands', (current, names) => { this.#setCommands(current, names); });
+    const notify = createNotifier({
+      Notification, config: this.config, focused: () => BrowserWindow.getAllWindows().some(window => window.isFocused()),
+      // A notification can be clicked after another workspace was opened: its document is not the one of that name here.
+      open: (documentId, root) => { this.#focus(); if (documentId && this.current?.root === root) this.#toPage(this.current, 'opendoc:open-document', documentId); },
+    });
+    handlePage('notify', (current, notice) => notify(notice, current.root));
     registerAgentCalls(handlePage, { aiApps: this.aiApps, commandLine: this.commandLine, ask: options => ask('showMessageBox', this.#parent(), options), showAiApps: () => this.#showAiApps() });
     handlePage('show-in-folder', async (current, path) => {
       const real = await revealablePackPath(current.root, path);

@@ -31,6 +31,8 @@ export interface PendingHandoff {
   /** The agent the app started with the prompt; absent for a copied one, and in cards an older version stored. */
   sentTo?: 'claude' | 'codex';
   sentAt?: number;
+  /** Its document was finished while this page or an earlier load of it watched: it is not announced as ready again. */
+  settled?: boolean;
 }
 
 export type HandoffDocument = { id: string; projectId?: string | null; format?: DocumentFormat };
@@ -174,6 +176,13 @@ export function recordHandoff(handoff: PendingHandoff) {
 
 export function dismissHandoff(id: string) {
   savePendingHandoffs(pendingHandoffs().filter(item => item.id !== id));
+}
+
+/** The desktop app's notices have finished with these documents (useWorkNotices.ts). */
+export function markSettled(documentIds: readonly string[]) {
+  const current = pendingHandoffs();
+  const done = (item: PendingHandoff) => !item.settled && documentIds.includes(item.documentId ?? '');
+  if (current.some(done)) savePendingHandoffs(current.map(item => done(item) ? { ...item, settled: true } : item));
 }
 
 /** Work OpenDoc itself adds, such as a duplicate or a restored document, is not the agent's answer. */

@@ -14,6 +14,7 @@ This page is the user guide. The app's package lives in [`desktop/`](../desktop/
 | Know which workspaces it opens | [Which workspaces open](#which-workspaces-open) |
 | Let an agent use OpenDoc | [The `opendoc` command](#the-opendoc-command) and [AI apps](#ai-apps) |
 | Start an agent from the app | [Send to Claude Code or Codex](#send-to-claude-code-or-codex) |
+| Know when its work is back | [Notifications](#notifications) |
 | Open a design pack | [Design packs](#design-packs) |
 | Find the menu items | [Menus](#menus) |
 | See what it writes on your disk | [Files the app writes](#files-the-app-writes) |
@@ -522,6 +523,20 @@ Sending opens the agent in your terminal, in the workspace folder, with the requ
 - **The `opendoc` command.** Before sending, the app checks that `opendoc` will be found. If it is not on your PATH, the app adds the folder of its own command for that one session; on a Mac without the command it offers **Install Command-Line Tool**. When neither works, it says so and you can copy the prompt.
 - **OpenDoc not connected.** Sending works without [connecting the agent](#ai-apps), because the prompt names the workspace's guides. One line under the buttons offers **Connect AI apps…**.
 
+## Notifications
+
+While no OpenDoc window has the focus, the app can tell you that your agent's work is back. Click a notification to bring the window forward and open the document.
+
+| Notification | When |
+| --- | --- |
+| **Report is ready** | A document asked for from **Create with your agent** arrived and is marked **Final**, or rendered without errors and was not touched for two minutes (ten while it is marked **Draft**) |
+| **4 comments resolved in Report** | Every comment you copied or sent together is resolved |
+| **Report was updated** | A document's source changed while you were away, after two quiet minutes. Said once until you have been back; more than three at once are said as one |
+
+A newer notification about a document replaces the older one. Nothing is said about what happens while you are looking at the window, and nothing while the app is closed. The browser edition has none.
+
+To turn them off, set `"notifications": false` in the app's `config.json`. A system without a notification service shows none; the app notes that once in its log.
+
 ## Design packs
 
 A design pack is a `.opendoc.zip` file with themes and templates that one workspace exports and another imports (see [PACKS.md](PACKS.md)). The app opens one in the **Import** dialog, at the review step: the pack's name, what is in it, and what would change. Nothing is installed until you tick the trust box and press **Install**.
@@ -595,7 +610,11 @@ This is what the app puts on your disk. Linux paths follow the XDG variables whe
 
 What the files hold:
 
-- `config.json`: `defaultWorkspace`, `recentWorkspaces` (at most 10, newest first), the update switches (`checkForUpdates` and `updateFeed`, see [Updates](#updates)), `appearance` (`system`, `light` or `dark` for every window; see [App appearance](APPEARANCE.md#one-choice-in-the-desktop-app)) and the keys of other parts of the app. Opening a workspace makes it the default, because the router skill and the agents use the default.
+- `config.json`, which also holds the keys of other parts of the app:
+  - `defaultWorkspace` and `recentWorkspaces` (at most 10, newest first). Opening a workspace makes it the default, because the router skill and the agents use the default.
+  - `checkForUpdates` and `updateFeed`: the update switches, see [Updates](#updates).
+  - `appearance`: `system`, `light` or `dark` for every window, see [App appearance](APPEARANCE.md#one-choice-in-the-desktop-app).
+  - `notifications`: see [Notifications](#notifications).
 - `window-state.json`: size, position and maximised state of the workspace window. A saved position off every connected display is dropped.
 - `logs/workspace-<id>.log`: what the service printed, and when the app started and restarted it. The crash screen and the Help menu link to it.
 - `backups/`: one folder per upgrade or restore (see [Backups](#backups)).

@@ -518,7 +518,7 @@ export class DesktopShell {
     const again = Date.now() - (current.pageDied ?? -Infinity) < 60_000;
     current.pageDied = Date.now();
     console.error(`The workspace page stopped (${reason}).`);
-    if (again) await this.#showCrash(current, 'The page that shows your documents stopped twice within a minute. “Try again” loads it once more, with the edits you had not saved.', { page: true });
+    if (again) await this.#showCrash(current, 'the page stopped twice within a minute', { page: true });
     else {
       const address = current.window.window.webContents.getURL(); // the document that was open, when it was one
       await this.#reload(current, originOf(address) === serviceOrigin ? address : undefined);
@@ -1042,7 +1042,8 @@ export class DesktopShell {
     handle('stop-service', async path => { const result = await this.#stopService(String(path)); return result.ok ? this.openWorkspace(String(path)) : result; });
     handle('show-log', () => { this.#showLog(); return { ok: true }; });
     handle('report-problem', async () => { await this.#reportProblem(); return { ok: true }; });
-    handle('crash-info', () => ({ workspace: this.current?.root ?? '', reason: this.current?.crashed ?? '' }));
+    // Why the service stopped is for the log and the report. That it was the page is said: it can be tried again at once.
+    handle('crash-info', () => ({ workspace: this.current?.root ?? '', pageStopped: Boolean(this.current?.pageCrashed) }));
     handle('retry', async () => {
       const current = this.current;
       if (!current) return { ok: false, message: 'No workspace is open.' };

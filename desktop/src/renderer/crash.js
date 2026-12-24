@@ -3,6 +3,7 @@ const buttons = document.querySelectorAll('button');
 
 void window.opendocShell.crashInfo().then(info => {
   if (info.workspace) pathText(document.getElementById('workspace'), info.workspace);
+  if (info.pageStopped) document.getElementById('summary').textContent = 'The page that shows your documents stopped twice within a minute. “Try again” loads it once more.';
 });
 
 async function run(action) {

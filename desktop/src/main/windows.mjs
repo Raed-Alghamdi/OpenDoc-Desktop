@@ -1,8 +1,9 @@
 // Windows: their security settings, the rules every page in them obeys, the guard for unsaved text edits and the
 // remembered size and position of the workspace window.
-import { BrowserWindow, app, dialog, nativeTheme, screen } from 'electron';
+import { BrowserWindow, Menu, app, dialog, nativeTheme, screen } from 'electron';
 import { fileURLToPath } from 'node:url';
 import { backgroundFor } from './appearance.mjs';
+import { contextTemplate } from './context-menu.mjs';
 import { displayName } from './identity.mjs';
 import { classifyNavigation, classifyWindowOpen, isPdfViewerFrame, originOf } from './policy.mjs';
 import { openExternal } from './session-policy.mjs';
@@ -29,6 +30,12 @@ export function whenShown(window, limitMs = 2000) {
     const timer = setTimeout(accept, limitMs);
     void shown.then(() => { clearTimeout(timer); accept(); });
   });
+}
+
+/** The page's title ends in the product's name, as a browser tab needs it: the window says it once. */
+export function windowTitle(title) {
+  const page = String(title ?? '').replace(/(^| · )OpenDoc$/, '');
+  return page && page !== displayName ? `${page} · ${displayName}` : displayName;
 }
 
 /** Open windows take the new background when the theme changes, whether the app's choice or the system's changed. */
@@ -60,6 +67,11 @@ export function secureWebPreferences(extra = {}) {
 export function guardAllContents(allowedOrigins) {
   app.on('web-contents-created', (_event, contents) => {
     contents.on('will-attach-webview', event => event.preventDefault());
+    // Not sent for a page that handles the right click itself, as the presenter does.
+    contents.on('context-menu', (_event, params) => {
+      const template = contextTemplate(params);
+      if (template.length) Menu.buildFromTemplate(template).popup({ window: BrowserWindow.fromWebContents(contents) ?? undefined });
+    });
 
     const navigation = (event, url) => {
       const verdict = classifyNavigation(url, allowedOrigins(), contents.getURL());
@@ -122,11 +134,14 @@ export class WorkspaceWindow {
     this.window = window;
     if (maximized) window.maximize();
     showHidden(window);
-    window.webContents.on('page-title-updated', (event, title) => { event.preventDefault(); window.setTitle(title && title !== displayName ? `${title} - ${displayName}` : displayName); });
+    window.webContents.on('page-title-updated', (event, title) => { event.preventDefault(); window.setTitle(windowTitle(title)); });
     // Answer the page's own beforeunload prompt (the page registers one only when it could not store a draft):
     // without an answer, Electron ignores close and quit while the page holds one. preventDefault means leave.
     window.webContents.on('will-prevent-unload', event => {
-      if (this.approved || confirmLeaveNow(window)) event.preventDefault();
+      if (this.approved || confirmLeaveNow(window)) {
+        event.preventDefault();
+        void this.drafts?.forget();
+      }
     });
     window.on('close', event => {
       this.#remember();
@@ -162,6 +177,7 @@ export class WorkspaceWindow {
       if (await this.hasUnsavedDrafts()) {
         if (!(await confirmLeave(this.window))) return false;
         this.approved = true;
+        await this.drafts?.forget();
       }
       if (this.window.isDestroyed()) return true;
       this.checked = true;

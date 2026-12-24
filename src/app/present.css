@@ -3,6 +3,7 @@
 .present-stage { position: absolute; inset: 0; overflow: hidden; direction: ltr; outline: none; user-select: none; cursor: default; }
 .present-stage.idle { cursor: none; }
 .present-slide { position: absolute; transform-origin: 0 0; }
+.present-blank { position: absolute; inset: 0; z-index: 2; background: #000; cursor: none; }
 .present-slide .pdf-page { box-shadow: none; background: #000; }
 .present-message { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; margin: 0; padding: 24px; text-align: center; font-size: 16px; line-height: 24px; color: #d6d6d6; }
 .present-counter, .present .ui-button.present-close { position: absolute; z-index: 1; background: #1c1c1ccc; color: #fff; border: 1px solid #ffffff40; border-radius: 8px; }

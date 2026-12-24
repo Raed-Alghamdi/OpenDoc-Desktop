@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { withAppCommand } from './agentPrompts';
 import { AgentSendButton, AgentSetupLine, useAgents, useAgentSend } from './AgentSend';
-import type { AgentApp } from './desktopBridge';
+import { desktopBridge, type AgentApp } from './desktopBridge';
 import { Button, useNotifications } from './ui';
 import { Icon } from './ui/Icon';
 
@@ -15,7 +15,7 @@ export function CommentHandoff({ openCount, prompt, connected = true, onHandedOv
   const { sending, error, send, clear } = useAgentSend();
   const notifications = useNotifications();
   const sendable = agents.length > 0;
-  const text = sendable ? withAppCommand(prompt) : prompt;
+  const text = desktopBridge() ? withAppCommand(prompt) : prompt;
   const count = `${openCount} open ${openCount === 1 ? 'comment' : 'comments'}`;
 
   useEffect(() => { setCopied(false); setSentTo(''); clear(); }, [prompt, openCount]);

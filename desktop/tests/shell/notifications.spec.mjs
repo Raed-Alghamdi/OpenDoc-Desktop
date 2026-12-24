@@ -12,7 +12,7 @@ import { unpackedDir } from './support/paths.mjs';
 
 const shots = process.env.OPENDOC_AGENT_SHOTS;
 const name = 'تقرير الربع Q2';
-const shown = `\u2068${name}\u2069`;
+const shown = `\u200e\u2068${name}\u2069`;
 
 test.describe.serial('say when the work is back', () => {
   let app; let page; let workspace; let profile;
@@ -252,5 +252,22 @@ test.describe.serial('say when the work is back', () => {
     await say();
     expect((await notes()).length).toBe(before + 1);
     expect(app.output.join('')).not.toMatch(/Uncaught|Unhandled/);
+  });
+
+  test('a second start that cannot take the focus adds no notice of the app’s own', async () => {
+    await leave();
+    // As under Wayland: the window is asked forward and the desktop keeps it behind. GNOME says that itself, so a second
+    // notice from the app only doubled it, and in the AppImage a click on the app's one did not raise the window.
+    await app.evaluate(({ BrowserWindow }) => {
+      const prototype = BrowserWindow.prototype;
+      globalThis.__window = { show: prototype.show, focus: prototype.focus };
+      prototype.show = function show() {};
+      prototype.focus = function focus() {};
+    });
+    const before = (await notes()).length;
+    await app.evaluate(({ app: electron }) => { electron.emit('second-instance', {}, ['opendoc-desktop'], '/'); });
+    await page.waitForTimeout(2000);
+    await app.evaluate(({ BrowserWindow }) => Object.assign(BrowserWindow.prototype, globalThis.__window));
+    expect((await notes()).length).toBe(before);
   });
 });

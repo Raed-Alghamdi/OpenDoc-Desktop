@@ -8,6 +8,9 @@ import { readPin } from './workspace/versions.mjs';
 export const defaultName = 'My OpenDoc';
 const holdingPrefix = '.opendoc-new-'; // where a workspace is built, inside the folder it is for
 
+/** Whether `name`, in a folder for a new workspace, is what an interrupted creation left: it does not count, and the next one removes it. */
+export const isLeftover = name => name.startsWith(holdingPrefix);
+
 /** A workspace of this computer, or one that came from another (synced, copied) and has no marker here yet. */
 async function holdsWorkspace(path) {
   try { if ((await stat(join(path, '.opendoc', 'workspace.json'))).isFile()) return true; } catch { /* no marker */ }
@@ -18,7 +21,7 @@ async function holdsWorkspace(path) {
 async function isFree(path) {
   try {
     if (!(await lstat(path)).isDirectory()) return false; // a file, or a link: init refuses both
-    return (await readdir(path)).every(name => name.startsWith(holdingPrefix));
+    return (await readdir(path)).every(isLeftover);
   } catch (error) { return error.code === 'ENOENT'; }
 }
 
@@ -55,7 +58,8 @@ export async function proposeFolder(chosen) {
  * Create a workspace at `target` with `run(folder)` (`opendoc init`, resolving { code, stdout, stderr }). It is built in a
  * private folder inside the target and moved into place when it is complete, so that a creation that fails or is given up
  * (`signal`) leaves the computer as it was. Where that private folder cannot be made (no permission, not an empty folder),
- * `run` gets the target itself and says why in its own words. Resolves what `run` did, or { canceled: true }.
+ * `run` gets the target itself and says why in its own words. Resolves what `run` did (with `problem` when it is this that
+ * failed, in words for a person), or { canceled: true }.
  */
 export async function createFolderWorkspace({ target, run, signal }) {
   if (!(await isFree(target))) return run(target);
@@ -81,7 +85,7 @@ export async function createFolderWorkspace({ target, run, signal }) {
     // `rename` replaces a file without a word, and the folder can be seen while it is made: a sync, or the user, may have used it.
     const there = new Set(await readdir(target));
     const clash = entries.find(entry => there.has(entry));
-    if (clash) return { ...result, code: 1, stderr: `“${clash}” was put into ${target} while the workspace was being made, so it was left as it is and no workspace was made there. Try again.` };
+    if (clash) return { ...result, code: 1, problem: `“\u2068${clash}\u2069” was put into \u2068${target}\u2069 while the workspace was being made, so it was left as it is and no workspace was made there. Try again.` };
     for (const entry of entries) await rename(join(into, entry), join(target, entry));
     done = true;
     // Again: the `init` of an app that was killed runs on for a while, and can write after the first time.
@@ -95,7 +99,7 @@ export async function createFolderWorkspace({ target, run, signal }) {
 
 /** Remove what interrupted creations left in `target`: never anything but our own. */
 async function removeLeftovers(target) {
-  const left = (await readdir(target)).filter(name => name.startsWith(holdingPrefix));
+  const left = (await readdir(target)).filter(isLeftover);
   for (const name of left) await rm(join(target, name), { recursive: true, force: true, maxRetries: 5 });
 }
 

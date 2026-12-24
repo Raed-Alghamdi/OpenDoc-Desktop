@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { presentKey } from '../src/app/presentSlides';
+import { blankKey, presentKey } from '../src/app/presentSlides';
 import { isShortcutsKey, keyNamesOf, shortcutGroups, visibleShortcuts, type ShortcutsKeyEvent } from '../src/app/shortcuts';
 
 const key = (overrides: Partial<ShortcutsKeyEvent> = {}): ShortcutsKeyEvent => ({ key: '/', code: 'Slash', altKey: false, ctrlKey: true, metaKey: false, shiftKey: false, ...overrides });
@@ -41,6 +41,10 @@ test('the keys listed for presenting are the ones the slides answer to', () => {
   const goes = (label: string) => new Set(listed[label].map(key => presentKey(key === 'Space' ? ' ' : key)));
   assert.deepEqual([goes('Next slide'), goes('Previous slide'), goes('First or last slide')], [new Set(['next']), new Set(['previous']), new Set(['first', 'last'])]);
   assert.equal(presentKey('Escape'), undefined, 'the browser or the system ends full screen');
+  for (const key of listed['Black screen, and back']) assert.ok(blankKey({ key, code: '' }), key);
+  // The same keys where an Arabic layout types other letters.
+  assert.ok(blankKey({ key: 'لا', code: 'KeyB' }) && blankKey({ key: 'ز', code: 'Period' }));
+  assert.ok(!blankKey({ key: 'n', code: 'KeyN' }));
 });
 
 test('keys are written as each platform writes them', () => {

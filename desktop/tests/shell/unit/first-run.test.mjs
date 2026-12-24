@@ -114,7 +114,7 @@ test('what appears in the folder while the workspace is being made is not overwr
     return done;
   } });
   assert.notEqual(result.code, 0);
-  assert.match(result.stderr, /was put into .* while the workspace was being made/);
+  assert.match(result.problem, /was put into .* while the workspace was being made/);
   assert.equal(await readFile(join(target, 'package.json'), 'utf8'), 'mine');
   assert.deepEqual(await readdir(target), ['package.json']);
 });

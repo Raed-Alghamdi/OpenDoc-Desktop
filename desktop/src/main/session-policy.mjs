@@ -19,6 +19,32 @@ export function safeFileName(name) {
   return cleaned && cleaned !== '.' && cleaned !== '..' ? cleaned : 'download';
 }
 
+/** Why a file could not be written, for a person. */
+const notSaved = {
+  EACCES: 'You do not have permission to write to that folder.',
+  EPERM: 'You do not have permission to write to that folder.',
+  EROFS: 'That folder is on a disk that can only be read.',
+  ENOSPC: 'There is not enough free space there.',
+};
+
+/** Ask where the copy goes, and ask again for as long as it cannot be written there and the user wants to go on. */
+async function saveCopy(temporary, name, parent) {
+  const show = (method, options) => parent && !parent.isDestroyed() ? dialog[method](parent, options) : dialog[method](options);
+  for (;;) {
+    const choice = await show('showSaveDialog', { title: 'Save a copy', defaultPath: join(app.getPath('downloads'), name) });
+    if (choice.canceled || !choice.filePath) return;
+    try {
+      await rename(temporary, choice.filePath).catch(() => copyFile(temporary, choice.filePath));
+      return;
+    } catch (error) {
+      console.error('Could not save the download:', error.message);
+      // The marks keep an Arabic name from turning the sentence around, and keep its extension at its end.
+      const answer = await show('showMessageBox', { type: 'error', title: 'The copy was not saved', message: `\u200e\u2066${basename(choice.filePath)}\u2069 was not saved.`, detail: notSaved[error.code] ?? error.message, buttons: ['Choose another folder', 'Cancel'], defaultId: 0, cancelId: 1, noLink: true });
+      if (answer.response !== 0) return;
+    }
+  }
+}
+
 /**
  * Downloads end in a save dialog. The file arrives in a temporary place first, then the dialog asks where it goes,
  * and a cancelled dialog throws it away. (Electron's own dialog cannot be answered by a test; this one can.)
@@ -35,10 +61,7 @@ export function handleDownload(item, contents) {
     try {
       if (state !== 'completed') return;
       const parent = blank?.getParentWindow() ?? opened;
-      const options = { title: 'Save a copy', defaultPath: join(app.getPath('downloads'), name) };
-      const choice = parent && !parent.isDestroyed() ? await dialog.showSaveDialog(parent, options) : await dialog.showSaveDialog(options);
-      if (choice.canceled || !choice.filePath) return;
-      await rename(temporary, choice.filePath).catch(() => copyFile(temporary, choice.filePath));
+      await saveCopy(temporary, name, parent);
     } catch (error) {
       console.error('Could not save the download:', error.message);
     } finally {

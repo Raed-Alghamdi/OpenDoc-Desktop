@@ -127,4 +127,12 @@ test.describe.serial('menus', () => {
     expect(dialog.title).toMatch(/new or empty/);
     expect(dialog.defaultPath).toBe(workDir);
   });
+
+  test('New Workspace in a folder with files says so, without a command line', async () => {
+    await setNative(app, { openDialog: { canceled: false, filePaths: [workDir] } });
+    await clickItem(app, ['File', 'New Workspace…']);
+    const said = async () => (await nativeCalls(app)).messages.find(options => options.title === 'Could not create the workspace');
+    await waitFor(async () => Boolean(await said()), { what: 'the refusal' });
+    expect((await said()).message).toBe('That folder already has files. Choose a new or empty folder.');
+  });
 });

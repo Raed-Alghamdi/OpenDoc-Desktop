@@ -8,7 +8,7 @@ import "./handoffs.css";
 import { api } from "./api";
 import { createDocumentPrompt, withAppCommand, type ProjectThemeChoice } from "./agentPrompts";
 import { AgentSendButton, AgentSetupLine, useAgents, useAgentSend } from "./AgentSend";
-import type { AgentApp } from "./desktopBridge";
+import { desktopBridge, type AgentApp } from "./desktopBridge";
 import type { FillPreset } from "./FillTemplateDialog";
 import type { PendingHandoff } from "./pendingHandoffStore";
 import { projectDefaultTheme, type Project } from "../shared/projects";
@@ -118,7 +118,8 @@ export function CreateDocumentDialog({ open, onOpenChange, finalFocus, preset = 
     projectThemes,
     brief,
   });
-  const prompt = sendable ? withAppCommand(basePrompt) : basePrompt;
+  // Also with no agent to start: what is copied may go into an agent app or an editor on a computer without npm.
+  const prompt = desktopBridge() ? withAppCommand(basePrompt) : basePrompt;
   // A changed prompt needs copying again; the step strip and button say so.
   useEffect(() => { setCopied(false); setError(''); agentSend.clear(); }, [prompt]);
 

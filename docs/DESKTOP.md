@@ -200,6 +200,7 @@ If you open a folder synced from another device (it has a `package.json` pinning
 - **File > Close Workspace** (Ctrl+Shift+W, Cmd+Shift+W on macOS) closes the workspace and keeps the app open on "Choose a workspace", with the closed one selected, so Enter opens it again. The next start shows that screen too. Agents keep using the same default workspace.
 - Closing the window quits the app. The next start opens the workspace again.
 - Closing the workspace, closing the window or quitting while the page holds an unsaved text draft asks Leave or Stay. Stay keeps the window, the service and the draft.
+- A log out, a crash or a power cut ends the window with no question. A copy of the unsaved drafts is kept in the data folder, and they are back when the workspace is next opened. A save, a discard or Leave removes the copy. Text you were still typing into a field at that instant can be missing.
 
 ## Settings
 
@@ -357,7 +358,7 @@ It refuses to replace an `opendoc` that is not ours, refuses when the app runs t
 
 ### When another `opendoc` comes first
 
-Agents run whichever `opendoc` comes first on your PATH. At each start the app asks your shell for its PATH (as a login shell and as an interactive one) and looks at the first `opendoc` there, without running it. If it is not this app's command, the app says so once for that file: where it is, what it is when that can be told (an npm package, an older OpenDoc Desktop launcher and the file it points to, a file made by the version manager mise), and to remove or rename it. The app never changes or deletes it. A shell alias or function named `opendoc` is not seen.
+Agents run whichever `opendoc` comes first on your PATH. At each start the app asks your shell for its PATH (as a login shell and as an interactive one) and looks at the first `opendoc` there, without running it. If it is not this app's command, the app says so once for that file: where it is, what it is when that can be told (an npm package, another OpenDoc Desktop launcher and the file it points to, a file made by the version manager mise), and to remove or rename it. The app never changes or deletes it. A shell alias or function named `opendoc` is not seen.
 
 ### Check it
 
@@ -560,7 +561,7 @@ Claude Code's `marketplace remove` also uninstalls its plugins, so the second li
 
 **Create with your agent** and the **Comments** tab can start your agent for you. When the `claude` or `codex` command is on your PATH and a terminal is found, their main button is **Send to Claude Code** or **Send to Codex**. With both agents, the button names the one you used last and the small button beside it offers the other. **Copy prompt** stays beside them. A read-only workspace offers no Send, and the browser edition has none.
 
-Sending opens the agent in your terminal, in the workspace folder, with the request already sent: it starts working at once. The app passes no permission or sandbox option, so the agent asks you what its own settings tell it to ask. The request is the prompt the dialog shows, which tells the agent to run `opendoc` where the workspace's guides say `npx opendoc`; you need no Node or npm.
+Sending opens the agent in your terminal, in the workspace folder, with the request already sent: it starts working at once. The app passes no permission or sandbox option, so the agent asks you what its own settings tell it to ask. The request is the prompt the dialog shows, which tells the agent to run `opendoc` where the workspace's guides say `npx opendoc`; you need no Node or npm. In the app every prompt for creating or for applying comments says so, also the one you copy with no agent installed.
 
 - **Which program.** The first `claude` or `codex` on your login shell's PATH, run as it is. A mise shim is never run; the program mise installed is.
 - **Which terminal (Linux).** `xdg-terminal-exec` when you have it, then `$TERMINAL`, then the first of ghostty, kitty, alacritty, foot, wezterm, gnome-terminal, kgx, konsole, xfce4-terminal and xterm.
@@ -570,7 +571,7 @@ Sending opens the agent in your terminal, in the workspace folder, with the requ
 
 ## Notifications
 
-While no OpenDoc window has the focus, the app can tell you that your agent's work is back. Click a notification to bring the window forward and open the document.
+While no OpenDoc window has the focus, the app can tell you that your agent's work is back. Click a notification to bring the window forward and open the document. On Linux the desktop may keep the window behind the others, also when you open a pack file with the app. GNOME under Wayland then shows its own message that the window is ready; click that one to switch to it.
 
 | Notification | When |
 | --- | --- |
@@ -654,6 +655,7 @@ A presentation has a **Present** button in its toolbar. `F5` (also `Cmd+Shift+En
 | Go on | Right, Down, Space, Enter, Page Down or a click |
 | Go back | Left, Up, Backspace or Page Up |
 | Jump to the first or last slide | Home or End |
+| Black the screen, and bring the slide back | B or the full stop (a clicker's blank button) |
 | Leave | Escape, or the close button that appears with the pointer |
 
 - The pointer and the slide number leave the screen after two seconds without movement. The screen does not sleep while a presentation fills it.
@@ -686,6 +688,8 @@ Where the install updates itself, the Help menu (the app menu on macOS) also has
 
 **Connect AI Apps…** (see [AI apps](#ai-apps)) is the last item of the Help menu. On macOS it sits in the app menu after **Install Command-Line Tool…**.
 
+A right click in a text field offers Cut, Copy, Paste and Select All, and on selected words, Copy.
+
 ## Report a problem
 
 **Help > Report a Problem…**, and **Report this problem…** on the screen that shows when OpenDoc stopped, ask first, then open a new report on this project's GitHub page in your browser. Nothing is sent until you submit it there, and you need a GitHub account.
@@ -701,7 +705,7 @@ This is what the app puts on your disk. Linux paths follow the XDG variables whe
 | What | Where (Linux; macOS) | What it holds |
 |---|---|---|
 | The profile folder | `${XDG_CONFIG_HOME:-$HOME/.config}/opendoc-desktop/`; `~/Library/Application Support/opendoc-desktop/` | `config.json`, `window-state.json` and `logs/` |
-| The data folder | `${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/`; on macOS the same folder as the profile | `backups/`, `runtime/` (an AppImage only), `integrations/` and `integrations.json` |
+| The data folder | `${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/`; on macOS the same folder as the profile | `backups/`, `drafts/`, `runtime/` (an AppImage only), `integrations/` and `integrations.json` |
 | The update cache | `${XDG_CACHE_HOME:-$HOME/.cache}/opendoc-desktop-updater/`; `~/Library/Caches/opendoc-desktop-updater/` | The downloaded installer, under `pending/` |
 | The `opendoc` command | AppImage: `~/.local/bin/opendoc`. macOS: `/usr/local/bin/opendoc` or `~/.local/bin/opendoc`. | A small script (see [The `opendoc` command](#the-opendoc-command)) |
 | Each open workspace | `.opendoc/desktop.json` inside the workspace | Written while the workspace is open, removed when you quit |
@@ -720,6 +724,7 @@ What the files hold:
 - `window-state.json`: size, position and maximised state of the workspace window. A saved position off every connected display is dropped.
 - `logs/workspace-<id>.log`: what the service printed, and when the app started and restarted it. The crash screen and the Help menu link to it.
 - `backups/`: one folder per upgrade or restore (see [Backups](#backups)).
+- `drafts/`: one file per workspace with unsaved text edits, holding the old and new words of the document. It is removed once they are saved or discarded.
 - In a workspace: `.opendoc/workspace-id` (written at its first backup, so that a restore can tell it from another workspace in the same folder) and, after a restore until the workspace is on the app's version again, `.opendoc/restored.json`.
 - `runtime/`: an AppImage's runtime copies and the `current` link. Packages and macOS make none.
 - `integrations/` and `integrations.json`: the stable copy of the plugin files, and the record of what the AI apps screen connected (see [AI apps](#ai-apps)).
@@ -785,6 +790,7 @@ Nothing here is needed by anything else, and nothing runs. Linux paths follow th
 | The app's settings and logs: `config.json` (default workspace, recent workspaces, update switches, notices), `window-state.json`, `logs/` (`workspace-<id>.log`, `updater.log`), and the engine's own files for the app (`Partitions/`, `Crashpad/`, caches) | `${XDG_CONFIG_HOME:-$HOME/.config}/opendoc-desktop/`; `~/Library/Application Support/opendoc-desktop/` | `rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/opendoc-desktop"` |
 | The runtime copy an AppImage made (about 185 MB per build, `runtime/<version>-<build>/`, and the link `runtime/current` that workspaces point at). Packages and macOS make none. | `${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/runtime/` | `rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/runtime"` |
 | The stable copy of the plugin files and the app's record of what it connected, if you connected an AI app (Disconnect removes both) | `.../opendoc-desktop/integrations/` and `integrations.json` in the data folder | `rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/integrations" "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/integrations.json"` |
+| Unsaved text edits that were kept, if any | `.../opendoc-desktop/drafts/` in the data folder | `rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/drafts"` |
 | **Workspace backups**, one folder per upgrade or restore: `backups/<workspace>-<date and time>/` (a `workspace/` copy and `backup.json`). These are your files: look before you delete. | `.../opendoc-desktop/backups/` in the data folder | `ls "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/backups"`, then `rm -rf` the ones you do not need, or the whole folder |
 | The private working folder the AI apps module runs vendor commands from, if you connected an AI app (the last Disconnect removes it) | `.../opendoc-desktop/integrations-work/` in the data folder | `rmdir "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/integrations-work"` |
 | The data folder itself, once it is empty | `${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/` | `rmdir "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop"` |
@@ -812,7 +818,7 @@ The same on Linux, in one block (it keeps your backups; add the last line when y
 
 ```sh
 rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/opendoc-desktop"
-rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/runtime" "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/integrations" "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/integrations-work"
+rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/runtime" "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/drafts" "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/integrations" "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/integrations-work"
 rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/opendoc-desktop-updater"
 grep -q 'opendoc-desktop agent command' ~/.local/bin/opendoc 2>/dev/null && rm ~/.local/bin/opendoc
 rmdir "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop" 2>/dev/null   # works only when backups/ is gone too

@@ -86,6 +86,7 @@ export const shortcutGroups: readonly { title: string; shortcuts: readonly Short
       { label: 'Next slide', keys: ['ArrowRight', 'ArrowDown', 'PageDown', 'Space', 'Enter'], command: 'present' },
       { label: 'Previous slide', keys: ['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'], command: 'present' },
       { label: 'First or last slide', keys: ['Home', 'End'], command: 'present' },
+      { label: 'Black screen, and back', keys: ['B', '.'], command: 'present' },
       { label: 'End the presentation', keys: ['Escape'], command: 'present' },
     ],
   },

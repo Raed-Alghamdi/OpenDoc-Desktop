@@ -100,6 +100,8 @@ export async function main(rawArgs = process.argv.slice(2)) {
     const identity = packageIdentity(await packageMetadata());
     const usage = usageFor(identity.edition);
     const [command, ...args] = parsed.args;
+    // Loaded only for help, as errors.ts is only for a failure.
+    if (!command || command === 'help' || parsed.args.some(arg => arg === '--help' || arg === '-h')) (await import('./app-help')).sayHelpAsApp();
     if (!command || ['--help', '-h', 'help'].includes(command)) {
       // `help --json` is the catalogue of every command; --help --json keeps printing the usage text.
       if (json && command === 'help') console.log(JSON.stringify((await import('./registry')).helpCatalogue(identity.version, identity.edition)));
@@ -187,7 +189,7 @@ export async function main(rawArgs = process.argv.slice(2)) {
     else await dispatch();
   } catch (error) {
     const { message, code, exitCode } = (await import('./errors')).failureOf(error);
-    console.error(message);
+    console.error((await import('./app-help')).inAppWords(message));
     if (json) console.log(JSON.stringify({ ok: false, error: message, code, ...(error instanceof RenderFailure ? { issues: error.issues } : {}) }));
     if (!process.exitCode) process.exitCode = exitCode;
   }

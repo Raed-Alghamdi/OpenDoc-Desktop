@@ -47,6 +47,7 @@ test.describe.serial('hardening', () => {
       notify: 'function',
       onOpenDocument: 'function',
       printFile: 'function',
+      draftsChanged: 'function',
     });
     // Each subscription returns the function that stops it.
     expect(await page.evaluate(() => ['onChange', 'onCommand', 'onHostState', 'onImportPack', 'onAppearance'].map(name => typeof window.opendocDesktop[name](() => {})))).toEqual(['function', 'function', 'function', 'function', 'function']);

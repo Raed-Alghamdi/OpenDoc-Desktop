@@ -20,9 +20,10 @@
 .pack-card-check:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 @media (pointer: coarse) { .pack-card-check input { width: 28px; height: 28px; top: 16px; left: 16px; } }
 
-/* Dialogs. The action row stays in view while a long review scrolls under it. */
-.pack-dialog .dialog-actions { position: sticky; bottom: 0; margin: 24px -32px -32px; padding: 14px 32px 20px; background: var(--popup-surface); border-top: 1px solid var(--line); z-index: 1; }
-@media (max-width: 520px) { .pack-dialog .dialog-actions { margin-inline: -18px; margin-bottom: -24px; padding-inline: 18px; } }
+/* Dialogs. The action row stays in view while a long review scrolls under it. A sticky box stops at the scroller's padding,
+   so it is pulled down over it, or it would float above the bottom edge with text showing under it. */
+.pack-dialog .dialog-actions { position: sticky; bottom: -32px; margin: 24px -32px -32px; padding: 14px 32px 20px; background: var(--popup-surface); border-top: 1px solid var(--line); z-index: 1; }
+@media (max-width: 520px) { .pack-dialog .dialog-actions { bottom: -24px; margin-inline: -18px; margin-bottom: -24px; padding-inline: 18px; } }
 .help-dialog.pack-dialog { width: min(600px, calc(100vw - 32px)); max-width: 600px; padding: 32px; }
 .help-dialog.pack-import-dialog { width: min(720px, calc(100vw - 32px)); max-width: 720px; }
 .pack-dialog h3 { margin: 0 0 8px; font-size: var(--label-size); line-height: var(--label-leading); font-weight: 600; color: var(--ink); }

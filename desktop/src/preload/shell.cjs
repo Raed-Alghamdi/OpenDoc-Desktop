@@ -72,6 +72,13 @@ if (location.protocol === 'app:' && location.host === 'opendoc' && window.top ==
     if (chosen) localStorage.setItem('opendoc-appearance', chosen);
   } catch { /* Without storage the page follows the system, which the app's choice sets. */ }
 
+  // Text edits that were not saved when the last window went away (drafts.mjs) go back where the page looks for them.
+  try {
+    for (const [key, value] of ipcRenderer.sendSync('opendoc:drafts-start')) {
+      if (sessionStorage.getItem(key) === null) sessionStorage.setItem(key, value);
+    }
+  } catch { /* Without storage there is nowhere to put them; the copy on disk stays. */ }
+
   // Each returns the function that stops listening. The listener is called with no arguments (change) or { state }.
   const subscribe = (channel, deliver) => listener => {
     if (typeof listener !== 'function') throw new TypeError('A listener must be a function.');
@@ -117,6 +124,8 @@ if (location.protocol === 'app:' && location.host === 'opendoc' && window.top ==
 
   // What the page has to say while nobody is looking; the main process decides whether it is shown.
   const notify = notice => ipcRenderer.invoke('opendoc:notify', { title: notice?.title, body: notice?.body, documentId: notice?.documentId }).then(() => undefined, () => undefined);
+  // The main process copies the page's unsaved text edits to disk.
+  const draftsChanged = () => ipcRenderer.invoke('opendoc:drafts-changed').then(() => undefined, () => undefined);
   // Opens a PDF the app saved in the workspace's output folder, with the print dialog over it.
   const printFile = path => ipcRenderer.invoke('opendoc:print-file', String(path)).catch(() => 'refused');
 
@@ -136,5 +145,6 @@ if (location.protocol === 'app:' && location.host === 'opendoc' && window.top ==
     notify,
     onOpenDocument: subscribe('opendoc:open-document', (listener, documentId) => listener({ documentId: String(documentId) })),
     printFile,
+    draftsChanged,
   });
 }

@@ -6,6 +6,7 @@ import {
   createSession, createSessionStore, materializeTarget, pendingEdits,
   rebaseSession, redo, sessionForDocument, undo, updateComponent, type EditSession,
 } from './editSession';
+import { desktopBridge } from './desktopBridge';
 
 const drafts = createSessionStore(() => window.sessionStorage);
 const memoryDrafts = new Map<string, EditSession>();
@@ -21,6 +22,7 @@ function readReceipt(id: string): SaveReceipt | undefined {
 function keepReceipt(id: string, receipt?: SaveReceipt) {
   if (receipt) receipts.set(id, receipt); else receipts.delete(id);
   try { if (receipt) sessionStorage.setItem(`opendoc:saved-draft:${id}`, JSON.stringify(receipt)); else sessionStorage.removeItem(`opendoc:saved-draft:${id}`); } catch { /* The current tab retains its receipt. */ }
+  void desktopBridge()?.draftsChanged?.();
 }
 
 /** Draft PDFs and source saves deliberately have separate lifetimes. */
@@ -52,6 +54,7 @@ export function useTextEditing(state: DocumentState, connected: boolean, onState
     setSession(next);
     if (next) { memoryDrafts.set(state.id, next); setPersistenceFailed(!drafts.write(state.id, next)); }
     else { memoryDrafts.delete(state.id); drafts.clear(state.id); setPersistenceFailed(false); }
+    void desktopBridge()?.draftsChanged?.();
     setSaved(false);
   }
 

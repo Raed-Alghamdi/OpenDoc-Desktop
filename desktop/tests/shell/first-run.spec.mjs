@@ -1,7 +1,7 @@
 // The first start, as someone who has never seen the app: the welcome with the folder it offers, the creation that can be
 // given up, the AI app as the second step, and the card that leads to the first document. Scratch HOMEs, stand-in agents.
 import { expect, test } from '@playwright/test';
-import { access, mkdir, readdir, rename, writeFile } from 'node:fs/promises';
+import { access, chmod, mkdir, readdir, rename, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { launchApp, nativeCalls, newHome, newProfile, newWorkspace, readConfig, setNative, stubNative } from './support/app.mjs';
@@ -238,6 +238,28 @@ test('a Documents folder on a disk that does not answer still welcomes, and offe
     await expect(picker.getByRole('heading', { name: 'Welcome to OpenDoc Desktop' })).toBeVisible({ timeout: 15_000 });
     await expect(picker.locator('#folder')).toHaveText(computer.folder);
   } finally { hold.let('look'); await app.close(); }
+});
+
+test('a Documents folder that takes no files says so on the welcome, and another place works', async () => {
+  const computer = await newComputer();
+  const documents = join(computer.home, 'Documents');
+  await mkdir(documents);
+  await chmod(documents, 0o555);
+  const { app, picker } = await computer.launch();
+  try {
+    await picker.getByRole('button', { name: 'Create workspace' }).click();
+    await expect(picker.locator('#message')).toContainText('OpenDoc cannot write to the folder that holds that one', slow);
+    await expect(picker.getByRole('heading', { name: 'Welcome to OpenDoc Desktop' })).toBeVisible();
+    expect(await readdir(documents)).toEqual([]);
+    const elsewhere = join(computer.home, 'elsewhere');
+    await mkdir(join(elsewhere, '.opendoc-new-abc123'), { recursive: true }); // what a creation that was cut off left there
+    await setNative(app, { openDialog: { canceled: false, filePaths: [elsewhere] } });
+    await picker.getByRole('button', { name: 'Change the folder' }).click();
+    await expect(picker.locator('#folder')).toHaveText(elsewhere);
+    await picker.getByRole('button', { name: 'Create workspace' }).click();
+    await waitForOpen(elsewhere);
+    expect((await readdir(elsewhere)).filter(name => name.startsWith('.opendoc-'))).toEqual([]);
+  } finally { await app.close(); await chmod(documents, 0o755); }
 });
 
 test('quitting while the new workspace is being opened is not held up for as long as the opening', async () => {

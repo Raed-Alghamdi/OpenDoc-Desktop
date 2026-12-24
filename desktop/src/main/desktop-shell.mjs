@@ -11,6 +11,7 @@ import { registerAgentCalls } from './agent-launch.mjs';
 import { AiApps, integrationOptions, refreshProblem } from './ai-apps.mjs';
 import { CommandLineTool } from './command-line-tool.mjs';
 import { aiAppsOffered, createConfig, forgetLastWorkspace, forgetWorkspace, markAiAppsOffered, rememberWorkspace, setUpgradeWithoutAsking, startingWorkspace, upgradesWithoutAsking } from './config.mjs';
+import { createDraftKeeper, readDraftsScript } from './drafts.mjs';
 import { createFolderWorkspace, proposeFolder, suggestFolder } from './first-run.mjs';
 import { clearStaleDesktopRecord, removeDesktopRecord, writeDesktopRecord } from './desktop-record.mjs';
 import { appVersion, environment, serviceOrigin } from './identity.mjs';
@@ -38,6 +39,7 @@ import { createUpdates } from './updater/electron.mjs';
 import { prepareAppImageRuntime } from './workspace/appimage-runtime.mjs';
 import { cleanPartials, deleteBackup, inspectBackup, journalName, listBackups, recoverRestore } from './workspace/backup.mjs';
 import { inUseProblem } from './workspace/in-use.mjs';
+import { initFailure, newFolderProblem } from './workspace/new-folder.mjs';
 import { prepareWorkspace } from './workspace/prepare.mjs';
 import { removeCreatedOpendocFolders, snapshotOpendocFolders } from './workspace/created-folders.mjs';
 import { readOnlySupported, readRuntimeInfo } from './workspace/runtime-info.mjs';
@@ -144,7 +146,7 @@ export class DesktopShell {
     // Before anything is opened: a restore the app did not live to finish.
     const interrupted = await this.restore.settleAtStart(settling => early ? early.during({ text: 'Checking a restore that was interrupted.' }, settling) : settling());
     // A disk that does not answer can hold this up for long: the user may have chosen another workspace in the menu, which stays.
-    const chosen = async () => { while (this.opening) await this.openTask?.catch(() => {}); return Boolean(this.current); };
+    const chosen = async () => { while (this.creating || this.opening) await (this.creating?.task ?? this.openTask)?.catch(() => {}); return Boolean(this.current); };
     const result = found && !(await chosen()) && !early.gaveUp && !early.closed ? await this.openWorkspace(last) : undefined;
     if (early?.closed || this.stopped) return; // The window was closed meanwhile, and the app is quitting.
     if (!result?.ok && !(await chosen())) await this.showPicker(result);
@@ -386,6 +388,9 @@ export class DesktopShell {
       await rememberWorkspace(this.config, root);
       current.window = this.#takeEarly(root) ?? new WorkspaceWindow({ session: ses, stateFile: this.windowStateFile });
       await current.window.ready;
+      const { window } = current.window;
+      current.window.drafts = createDraftKeeper({ dataDir: this.dataDir, root, read: () => window.webContents.executeJavaScript(readDraftsScript) });
+      await current.window.drafts.load();
       current.window.closed.then(() => this.#windowClosed(current));
       // A pack that waits goes to the page each time the workspace page has loaded (also after a reload).
       current.window.window.webContents.on('did-finish-load', () => this.#deliverPack());
@@ -498,7 +503,9 @@ export class DesktopShell {
   }
 
   createWorkspace(path) {
-    if (this.creating) return Promise.resolve({ ok: false, message: 'A workspace is already being created. Wait a moment.' });
+    // Said now, not once the folder is made and cannot be opened.
+    const busy = this.creating ? 'A workspace is already being created.' : this.opening ? 'Another workspace is opening.' : this.restore.busy ? 'A backup is being restored.' : null;
+    if (busy) return Promise.resolve({ ok: false, code: 'init-failed', message: `${busy} Wait a moment.` });
     const creating = { abort: new AbortController(), target: resolve(path) };
     this.creating = creating;
     creating.task = this.#create(creating.target, creating.abort.signal).finally(() => { this.creating = null; this.#creationStage(null); });
@@ -507,7 +514,10 @@ export class DesktopShell {
 
   async #create(target, signal) {
     this.#creationStage('preparing', target);
-    await this.#whenRuntimeReady(signal);
+    // Before anything is set up. Giving up also ends the wait for a disk that does not answer.
+    const problem = await Promise.race([newFolderProblem(target), new Promise(accept => signal.addEventListener('abort', () => accept(null), { once: true }))]);
+    if (problem) return { ok: false, code: 'init-failed', message: problem };
+    if (!signal.aborted) await this.#whenRuntimeReady(signal);
     if (signal.aborted) return { ok: false, canceled: true };
     if (this.runtimeProblem) return { ok: false, code: 'runtime-unavailable', message: this.runtimeProblem };
     if (!existsSync(cliPath(this.runtime))) return { ok: false, code: 'no-runtime', message: 'The OpenDoc runtime that comes with the app was not found, so a new workspace cannot be created.' };
@@ -516,7 +526,7 @@ export class DesktopShell {
     try { result = await createFolderWorkspace({ target, signal, run: folder => runCli(this.runtime, ['init', folder, '--no-start', '--json'], { cwd: dirname(folder), signal, group: true }) }); }
     catch (error) { return { ok: false, code: 'init-failed', message: `Creating the workspace failed: ${error.message}` }; }
     if (result.canceled) return { ok: false, canceled: true };
-    if (result.code !== 0) return { ok: false, code: 'init-failed', message: lastLine(result.stderr) || lastLine(result.stdout) || 'Creating the workspace failed.' };
+    if (result.code !== 0) return { ok: false, code: 'init-failed', message: result.problem ?? await initFailure(target, result.stderr || result.stdout) };
     this.created = await realpath(target);
     this.#creationStage('opening', target);
     return this.openWorkspace(target);
@@ -829,7 +839,7 @@ export class DesktopShell {
     const result = await pending;
     if (result.ok || result.canceled) return;
     const remedy = { 'stale-lock': 'Clear stale lock', 'service-running': 'Stop it', 'read-only-unsupported': 'Back to workspaces' }[result.code];
-    const choice = await ask('showMessageBox', this.#parent(), { type: 'error', title: 'Could not open the workspace', message: result.message, buttons: remedy ? [remedy, 'Close'] : ['Close'], defaultId: 0, cancelId: remedy ? 1 : 0, noLink: true });
+    const choice = await ask('showMessageBox', this.#parent(), { type: 'error', title: result.code === 'init-failed' ? 'Could not create the workspace' : 'Could not open the workspace', message: result.message, buttons: remedy ? [remedy, 'Close'] : ['Close'], defaultId: 0, cancelId: remedy ? 1 : 0, noLink: true });
     if (remedy && choice.response === 0 && result.code === 'read-only-unsupported') { await this.showPicker(); return; }
     if (remedy && choice.response === 0) {
       const fixed = result.code === 'stale-lock' ? await this.#clearLock(result.path) : await this.#stopService(result.path);
@@ -1029,6 +1039,15 @@ export class DesktopShell {
         ? this.appearance.pageStarts(stored) : null;
     });
     handlePage('commands', (current, names) => { this.#setCommands(current, names); });
+    handlePage('drafts-changed', current => current.window.drafts?.keep());
+    // Asked by the preload script before the page's first script, as appearance-start is.
+    ipcMain.on('opendoc:drafts-start', event => {
+      const current = this.current;
+      const window = current?.window?.window;
+      const frame = event.senderFrame;
+      event.returnValue = window && !window.isDestroyed() && event.sender === window.webContents && frame && frame === event.sender.mainFrame && originOf(frame.url) === serviceOrigin
+        ? current.window.drafts?.take() ?? [] : [];
+    });
     handlePage('open-settings', () => this.settings.show());
     const notify = createNotifier({
       Notification, config: this.config, focused: () => BrowserWindow.getAllWindows().some(window => window.isFocused()),

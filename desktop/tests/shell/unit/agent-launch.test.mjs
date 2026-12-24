@@ -174,6 +174,7 @@ test('each terminal gets the folder and the command in its own way, the command\
     alacritty: ['--working-directory', '/w s', '-e', ...command],
     foot: ['--working-directory=/w s', ...command],
     wezterm: ['start', '--cwd', '/w s', '--', ...command],
+    ptyxis: ['--new-window', '--working-directory=/w s', '--', ...command],
     'gnome-terminal': ['--working-directory=/w s', '--', ...command],
     kgx: ['--working-directory=/w s', '--', ...command],
     konsole: ['--workdir', '/w s', '-e', ...command],

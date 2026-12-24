@@ -7,6 +7,7 @@ export const maxRecentWorkspaces = 10;
 
 export function createConfig(file) {
   let queue = Promise.resolve();
+  const listeners = new Set();
 
   async function read() {
     let text;
@@ -34,13 +35,17 @@ export function createConfig(file) {
       const current = await read();
       const next = typeof change === 'function' ? change({ ...current }) : { ...current, ...change };
       await write(next);
+      for (const listener of listeners) { try { listener(next); } catch (error) { console.error('A config listener failed:', error.message); } }
       return next;
     });
     queue = run.catch(() => {});
     return run;
   }
 
-  return { file, read: () => queue.then(read), update };
+  /** Called after each change that was written, with the new value. Returns the function that stops listening. */
+  const onChange = listener => { listeners.add(listener); return () => { listeners.delete(listener); }; };
+
+  return { file, read: () => queue.then(read), update, onChange };
 }
 
 /** The recent list after opening `path`: newest first, no duplicates, at most ten. */
@@ -49,9 +54,29 @@ export function withRecentWorkspace(recent, path) {
   return [path, ...list].slice(0, maxRecentWorkspaces);
 }
 
-/** Record a workspace the user opened: it becomes the default, what the next launch opens, and heads the recent list. */
+/** Settings can hold agents to one workspace (`agentWorkspacePinned`); without one in `defaultWorkspace` there is nothing to hold. */
+export const agentWorkspacePinned = config => config.agentWorkspacePinned === true && typeof config.defaultWorkspace === 'string';
+
+/**
+ * Record a workspace the user opened: it is what the next launch opens and heads the recent list, and it becomes the
+ * default, which agents use, unless they are held to one.
+ */
 export function rememberWorkspace(config, path) {
-  return config.update(current => ({ ...current, defaultWorkspace: path, lastWorkspace: path, recentWorkspaces: withRecentWorkspace(current.recentWorkspaces, path) }));
+  return config.update(current => ({ ...current, ...(agentWorkspacePinned(current) ? {} : { defaultWorkspace: path }), lastWorkspace: path, recentWorkspaces: withRecentWorkspace(current.recentWorkspaces, path) }));
+}
+
+/** Hold agents to this workspace, whatever is opened from now on. What the next launch opens stays as it is. */
+export function pinAgentWorkspace(config, path) {
+  return config.update(current => ({ ...current, ...('lastWorkspace' in current ? {} : { lastWorkspace: startingWorkspace(current) }), defaultWorkspace: path, agentWorkspacePinned: true }));
+}
+
+/** Agents follow the workspace opened last again, from now: the one that is open, or the newest of the recent ones. */
+export function unpinAgentWorkspace(config) {
+  return config.update(current => {
+    const { agentWorkspacePinned: _pinned, ...next } = current;
+    const last = typeof current.lastWorkspace === 'string' ? current.lastWorkspace : Array.isArray(current.recentWorkspaces) ? current.recentWorkspaces.find(item => typeof item === 'string') : undefined;
+    return last ? { ...next, defaultWorkspace: last } : next;
+  });
 }
 
 /**
@@ -73,7 +98,7 @@ export function startingWorkspace(config) {
 export function forgetWorkspace(config, path) {
   return config.update(current => {
     const next = { ...current, recentWorkspaces: (Array.isArray(current.recentWorkspaces) ? current.recentWorkspaces : []).filter(item => item !== path) };
-    if (next.defaultWorkspace === path) delete next.defaultWorkspace;
+    if (next.defaultWorkspace === path) { delete next.defaultWorkspace; delete next.agentWorkspacePinned; }
     if (next.lastWorkspace === path) next.lastWorkspace = null;
     return next;
   });

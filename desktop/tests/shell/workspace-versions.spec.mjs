@@ -98,7 +98,7 @@ test.describe('refusals: nothing is changed, the lock is released, and the picke
       await waitFor(async () => (await asked(app, 'Upgrade this workspace?')).length === 1, { what: 'the question' });
       const [question] = await asked(app, 'Upgrade this workspace?');
       expect(question.buttons).toEqual(['Upgrade', 'Open read-only', 'Cancel']);
-      expect(question.checkboxLabel).toBe('Upgrade my workspaces without asking from now on');
+      expect(question.checkboxLabel).toBe('Upgrade my workspaces without asking from now on (you can change this in Settings)');
       expect(await exists(join(app.dataFolder, 'backups'))).toBe(false);
       await waitFor(() => exists(join(declined, '.opendoc', 'update.lock')).then(found => !found), { what: 'the lock to be released' });
       expect(workspaceWindow(app)).toBeUndefined();

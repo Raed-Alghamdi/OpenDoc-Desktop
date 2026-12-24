@@ -35,6 +35,7 @@ export const shortcutGroups: readonly { title: string; shortcuts: readonly Short
       { label: 'Go to Themes', keys: ['CmdOrCtrl+4'], command: 'show-themes', app: true, menu: true },
       { label: 'Go to Media & Assets', keys: ['CmdOrCtrl+5'], command: 'show-assets', app: true, menu: true },
       { label: 'Go to Trash', keys: ['CmdOrCtrl+6'], command: 'show-trash', app: true, menu: true },
+      { label: 'Settings', keys: ['CmdOrCtrl+,'], app: true, menu: true },
       { label: 'Open a workspace', keys: ['CmdOrCtrl+O'], app: true, menu: true },
       { label: 'New workspace', keys: ['CmdOrCtrl+Shift+N'], app: true, menu: true },
       { label: 'Close the workspace', keys: ['CmdOrCtrl+Shift+W'], app: true, menu: true },

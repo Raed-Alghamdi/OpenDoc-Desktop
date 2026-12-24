@@ -33,6 +33,17 @@ export function createAppearance({ config, theme, log = message => console.error
       return true;
     },
     /**
+     * The choice made in the Settings window: saved first, then applied. It throws when it cannot be saved, and then
+     * nothing has changed. False for a value that is not one of the three.
+     */
+    async choose(value) {
+      if (!isAppearance(value)) return false;
+      await config.update({ appearance: value });
+      chosen = value;
+      apply();
+      return true;
+    },
+    /**
      * A workspace page starting, with the choice its own storage holds (null when it never had one). Returns the value the
      * page must store before it paints, or null to leave its storage alone. While nobody has chosen for the app, the page's
      * stored choice becomes the app's: people who already chose dark keep it.

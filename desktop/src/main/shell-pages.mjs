@@ -7,7 +7,7 @@ import { extname, join } from 'node:path';
 import { shellHost, shellScheme } from './identity.mjs';
 import { shellContentSecurityPolicy } from './policy.mjs';
 
-const pages = new Set(['picker.html', 'picker.js', 'crash.html', 'crash.js', 'opening.html', 'opening.js', 'status.html', 'status.js', 'result.html', 'result.js', 'backups.html', 'backups.js', 'ai-apps.html', 'ai-apps.js', 'text.js', 'shell.css', 'tokens.css', 'fonts.css',
+const pages = new Set(['picker.html', 'picker.js', 'crash.html', 'crash.js', 'opening.html', 'opening.js', 'status.html', 'status.js', 'result.html', 'result.js', 'backups.html', 'backups.js', 'ai-apps.html', 'ai-apps.js', 'settings.html', 'settings.js', 'text.js', 'shell.css', 'tokens.css', 'fonts.css',
   // The interface faces (desktop/scripts/shell-look.mjs copies them; each folder has its OFL.txt).
   ...['latin', 'latin-ext'].flatMap(range => ['normal', 'italic'].map(style => `fonts/geist/geist-${range}-wght-${style}.woff2`)),
   ...[400, 500, 600, 700].map(weight => `fonts/noto-naskh-arabic/noto-naskh-arabic-${weight}.woff2`),

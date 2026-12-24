@@ -10,6 +10,7 @@ This page is the user guide. The app's package lives in [`desktop/`](../desktop/
 |---|---|
 | Install the app | [Install](#install) |
 | Know what happens when it starts | [First run](#first-run) |
+| Change a setting | [Settings](#settings) |
 | Keep it up to date | [Updates](#updates) |
 | Know which workspaces it opens | [Which workspaces open](#which-workspaces-open) |
 | Let an agent use OpenDoc | [The `opendoc` command](#the-opendoc-command) and [AI apps](#ai-apps) |
@@ -181,7 +182,7 @@ The packages carry no signature of their own that your package manager knows (no
    - **Create new workspace...** asks for a new or empty folder, and creates the workspace there with OpenDoc's own `init` command. It needs no network and no npm: the new folder's `node_modules` is a link to the app's runtime, and its marker file `.opendoc/workspace.json` says `"managed": true`.
    - **Open existing workspace...** opens a folder that already is one. [Which workspaces open](#which-workspaces-open) says what happens when its OpenDoc version differs from the app's.
 3. The workspace opens in the window: the library of documents, the editor, comments, export. Nothing listens on a network port; the window talks to OpenDoc inside the app.
-4. The folder you opened becomes the default workspace (`defaultWorkspace` in `config.json`), which the [AI apps' skill](#ai-apps) uses. The next start opens it again. File > Open Recent switches workspace, and File > Close Workspace goes back to "Choose a workspace".
+4. The folder you opened becomes the default workspace (`defaultWorkspace` in `config.json`), which the [AI apps' skill](#ai-apps) uses; [Settings](#settings) can keep it on one workspace instead. The next start opens the one you had open. File > Open Recent switches workspace, and File > Close Workspace goes back to "Choose a workspace".
 
 If you open a folder synced from another device (it has a `package.json` pinning OpenDoc but no `.opendoc/workspace.json` yet), the app asks "Use this workspace on this device?" and adopts it when you say yes. A real `node_modules` folder in it is never deleted without asking.
 
@@ -193,6 +194,21 @@ If you open a folder synced from another device (it has a `package.json` pinning
 - **File > Close Workspace** (Ctrl+Shift+W, Cmd+Shift+W on macOS) closes the workspace and keeps the app open on "Choose a workspace", with the closed one selected, so Enter opens it again. The next start shows that screen too. Agents keep using the same default workspace.
 - Closing the window quits the app. The next start opens the workspace again.
 - Closing the workspace, closing the window or quitting while the page holds an unsaved text draft asks Leave or Stay. Stay keeps the window, the service and the draft.
+
+## Settings
+
+**Settings…** (Ctrl+, on Linux, ⌘, on macOS) opens one window with the app's settings. It is at the end of the Edit menu on Linux, in the app menu on macOS, and in the reader's **Skills, shortcuts and appearance** menu. It works with or without an open workspace. There is no Save button: a change applies at once, a change made elsewhere (a menu, a dialog, the workspace window) shows there at once, and a change that cannot be saved is undone, with the reason under its row.
+
+| Section | Setting | What it does |
+|---|---|---|
+| Appearance | Light or dark | **System**, **Light** or **Dark**, for every window of the app (see [App appearance](APPEARANCE.md#one-choice-in-the-desktop-app)). |
+| Workspaces | Workspace agents use | The workspace an agent uses when you name none. **Opened last** (the start setting) follows the workspace you opened last. **Always one** keeps one workspace, chosen from the recent ones or with **Choose folder…**, whatever you open. A folder that is gone, or is no longer a workspace, is shown as such; agents then ask you which one to use. |
+| Workspaces | Upgrade without asking | Upgrades older workspaces as they open, after a backup, without the question (see [Which workspaces open](#which-workspaces-open)). |
+| Workspaces | Backups | How many there are and how much space they take; **Show backups** opens the list (see [Backups](#backups)). |
+| Agents | AI apps | Which apps OpenDoc is connected to; **Manage…** opens [the AI apps screen](#ai-apps). Disconnect them there before you uninstall OpenDoc Desktop. |
+| Agents | The `opendoc` command | What your shell runs as `opendoc`: this app's, another one that comes first (with its place and what to do), or none. It is looked up when the window opens and by **Check again**. On macOS and for an AppImage, **Install** or **Repair** writes the command (see [The `opendoc` command](#the-opendoc-command)). |
+| Notifications | Show notifications | See [Notifications](#notifications). |
+| Updates | Check automatically, Check now | The same switch and check as the menu's. The result of **Check now** shows in the window, with the version, the build and the time of the last check, and **Restart to update** when a downloaded update waits. An install that the app does not update says how it is updated instead. |
 
 ## Updates
 
@@ -230,7 +246,7 @@ The details (install type detection, redirects, failures) are in [How the update
 
 ### Turn automatic checks off
 
-1. Clear **Check for Updates Automatically**. It is in the Help menu, and in the app menu on macOS.
+1. Turn off **Check automatically** in [Settings](#settings), or clear **Check for Updates Automatically** in the Help menu (the app menu on macOS).
 2. Or set `"checkForUpdates": false` in `config.json`.
 
 **Check for Updates...** then still runs one check when you click it.
@@ -243,7 +259,7 @@ A workspace's OpenDoc version is the `opendoc` pin in its `package.json` (`npm:@
 |---|---|
 | On the same minor version, same or older patch (the app is 0.6.2, the workspace 0.6.1) | It opens normally, and the pin moves up to the app's version. You see nothing. **The pin only ever moves up.** |
 | On the same minor, a newer patch than the app (the workspace 0.6.2, the app 0.6.1) | It opens read-only with "Update the app to edit it." The app never lowers a pin: two devices on different patches would otherwise rewrite a synced file back and forth. |
-| On an older minor (0.5 against 0.6) | One dialog: **Upgrade** (a backup first), **Open read-only**, or Cancel. A box, "Upgrade my workspaces without asking from now on", removes the dialog for later releases. |
+| On an older minor (0.5 against 0.6) | One dialog: **Upgrade** (a backup first), **Open read-only**, or Cancel. A box, "Upgrade my workspaces without asking from now on (you can change this in Settings)", removes the dialog for later releases; [Settings](#settings) turns the question on again. |
 | On a newer minor than the app (another device's app upgraded it) | It opens read-only with "This workspace was upgraded by OpenDoc x.y. Update the app to edit it." |
 
 ### Read-only
@@ -652,6 +668,8 @@ The browser edition presents too, with the same button and keys.
 
 An item with nothing to act on is gray: **Export…** without an open document, or **New Document…** without a workspace. The keys stand beside the items, and **Help > Keyboard Shortcuts** lists them all.
 
+**Edit → Settings…**, the last item of that menu (in the app menu after About on macOS), opens [Settings](#settings).
+
 Where the install updates itself, the Help menu (the app menu on macOS) also has:
 
 - **Check for Updates…**;
@@ -683,7 +701,10 @@ This is what the app puts on your disk. Linux paths follow the XDG variables whe
 What the files hold:
 
 - `config.json`, which also holds the keys of other parts of the app:
-  - `defaultWorkspace` and `recentWorkspaces` (at most 10, newest first). Opening a workspace makes it the default, because the router skill and the agents use the default.
+  - `defaultWorkspace` and `recentWorkspaces` (at most 10, newest first). Opening a workspace makes it the default, because the router skill and the agents use the default, unless `agentWorkspacePinned` is true.
+  - `agentWorkspacePinned`: true while [Settings](#settings) keeps agents on one workspace. Forgetting that workspace in "Choose a workspace" removes both keys.
+  - `upgradeWithoutAsking`: upgrade older workspaces without the question.
+  - `lastUpdateCheck`: when the last update check finished, for Settings.
   - `lastWorkspace`: what the next start opens; `null` after Close Workspace.
   - `checkForUpdates` and `updateFeed`: the update switches, see [Updates](#updates).
   - `appearance`: `system`, `light` or `dark` for every window, see [App appearance](APPEARANCE.md#one-choice-in-the-desktop-app).

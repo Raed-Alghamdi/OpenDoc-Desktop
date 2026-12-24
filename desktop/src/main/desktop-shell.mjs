@@ -27,6 +27,7 @@ import { cliPath, readBuildInfo, runCli } from './runtime.mjs';
 import { actAsUser, keepAwakeWhileFullScreen } from './presenting.mjs';
 import { applySessionPolicy, openExternal } from './session-policy.mjs';
 import { shellPageUrl } from './shell-pages.mjs';
+import { createSettingsWindow } from './settings-window.mjs';
 import { fitToWorkArea } from './window-fit.mjs';
 import { superviseTransport } from './supervisor.mjs';
 import { serviceLocation, startTransport, TransportError } from './transport.mjs';
@@ -74,16 +75,17 @@ export class DesktopShell {
     this.fallbackRoot = fallbackRoot; // Development: the repository, when the runtime folder has no service
     this.config = createConfig(join(userData, 'config.json'));
     this.appearance = createAppearance({ config: this.config, theme: nativeTheme });
-    this.commandLine = new CommandLineTool({ config: this.config, runtime, templatePath, home: app.getPath('home'), parent: () => this.#parent(), packaged: app.isPackaged });
+    this.commandLine = new CommandLineTool({ config: this.config, runtime, templatePath, home: app.getPath('home'), parent: () => this.settings.focused() ?? this.#parent(), packaged: app.isPackaged });
     this.updates = createUpdates({
       config: this.config,
       getVersion: () => this.version,
       getBuild: () => this.build?.build ?? null,
-      parent: () => this.#parent(),
-      onChange: () => void this.#refreshMenu(),
+      parent: () => this.settings.focused() ?? this.#parent(),
+      onChange: () => { void this.#refreshMenu(); this.settings.changed(); },
       // An update that renames the AppImage (a version in its name) must take the opendoc command along.
       onAppImageMoved: async appImage => { await installAppImageShim({ template: await readFile(templatePath, 'utf8'), appImage, home: app.getPath('home') }); },
     });
+    this.settings = createSettingsWindow(this, { session: () => this.#shellSession(), track: window => this.#trackShellWindow(window), isWorkspace: path => this.#isWorkspace(path), showBackups: () => void this.#showBackups(), showAiApps: () => this.#showAiApps() });
     this.windowStateFile = join(userData, 'window-state.json');
     this.logsDir = join(userData, 'logs');
     this.sessions = new Map();
@@ -445,9 +447,12 @@ export class DesktopShell {
     else void actAsUser(target.webContents).then(() => this.#toPage(this.current, 'opendoc:command', name));
   }
 
-  /** The app-wide light, dark or system choice, for a window of the app's own (Settings). The workspace page is told. */
+  /**
+   * The app-wide light, dark or system choice, for a window of the app's own (Settings). The workspace page is told.
+   * Throws, with nothing changed, when it cannot be saved.
+   */
   async setAppearance(value) {
-    if (!(await this.appearance.set(value))) return false;
+    if (!(await this.appearance.choose(value))) return false;
     if (this.current) this.#toPage(this.current, 'opendoc:appearance', this.appearance.value);
     return true;
   }
@@ -538,7 +543,7 @@ export class DesktopShell {
           type: 'question', title: 'Upgrade this workspace?', message: formatOnly ? `"${name}" uses an older workspace format (${formatFrom}) than this app writes (${formatTo}).` : `"${name}" is on OpenDoc ${from}. This app has OpenDoc ${to}.`,
           detail: `${restored ? 'You restored this workspace from a backup, so it is not upgraded without asking. ' : ''}Upgrading copies the workspace to a backup first, then moves it to the new version and checks every document. Or open it read-only, which changes nothing.`,
           buttons: ['Upgrade', 'Open read-only', 'Cancel'], defaultId: 0, cancelId: 2, noLink: true,
-          ...(offerRemember ? { checkboxLabel: 'Upgrade my workspaces without asking from now on', checkboxChecked: false } : {}),
+          ...(offerRemember ? { checkboxLabel: 'Upgrade my workspaces without asking from now on (you can change this in Settings)', checkboxChecked: false } : {}),
         });
         return { choice: ['upgrade', 'readonly', 'cancel'][answer.response] ?? 'cancel', remember: answer.checkboxChecked === true };
       },
@@ -712,11 +717,12 @@ export class DesktopShell {
         backups: () => void this.#showBackups(),
         importPack: () => void this.#importFromDialog(),
         connectAiApps: () => void this.#showAiApps(),
+        settings: () => void this.settings.show(),
         about: () => void showAbout(this.#parent(), this.build),
         reportProblem: () => void this.#reportProblem(),
         installCommand: () => void this.commandLine.installFromMenu(),
         checkForUpdates: () => void this.updates.checkNow(),
-        setAutomaticUpdates: enabled => void this.updates.setAutomatic(enabled),
+        setAutomaticUpdates: enabled => void this.updates.setAutomatic(enabled).catch(error => { console.error('Could not save the update switch:', error.message); return this.#refreshMenu(); }),
         restartToUpdate: () => void this.updates.restartToUpdate(),
         openExternal,
         command: (name, window, event) => this.#command(name, window, event),
@@ -806,7 +812,7 @@ export class DesktopShell {
     const window = createShellWindow(this.#shellSession(), { ...fitToWorkArea({ width: 800, height: 760 }, display.workArea), title: 'Connect your AI apps', parent });
     this.aiAppsWindow = window;
     this.#trackShellWindow(window);
-    window.on('closed', () => { if (this.aiAppsWindow === window) this.aiAppsWindow = null; });
+    window.on('closed', () => { if (this.aiAppsWindow === window) this.aiAppsWindow = null; this.settings.changed(); });
     await window.loadURL(shellPageUrl('ai-apps.html', first ? { first: '1' } : {})).catch(() => {});
   }
 
@@ -933,6 +939,7 @@ export class DesktopShell {
     });
     handle('backup-delete', name => this.#deleteBackup(name));
     handle('pending-pack', () => this.pendingPack ? { name: this.pendingPack.name } : null);
+    this.settings.register(handle);
     const aiAppsWindow = () => this.aiAppsWindow && !this.aiAppsWindow.isDestroyed() ? this.aiAppsWindow : null;
     handle('ai-apps-overview', options => this.aiApps.overview({ fresh: options?.fresh === true }), aiAppsWindow);
     handle('ai-apps-app', (id, options) => this.aiApps.app(id, { fresh: options?.fresh === true }), aiAppsWindow);
@@ -955,7 +962,8 @@ export class DesktopShell {
       if (!current || !window || window.isDestroyed() || event.sender !== window.webContents || !frame || frame !== event.sender.mainFrame || originOf(frame.url) !== serviceOrigin) throw new Error('Not allowed.');
       return run(current, ...args);
     });
-    handlePage('appearance', (_current, value) => this.appearance.set(value)); // The page changed it itself: nothing to tell it.
+    // The page changed it itself: nothing to tell it. Settings is told here too, because a choice that cannot be saved still applies.
+    handlePage('appearance', (_current, value) => this.appearance.set(value).finally(() => this.settings.changed()));
     // Asked by the preload script before the page's first script, so it answers at once (sendSync) and by the same check.
     ipcMain.on('opendoc:appearance-start', (event, stored) => {
       const window = this.current?.window?.window;
@@ -964,6 +972,7 @@ export class DesktopShell {
         ? this.appearance.pageStarts(stored) : null;
     });
     handlePage('commands', (current, names) => { this.#setCommands(current, names); });
+    handlePage('open-settings', () => this.settings.show());
     const notify = createNotifier({
       Notification, config: this.config, focused: () => BrowserWindow.getAllWindows().some(window => window.isFocused()),
       // A notification can be clicked after another workspace was opened: its document is not the one of that name here.

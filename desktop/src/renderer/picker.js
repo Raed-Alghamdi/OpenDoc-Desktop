@@ -44,7 +44,12 @@ async function load() {
   for (const item of items) {
     const row = document.createElement('li');
     const open = Object.assign(document.createElement('button'), { type: 'button', className: 'open' });
-    open.append(Object.assign(document.createElement('span'), { className: 'name', dir: 'auto', textContent: item.name }), Object.assign(document.createElement('span'), { className: 'path', textContent: item.exists ? item.path : `${item.path} (not found)` }));
+    const name = Object.assign(document.createElement('span'), { className: 'name', dir: 'auto', textContent: item.name });
+    if (/\p{Script=Arabic}/u.test(item.name)) name.lang = 'ar'; // so a screen reader says it in Arabic
+    const path = Object.assign(document.createElement('span'), { className: 'path' });
+    path.append(Object.assign(document.createElement('span'), { textContent: item.path }));
+    if (!item.exists) path.append(' (not found)'); // outside the part that is cut short
+    open.append(name, path);
     open.addEventListener('click', () => act(() => window.opendocShell.open(item.path), item.path));
     const forget = Object.assign(document.createElement('button'), { type: 'button', className: 'forget', textContent: 'Remove' });
     forget.setAttribute('aria-label', `Remove ${item.name} from the list`);

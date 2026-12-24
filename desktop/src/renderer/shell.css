@@ -20,7 +20,8 @@ ul.recent li:first-child { border-top: 0; }
 ul.recent .open { flex: 1; min-width: 0; text-align: left; border: 0; border-radius: 0; background: transparent; padding: 10px 14px; }
 ul.recent .open:hover { background: var(--wash); }
 ul.recent .name { display: block; font-weight: 600; }
-ul.recent .path { display: block; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ul.recent .path { display: flex; color: var(--muted); font-size: 13px; white-space: pre; }
+ul.recent .path span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 ul.recent .forget { border: 0; color: var(--muted); padding: 8px 12px; }
 .empty { color: var(--muted); }
 #message { min-height: 1.5em; margin-top: 20px; }

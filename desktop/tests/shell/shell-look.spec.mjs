@@ -206,6 +206,54 @@ test.describe.serial('the app\'s own windows', () => {
     await expect(first.locator('.path')).toHaveText(long);
     expect(await first.locator('.path bdi').allTextContents()).toContain(arabic);
   });
+  test('the keyboard is never dropped, and Escape goes one step back', async () => {
+    await theme(app, page, 'light');
+    await resize(app, 800, 600);
+    const answer = (name, value) => app.evaluate(({ ipcMain }, next) => { ipcMain.removeHandler(`shell:${next.name}`); ipcMain.handle(`shell:${next.name}`, () => next.value); }, { name, value });
+    // A workspace that did not open: the keyboard is on what the message offers.
+    await answer('open', { ok: false, code: 'stale-lock', message: 'The workspace has a stale lock.' });
+    await show(app, page, 'picker', 'ul.recent li');
+    await page.locator('ul.recent .open').first().focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('button', { name: 'Clear stale lock' })).toBeFocused();
+
+    // A slow answer on the crash page: its buttons were disabled, and the one that was used has the keyboard again.
+    await app.evaluate(({ ipcMain }) => { ipcMain.removeHandler('shell:retry'); ipcMain.handle('shell:retry', () => new Promise(resolve => setTimeout(resolve, 500, { ok: false, message: 'It stopped again.' }))); });
+    await show(app, page, 'crash', '#workspace bdi');
+    const retry = page.getByRole('button', { name: 'Try again' });
+    await retry.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('status')).toHaveText('It stopped again.');
+    await expect(retry).toBeFocused();
+
+    // Connecting and disconnecting: the keyboard goes to the result.
+    const outcome = { results: [{ app: 'claude', target: 'claude', name: 'Claude Code', ok: true, code: 'connected', summary: 'Done.', steps: [] }] };
+    await answer('ai-apps-disconnect', outcome);
+    await show(app, page, 'ai-apps', 'li.app');
+    await page.locator('li.app[data-app="claude"] button').focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: /^Disconnect Claude Code/ }).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { name: 'Result' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('li.app[data-app="claude"] button')).toBeFocused();
+
+    // Nothing left to connect: there is no dead Connect button.
+    await answer('ai-apps-app', { ok: true, app: { ...claude, targets: claude.targets.filter(target => target.state === 'connected') } });
+    await page.keyboard.press('Enter');
+    await expect(page.locator('li.target')).toHaveCount(1);
+    await expect(page.locator('#connect')).toBeHidden();
+    await answer('ai-apps-app', { ok: true, app: claude });
+
+    // The backups table is named, each of its buttons says which backup, and Escape closes the window.
+    await show(app, page, 'backups', 'tr[data-backup]');
+    await expect(page.getByRole('table', { name: 'Backups' })).toBeVisible();
+    await expect(page.getByRole('button', { name: `Reveal the backup ${fake.backups.rows[1].name}` })).toBeVisible();
+    const closed = page.waitForEvent('close');
+    // The window can be gone before the key is let go, which the driver reports as an error.
+    await page.keyboard.press('Escape').catch(() => {});
+    await closed;
+  });
 });
 
 test.describe('the workspace page beside them', () => {

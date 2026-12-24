@@ -33,14 +33,18 @@ async function load() {
   }
   if (!items.length) { list.append(Object.assign(document.createElement('p'), { className: 'empty', textContent: 'No backups yet.' })); return; }
   const table = Object.assign(document.createElement('table'), { className: 'backups' });
+  table.setAttribute('aria-label', 'Backups');
   const head = document.createElement('tr');
-  for (const name of ['Name', 'Workspace', 'Date', 'Size', '']) head.append(Object.assign(document.createElement('th'), { textContent: name }));
+  for (const name of ['Name', 'Workspace', 'Date', 'Size']) head.append(Object.assign(document.createElement('th'), { textContent: name }));
+  head.append(document.createElement('th'));
+  head.lastChild.append(Object.assign(document.createElement('span'), { className: 'sr-only', textContent: 'Actions' }));
   table.append(head);
   for (const item of items) {
     const row = document.createElement('tr');
     row.dataset.backup = item.name;
     const actions = document.createElement('td');
     const reveal = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Reveal' });
+    reveal.setAttribute('aria-label', `Reveal the backup ${item.name}`);
     reveal.addEventListener('click', () => act(() => window.opendocShell.revealBackup(item.name)));
     const remove = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Delete' });
     remove.setAttribute('aria-label', `Delete the backup ${item.name}`);
@@ -54,5 +58,8 @@ async function load() {
   }
   list.append(table);
 }
+
+// A second window over the workspace: Escape puts it away.
+document.addEventListener('keydown', event => { if (event.key === 'Escape' && !event.defaultPrevented) window.close(); });
 
 void load();

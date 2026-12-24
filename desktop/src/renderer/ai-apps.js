@@ -207,7 +207,8 @@ function renderPage() {
   get('targets-heading').hidden = shown.length === 0;
   targets.replaceChildren(...shown.map(targetRow));
   targets.hidden = shown.length === 0;
-  connect.hidden = !row.canConnect;
+  // With every folder connected there is nothing left to tick: a button that could never be pressed is not shown.
+  connect.hidden = !row.canConnect || !shown.some(target => target.state === 'available');
   tryBox.hidden = !row.targets.some(target => target.state === 'connected');
   get('try-text').textContent = `Start a new session of ${row.name} in any folder and paste this prompt.`;
   get('prompt').textContent = overview.tryPrompt;
@@ -266,12 +267,19 @@ function showResults(outcome) {
 
 /** Run a connect or disconnect, show its result, then look at this app again (only this app: nothing else changed). */
 async function act(working_, call) {
+  const from = document.activeElement;
   ++token;
   setBusy(true, working_);
   results.replaceChildren();
   try { showResults(await call()); }
   catch (error) { results.replaceChildren(make('p', { className: 'error', textContent: `Something went wrong: ${error.message}` })); }
   finally { setBusy(false); }
+  // The buttons that had the keyboard were disabled or drawn again: it goes to what happened.
+  // (Unless it was moved elsewhere in the meantime.)
+  if (document.activeElement === document.body || document.activeElement === from) {
+    const outcome = results.querySelector('h2, p');
+    if (outcome) { outcome.tabIndex = -1; outcome.focus(); }
+  }
   await checkApp({ fresh: false });
 }
 
@@ -294,6 +302,12 @@ recheck.addEventListener('click', () => {
   else void checkApp({ fresh: true });
 });
 close.addEventListener('click', () => void window.opendocShell.aiAppsClose());
+// Escape goes one step back: from an app's page to the list, from the list out of the window.
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || event.defaultPrevented || busy) return;
+  if (view === 'list') close.click();
+  else back.click();
+});
 get('copy-prompt').addEventListener('click', () => void copy('prompt', get('copied')));
 get('copy-skill').addEventListener('click', () => void copy('skill-folder', get('copied-skill')));
 get('copy-command').addEventListener('click', () => void copy('command', get('copied-command')));

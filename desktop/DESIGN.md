@@ -313,6 +313,8 @@ Breakpoints used: 1550px, 1180px, 850px (the sidebar becomes a slide-in drawer o
 
 **The app's windows.** One column on the page background, centered, at most 600px wide (880px for backups and the AI apps), with 32px by 40px padding (20px by 24px in a window narrower than 720px or shorter than 560px). No card around the page. Window sizes are set in the main process: 760 by 660 for the chooser (minimum 480 by 420), 520 by 300 for upgrade status, 720 by 700 for the upgrade result, 960 by 560 for backups and 800 by 760 cut down to the screen for AI apps, with a 420 by 300 minimum. A short page sits in the middle of its window; a tall one scrolls from its top. The AI apps window keeps its footer in view while the list scrolls. Below 780px the backups table becomes one block for each backup.
 
+**Keyboard in these windows.** An action that disables or redraws what had the keyboard hands it on: to the button a message offers, to the result, or back to where it was. Escape goes one step back: from an AI app's page to the list, and out of the AI apps and backups windows. A button that could never be pressed is not shown.
+
 ## Elevation & Depth
 
 **Flat on the page, lifted when floating.**

@@ -7,6 +7,8 @@ function say(text, { error = false, actions = [] } = {}) {
   message.className = error ? 'error' : '';
   message.replaceChildren();
   if (text) message.append(Object.assign(document.createElement('p'), { textContent: text }));
+  // Under a long list the message would be off the screen.
+  if (error) message.scrollIntoView({ block: 'nearest' });
   if (actions.length) {
     const row = Object.assign(document.createElement('div'), { className: 'actions' });
     for (const { label, run } of actions) {
@@ -30,9 +32,14 @@ async function show(result, path) {
 }
 
 async function act(run, path) {
+  const from = document.activeElement;
+  const index = [...recent.querySelectorAll('.open')].indexOf(from);
   busy(true);
   try { await show(await run(), path); } catch (error) { say(`Something went wrong: ${error.message}`, { error: true }); }
   finally { busy(false); await load(); }
+  // Disabling the buttons and drawing the list again drop the keyboard: it goes to what the message offers, or back.
+  if (document.activeElement !== document.body) return;
+  (message.querySelector('button') ?? (index < 0 ? from : recent.querySelectorAll('.open')[index]))?.focus();
 }
 
 async function load() {

@@ -37,6 +37,8 @@ h2 { font-size: var(--title-size); line-height: var(--title-leading); font-weigh
 h3 { font-size: var(--label-size); line-height: var(--label-leading); font-weight: 500; margin: 0 0 4px; }
 p { margin-bottom: 12px; text-wrap: pretty; overflow-wrap: anywhere; }
 .page-header { margin-bottom: 20px; }
+/* A heading that takes the keyboard gets a ring around its words, not a box across the window. */
+.page-header h1 { width: fit-content; max-width: 100%; }
 .page-header h1:focus-visible { outline-offset: 2px; }
 .lede { color: var(--muted); margin: 8px 0 0; }
 .hint { color: var(--muted); font-size: var(--caption-size); line-height: var(--caption-leading); }
@@ -54,7 +56,7 @@ button {
 button:hover { background: var(--control-hover); }
 button:active:not(:disabled) { background: var(--control-active); scale: 0.96; }
 button:disabled { opacity: 0.45; cursor: not-allowed; }
-:where(button, a, input, select, summary, [tabindex]):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+:where(button, a, input, select, summary, pre, ul, div, [tabindex]):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 :where(input:not([type=checkbox], [type=radio]), select):focus-visible { outline-offset: -1px; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); box-shadow: var(--shadow-control); }
 button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
@@ -194,7 +196,7 @@ ul.apps .chevron { position: absolute; inset-inline-end: 14px; top: calc(50% - 1
 .badge.connected::before { background: var(--status-final); box-shadow: none; }
 .badge.stale::before { background: var(--status-review); box-shadow: none; }
 .badge.broken::before, .badge.gone::before { background: var(--destructive); box-shadow: none; }
-#results h2 { margin-top: 16px; }
+#results h2 { margin-top: 16px; width: fit-content; max-width: 100%; }
 section.result { border: 1px solid var(--line); border-radius: 8px; background: var(--surface-raised); padding: 10px 14px; margin: 0 0 12px; }
 section.result.bad { border-color: var(--error-line); background: var(--error-surface); color: var(--error-ink); }
 section.result h3 { --notice-icon: var(--icon-good); display: flex; align-items: flex-start; gap: 10px; }

@@ -7,11 +7,15 @@ void window.opendocShell.crashInfo().then(info => {
 });
 
 async function run(action) {
+  const from = document.activeElement;
   for (const button of buttons) button.disabled = true;
   try {
     const result = await action();
     if (result && result.ok === false) { message.className = 'error'; message.textContent = result.message; }
-  } finally { for (const button of buttons) button.disabled = false; }
+  } finally {
+    for (const button of buttons) button.disabled = false;
+    if (document.activeElement === document.body) from.focus(); // disabled buttons drop the keyboard
+  }
 }
 
 document.getElementById('retry').addEventListener('click', () => run(() => window.opendocShell.retry()));

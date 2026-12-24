@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { lstat, mkdir, readFile, readdir, readlink, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, readFile, readdir, readlink, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { listBackups } from '../../../src/main/workspace/backup.mjs';
@@ -195,7 +195,10 @@ test('a folder with no marker and no OpenDoc pin is not a workspace, and nothing
   assert.equal(result.code, 'not-a-workspace');
   assert.deepEqual(await readdir(context.root), []);
   const plain = await setup({ workspace: { pin: '{"name":"app","dependencies":{"react":"19.0.0"}}\n', marker: false } });
-  assert.equal((await attempt(plain)).code, 'not-a-workspace');
+  const refused = await attempt(plain);
+  assert.equal(refused.code, 'not-a-workspace');
+  assert.match(refused.message, /Choose the folder that holds your documents, or create a new workspace\./);
+  assert.doesNotMatch(refused.message, /package\.json|\.opendoc/);
 });
 
 // ---- adoption

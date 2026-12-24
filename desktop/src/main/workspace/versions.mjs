@@ -49,6 +49,8 @@ export function decideVersion(pin, runtime) {
   return { kind: 'readonly', reason: 'newer-minor', message: `This workspace was upgraded by OpenDoc ${p.major}.${p.minor}. Update the app to edit it.` };
 }
 
+/** What an ordinary folder is told: nobody who picked it knows the names of the files a workspace has. */
+export const notAWorkspaceMessage = root => `\u2068${root}\u2069 is not an OpenDoc workspace. Choose the folder that holds your documents, or create a new workspace.`;
 /** The banner text for a workspace opened read-only because the user declined the upgrade. */
 export const declinedUpgradeMessage = (from, to) => `You chose to open this workspace read-only. It is still on OpenDoc ${from}. To edit it, choose it again in File > Open Recent and upgrade it to ${to}.`;
 /** The banner text after Restore backup. */

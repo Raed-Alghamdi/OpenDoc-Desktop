@@ -40,6 +40,7 @@ import { prepareAppImageRuntime } from './workspace/appimage-runtime.mjs';
 import { cleanPartials, deleteBackup, inspectBackup, journalName, listBackups, recoverRestore } from './workspace/backup.mjs';
 import { inUseProblem } from './workspace/in-use.mjs';
 import { initFailure, newFolderProblem } from './workspace/new-folder.mjs';
+import { notAWorkspaceMessage } from './workspace/versions.mjs';
 import { folderGoneMessage, whenWorkspaceFile, workspaceFile } from './workspace/presence.mjs';
 import { prepareWorkspace, upgradeQuestion } from './workspace/prepare.mjs';
 import { removeCreatedOpendocFolders, snapshotOpendocFolders } from './workspace/created-folders.mjs';
@@ -318,7 +319,7 @@ export class DesktopShell {
     };
     try {
       try { root = await realpath(resolve(input)); } catch { return { ok: false, code: 'missing', message: `The folder ${input} was not found.`, path: input }; }
-      if (!(await this.#isWorkspace(root)) && !(await this.#hasPackage(root))) return { ok: false, code: 'not-a-workspace', message: `${root} is not an OpenDoc workspace. A workspace has a package.json that pins OpenDoc and, on this device, a .opendoc/workspace.json file; create a new one instead.`, path: root };
+      if (!(await this.#isWorkspace(root)) && !(await this.#hasPackage(root))) return { ok: false, code: 'not-a-workspace', message: notAWorkspaceMessage(root), path: root };
       // Opened again while it is read-only for want of an upgrade: that is asked about again, as its banner says.
       const again = this.current?.root === root && ['declined-upgrade', 'restored-backup'].includes(this.current.readOnly?.reason);
       if (this.current?.root === root && !again) { this.#focus(); return { ok: true }; }

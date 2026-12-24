@@ -7,15 +7,17 @@
 //                  is in machines.mjs); and whether the merge moves into the target branch
 //   finalReport    the issue text and the release notes, after the merge and the publication have been tried
 //   leftovers      which candidate branches have done their job
+//   newerRelease   a release that is out and newer than the one about to be published
 //
 // Usage:
 //   node desktop/release/decide.mjs decide --kind <kind> --version <x.y.z> --build <n> --tag <tag> --gate <value> --verify <result>
 //        --desktop <result> --minor-published <true|false> --rehearsal <true|false> --out <decision.json> [--jobs <file> --attempt <n>]
+//   node desktop/release/decide.mjs newer --tag <tag> --tags <file of published tags>   (fails when one of them is newer)
 //   node desktop/release/decide.mjs leftovers --branches <ls-remote output> --version <x.y.z> --rehearsal <true|false> --own <branch>
 //   node desktop/release/decide.mjs notes --decision <decision.json> --out <release-notes.md> [--commit <sha>] [--upstream-sha <sha>] [--repository <owner/name>]
 //   node desktop/release/decide.mjs report --decision <decision.json> --promotion <success|failure|skipped> --publication <success|failure|skipped>
 //        --out-dir <folder> [--run-url ...] [--owner ...] [--target ...] [--candidate-branch ...] [--detail ...] [--window <file of warnings>]
-//        [--issues <file>]   (`gh issue list --state all --json number,title,state,author`)
+//        [--newer <tag>] [--issues <file>]   (`gh issue list --state all --json number,title,state,author`)
 // Results are GitHub's: success, failure, cancelled or skipped. Anything but success counts as red. With $GITHUB_OUTPUT set, the
 // answers are also written there.
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -75,6 +77,17 @@ export function minorPublished(version, tags) {
     const [tagMajor, tagMinor] = parseVersion(tag.version);
     return tagMajor === major && tagMinor === minor;
   });
+}
+
+// A run can be run again long after it, when newer releases are out. Publishing its draft then would make the old version "latest",
+// for every installed app and for the AUR. Rehearsals are never "latest", so they are left out on both sides.
+export function newerRelease(tag, published) {
+  const mine = parseTag(tag);
+  if (!mine || mine.rehearsal) return '';
+  return published.map((line) => line.trim()).find((line) => {
+    const other = parseTag(line);
+    return other && !other.rehearsal && (compareVersions(other.version, mine.version) || other.build - mine.build) > 0;
+  }) ?? '';
 }
 
 export const titlePrefix = (rehearsal) => `[upstream-watch]${rehearsal ? '[rehearsal]' : ''} OpenDoc`;
@@ -189,17 +202,18 @@ export function releaseNotes({ version, build, kind, upstreamSha, commit, reposi
 // `publication` how publishing the draft ended (success, failure or skipped). A publication that did not happen in full is a draft.
 // `issue` says what the workflow does with `title`: "report" opens it or comments on the open one, "notice" opens it, "none" neither.
 // `close` lists the notices that have nothing left to say, with `closing` as the comment that goes with it.
-export function finalReport(decision, { promotion = 'skipped', publication = 'skipped', runUrl = '', owner = '', target = 'roadmap', candidateBranch = '', detail = '', window = '', issues = [] } = {}) {
+export function finalReport(decision, { promotion = 'skipped', publication = 'skipped', runUrl = '', owner = '', target = 'roadmap', candidateBranch = '', detail = '', window = '', issues = [], newer = '' } = {}) {
   const known = notices(issues, { rehearsal: Boolean(decision.rehearsal), owner });
   const waiting = decision.outcome === 'waiting';
   // A notice stays only while its own version is still waiting: this version's result, or a newer one's, settles it.
-  const settled = known.filter((issue) => issue.open && compareVersions(issue.version, decision.version) <= (waiting ? -1 : 0));
+  // A run that stopped over a version that is not x.y.z (a pre-release of upstream's) settles none.
+  const settled = VERSION.test(decision.version) ? known.filter((issue) => issue.open && compareVersions(issue.version, decision.version) <= (waiting ? -1 : 0)) : [];
   const notice = {
     close: settled.map((issue) => issue.number),
-    closing: !settled.length ? '' : waiting ? `OpenDoc ${decision.version} has taken its place.` : `A later run had its machines, so nothing is waiting any more.${runUrl ? ` Run: ${runUrl}` : ''}`,
+    closing: !settled.length ? '' : waiting ? `OpenDoc ${decision.version} has taken its place.` : `A later run has another result, so this is no longer waiting for a machine.${runUrl ? ` Run: ${runUrl}` : ''}`,
   };
   if (waiting) return { ...waitingReport(decision, { runUrl, owner, known }), ...notice, outcome: 'waiting', published: false, fail: false };
-  const heldBy = !decision.publish ? '' : promotion !== 'success' ? 'promotion-failed' : publication !== 'success' ? 'publication-failed' : '';
+  const heldBy = !decision.publish ? '' : promotion !== 'success' ? 'promotion-failed' : newer ? 'overtaken' : publication !== 'success' ? 'publication-failed' : '';
   const held = heldBy !== '';
   const outcome = held ? 'draft' : decision.outcome;
   const fail = decision.fail || held;
@@ -211,6 +225,7 @@ export function finalReport(decision, { promotion = 'skipped', publication = 'sk
   else if (decision.kind === 'conflict') title = `${subject}: merge conflict, nothing published`;
   else if (reasons.includes('verify-red') || reasons.includes('desktop-red')) title = `${subject}: a check is red, nothing published`;
   else if (outcome === 'stopped') title = `${subject}: stopped, nothing published`;
+  else if (heldBy === 'overtaken') title = `${subject}: a newer release is out, nothing published`;
   else title = `${subject}: draft waiting for you`;
 
   const body = [];
@@ -225,6 +240,7 @@ export function finalReport(decision, { promotion = 'skipped', publication = 'sk
   );
   for (const reason of reasons) {
     if (reason === 'promotion-failed') body.push(`- Moving the merge into ${target} failed (it moved meanwhile, or the push was refused), so the publication was held back.`);
+    else if (reason === 'overtaken') body.push(`- ${newer} is already out, and publishing this older one would have put it in front.`);
     else if (reason === 'publication-failed') body.push('- Publishing the draft failed, so it is still a draft.');
     else body.push(`- ${REASON_TEXT[reason]}`);
   }
@@ -236,7 +252,8 @@ export function finalReport(decision, { promotion = 'skipped', publication = 'sk
   if (decision.kind === 'conflict') body.push('', `To finish: merge upstream into ${target} by hand, then run the workflow with mode "hand-merged".`);
   else if (reasons.includes('verify-red') && outcome === 'draft') {
     body.push('', `To finish: look at the red check (re-run it if it was a timeout), merge \`${candidateBranch}\` into ${target} by hand, then publish the draft ${decision.tag}.`);
-  } else if (outcome === 'draft') body.push('', `To finish: read the draft release ${decision.tag}, then publish it (one click). Close this issue afterwards.`);
+  } else if (heldBy === 'overtaken') body.push('', `To finish: nothing to publish. Delete the draft ${decision.tag} and close this issue.`);
+  else if (outcome === 'draft') body.push('', `To finish: read the draft release ${decision.tag}, then publish it (one click). Close this issue afterwards.`);
   else if (outcome === 'stopped') body.push('', 'To finish: fix the cause and run the workflow again. Close this issue so the daily run may try again.');
   return {
     ...notice,
@@ -276,8 +293,8 @@ function waitingReport({ version, kind, rehearsal, attempt, again, mac, desktopR
     '',
     runUrl ? `Run: ${runUrl}` : '',
   ];
-  // Once per version: an issue of this title, open or closed, means it has been said.
-  return { issue: known.some((issue) => issue.title === title) ? 'none' : 'notice', again: false, title, body: `${squash(body).trimEnd()}\n` };
+  // Once per version: a notice of it, open or closed, for a Mac or a machine, means it has been said.
+  return { issue: known.some((issue) => issue.version === version) ? 'none' : 'notice', again: false, title, body: `${squash(body).trimEnd()}\n` };
 }
 
 // A version that has moved into the target branch leaves no use for its candidate branches, or an older version's. A rehearsal
@@ -301,7 +318,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     args: rest,
     strict: true,
     options: Object.fromEntries(['kind', 'version', 'build', 'tag', 'gate', 'verify', 'desktop', 'minor-published', 'rehearsal', 'out', 'decision', 'promotion', 'out-dir',
-      'run-url', 'owner', 'target', 'candidate-branch', 'detail', 'commit', 'upstream-sha', 'publication', 'repository', 'window', 'jobs', 'attempt', 'issues', 'branches', 'own'].map((name) => [name, { type: 'string' }])),
+      'run-url', 'owner', 'target', 'candidate-branch', 'detail', 'newer', 'tags', 'commit', 'upstream-sha', 'publication', 'repository', 'window', 'jobs', 'attempt', 'issues', 'branches', 'own'].map((name) => [name, { type: 'string' }])),
   });
   if (command === 'decide') {
     // A list of jobs that cannot be read says nothing, and the results decide as they always did.
@@ -328,17 +345,23 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const decision = JSON.parse(readFileSync(values.decision, 'utf8'));
     const report = finalReport(decision, {
       promotion: values.promotion, publication: values.publication, runUrl: values['run-url'], owner: values.owner, target: values.target, candidateBranch: values['candidate-branch'], detail: values.detail,
-      window: values.window && readFileSync(values.window, 'utf8'),
+      window: values.window && readFileSync(values.window, 'utf8'), newer: values.newer,
       issues: values.issues ? JSON.parse(readFileSync(values.issues, 'utf8') || '[]') : [],
     });
     mkdirSync(values['out-dir'], { recursive: true });
     writeFileSync(path.join(values['out-dir'], 'issue.md'), report.body);
     emit({ title: report.title, outcome: report.outcome, published: report.published, fail: report.fail, issue: report.issue, again: report.again, close: report.close.join(' '), closing: report.closing });
+  } else if (command === 'newer') {
+    const found = newerRelease(values.tag, readFileSync(values.tags, 'utf8').split('\n'));
+    if (found) {
+      emit({ newer: found });
+      process.exit(1);
+    }
   } else if (command === 'leftovers') {
     const refs = values.branches ? readFileSync(values.branches, 'utf8').split('\n') : [];
     for (const branch of leftovers(refs, values.version, { rehearsal: isOn(values.rehearsal), own: values.own })) console.log(branch);
   } else {
-    console.error('usage: decide.mjs decide|notes|report|leftovers [options] (see the header of this file)');
+    console.error('usage: decide.mjs decide|notes|report|newer|leftovers [options] (see the header of this file)');
     process.exit(2);
   }
 }

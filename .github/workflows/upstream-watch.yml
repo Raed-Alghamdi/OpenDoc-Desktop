@@ -11,6 +11,7 @@ name: Upstream watch
 #   desktop  desktop.yml on the candidate: every installer, the smoke tests and a DRAFT release desktop-v<version>-<build>.
 #   finish   decides (desktop/release/decide.mjs). Only when verify and desktop are green does the merge move into the target branch,
 #            by fast-forward. It publishes the draft only if all of these hold: the repository variable DESKTOP_AUTO_PUBLISH is `true`,
+#            no newer release is out (this may be an old run that was run again),
 #            it is an upstream patch release, the merge was clean, every check is green, and an earlier release of the same x.y line has
 #            gone out. A new minor, a rebuild, a hand-merged conflict, a red check and a conflict never publish. A published release
 #            then calls aur-bump.yml. Whatever happens that needs the repository owner, an issue in this repository says so (and mentions the owner),
@@ -247,6 +248,9 @@ jobs:
         if: steps.decide.outputs.publish == 'true' && steps.promote.outcome == 'success'
         continue-on-error: true
         run: |
+          # This run may be an old one that was run again: never put an older release in front of one that is out.
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName,isDraft --jq '.[] | select(.isDraft | not) | .tagName' > "$RUNNER_TEMP/published.txt"
+          node desktop/release/decide.mjs newer --tag "$TAG" --tags "$RUNNER_TEMP/published.txt"
           if [ "$REHEARSAL" = true ]; then
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease
           else
@@ -267,6 +271,7 @@ jobs:
         env:
           PROMOTE: ${{ steps.promote.outcome }}
           PUBLISH: ${{ steps.publish.outcome }}
+          NEWER: ${{ steps.publish.outputs.newer }}
           OWNER: ${{ github.repository_owner }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           DETAIL: ${{ needs.prepare.outputs.reason }} ${{ needs.prepare.outputs.detail }}
@@ -275,7 +280,7 @@ jobs:
           if [ -n "${DETAIL//[[:space:]]/}" ]; then detail=(--detail "$DETAIL"); fi
           if [ -f "$RUNNER_TEMP/window/window-warnings.md" ]; then detail+=(--window "$RUNNER_TEMP/window/window-warnings.md"); fi
           gh issue list --repo "$GITHUB_REPOSITORY" --state all --limit 1000 --json number,title,state,author > "$RUNNER_TEMP/notices.json" || echo '[]' > "$RUNNER_TEMP/notices.json"
-          node desktop/release/decide.mjs report --decision "$RUNNER_TEMP/decision.json" --promotion "$PROMOTE" --publication "$PUBLISH" \
+          node desktop/release/decide.mjs report --decision "$RUNNER_TEMP/decision.json" --promotion "$PROMOTE" --publication "$PUBLISH" --newer "$NEWER" \
             --out-dir "$RUNNER_TEMP/report" --owner "$OWNER" --run-url "$RUN_URL" --target "$TARGET_BRANCH" \
             --candidate-branch "$CANDIDATE_BRANCH" --issues "$RUNNER_TEMP/notices.json" "${detail[@]}"
           cat "$RUNNER_TEMP/report/issue.md" >> "$GITHUB_STEP_SUMMARY"
@@ -290,15 +295,17 @@ jobs:
           node desktop/release/decide.mjs leftovers --branches "$RUNNER_TEMP/branches.txt" --version "$VERSION" --rehearsal "$REHEARSAL" \
             --own "$CANDIDATE_BRANCH" | while read -r branch; do git push --quiet origin --delete "$branch"; done
       # One issue per outcome that needs the repository owner: a draft waiting, a stop, a red check, and a notice of what published itself. A second
-      # run with the same title adds a comment instead of a second issue. The notice that a version waits for a machine never gets one.
+      # run with the same title adds a comment instead of a second issue. The notice that a version waits for a machine never gets one,
+      # and anyone can open an issue under its title, so only this repository's own, or its owner's, counts as that notice.
       - name: Open the issue
         if: steps.report.outputs.issue != 'none'
         env:
           TITLE: ${{ steps.report.outputs.title }}
           ISSUE: ${{ steps.report.outputs.issue }}
+          OWNER: ${{ github.repository_owner }}
         run: |
           set -euo pipefail
-          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --json number,title --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --json number,title,author --jq 'map(select(.title == env.TITLE and (env.ISSUE != "notice" or .author.is_bot or .author.login == env.OWNER))) | .[0].number // empty')
           if [ -z "$existing" ]; then
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file "$RUNNER_TEMP/report/issue.md"
           elif [ "$ISSUE" != notice ]; then

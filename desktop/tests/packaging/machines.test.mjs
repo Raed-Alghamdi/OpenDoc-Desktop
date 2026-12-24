@@ -253,7 +253,9 @@ const after = (name) => args[args.indexOf(name) + 1];
 const out = (value) => process.stdout.write(typeof value === 'string' ? value : JSON.stringify(value));
 const save = () => fs.writeFileSync(file, JSON.stringify(state));
 const [first, second] = args;
-if (first === 'api') {
+if (first === 'release' && second === 'list') out((state.published || []).join('\\n') + '\\n');
+else if (first === 'release' && state.refuse && args.includes('--draft=false')) process.exit(1);
+else if (first === 'api') {
   const address = args.find((each) => each.startsWith('repos/'));
   if (args.includes('POST')) { state.log.push('rerun ' + address.split('/').slice(-2)[0]); state.run.run_attempt += 1; state.run.status = 'queued'; save(); }
   else if (/\\/attempts\\/\\d+\\/jobs/.test(address)) {
@@ -266,7 +268,8 @@ if (first === 'api') {
   else process.exit(1);
 } else if (first === 'issue') {
   if (second === 'list') {
-    if (args.includes('--jq')) out(String((state.issues.find((each) => each.state === 'OPEN' && each.title === process.env.TITLE) || {}).number || ''));
+    // gh's --jq: the workflow's own expression, run by jq over the open issues.
+    if (args.includes('--jq')) out(require('child_process').execFileSync('jq', ['-r', after('--jq')], { input: JSON.stringify(state.issues.filter((each) => each.state === 'OPEN')), encoding: 'utf8' }).trim());
     else out(state.issues);
   } else if (second === 'create') {
     const number = state.issues.length + 1;
@@ -357,6 +360,7 @@ function github(t) {
     return { id, prepare, branch, sha };
   };
 
+  let last = '';
   // One try of that run: the finish job, then the again job, then the run ends. `jobs` is what the try's jobs came to.
   const attempt = (made, jobs) => {
     const now = state();
@@ -371,6 +375,8 @@ function github(t) {
     const env = { ...base, RUNNER_TEMP: temp, GITHUB_RUN_ID: made.id, GITHUB_RUN_ATTEMPT: String(number), GITHUB_STEP_SUMMARY: path.join(temp, 'summary') };
     const own = Object.fromEntries(Object.entries(watch.jobs.finish.env).map(([name, value]) => [name, fill(value, context)]));
     const finish = play(watch.jobs.finish.steps, context, { env: { ...env, ...own }, cwd: work, temp });
+    const written = path.join(temp, 'report', 'issue.md');
+    last = existsSync(written) ? readFileSync(written, 'utf8') : '';
     const outputs = Object.fromEntries(Object.entries(watch.jobs.finish.outputs).map(([name, value]) => [name, fill(value, context)]));
     const problem = context.stderr;
     context.needs.finish = { outputs };
@@ -393,7 +399,7 @@ function github(t) {
     assert.ok(play(ask.jobs.ask.steps, context, { env, cwd: work, temp }), context.stderr);
     return { say: readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8').trim(), log: state().log };
   };
-  return { start, attempt, askFor, state, set, branches, git, work, origin };
+  return { start, attempt, askFor, state, set, branches, git, work, origin, lastReport: () => last };
 }
 
 test('the story: no Mac at all, then one of two, then both: published, with nobody asked to do anything', (t) => {
@@ -504,4 +510,46 @@ test('the story: a newer push, a fork’s pull request and a newer OpenDoc are l
   gh.set({ run: { ...mine.run, status: 'in_progress', conclusion: null, run_attempt: 2 }, jobs: { 2: tryOfWatch() } });
   assert.match(gh.askFor({ run: newer.id, try: '1' }).say, /try 2 has been started meanwhile/);
   assert.deepEqual(gh.state().log, [], 'nothing was asked for');
+});
+
+test('the story: an old run that a person runs again never publishes over a newer release', (t) => {
+  const gh = github(t);
+  const old = gh.start('0.6.2');
+  // Its merge moved into the branch, but publishing failed.
+  gh.set({ refuse: true });
+  assert.equal(gh.attempt(old, tryOfWatch()).outputs.published, 'false');
+  const oldRun = gh.state().run;
+  const newer = gh.start('0.6.3');
+  gh.set({ refuse: false });
+  assert.equal(gh.attempt(newer, tryOfWatch()).outputs.published, 'true');
+  gh.set({ published: ['desktop-v0.6.3-1'], run: { ...oldRun, run_attempt: 2 } });
+  const again = gh.attempt(old, tryOfWatch());
+  assert.equal(again.outputs.published, 'false');
+  assert.ok(!again.log.some((line) => line.includes('--draft=false')), again.log.join());
+  const told = gh.state().issues.findLast((issue) => issue.title.startsWith('[upstream-watch] OpenDoc 0.6.2:'));
+  assert.ok(!again.finish);
+  assert.match(gh.lastReport(), /desktop-v0\.6\.3-1 is already out/);
+  assert.doesNotMatch(gh.lastReport(), /one click/);
+  assert.ok(told);
+});
+
+test('one notice per version, whatever the missing machine was, and a version that is none closes nothing', () => {
+  const issues = [{ number: 7, title: noticeTitle('0.6.2'), state: 'CLOSED', author: { is_bot: true, login: 'app/github-actions' } }];
+  const decision = decideRelease({ kind: 'patch', version: '0.6.2', build: 1, gate: 'true', verify: 'cancelled', desktop: 'success', machines: 'waiting', attempt: TRIES, mac: false });
+  assert.equal(finalReport(decision, { issues }).issue, 'none');
+  const open = [{ ...issues[0], state: 'OPEN' }];
+  // upstream's version need not be x.y.z when the mirror push fails: the report must still be written.
+  const stopped = decideRelease({ kind: 'stopped', version: '0.7.0-beta.1', build: 0 });
+  assert.deepEqual(finalReport(stopped, { issues: open }).close, []);
+  // A run that stopped had no machines to speak of.
+  const conflict = decideRelease({ kind: 'conflict', version: '0.6.3', build: 0 });
+  assert.deepEqual(finalReport(conflict, { issues: open }).close, [7]);
+  assert.doesNotMatch(finalReport(conflict, { issues: open }).closing, /had its machines/);
+});
+
+test('the story: a stranger’s issue under the notice’s title does not keep the notice from being opened', (t) => {
+  const gh = github(t);
+  const made = gh.start('0.6.2');
+  gh.set({ issues: [{ number: 1, title: noticeTitle('0.6.2'), state: 'OPEN', author: { login: 'stranger', is_bot: false } }], run: { ...gh.state().run, run_attempt: TRIES } });
+  assert.deepEqual(gh.attempt(made, tryOfWatch({ mac: 'dropped' })).log, ['issue create 2']);
 });

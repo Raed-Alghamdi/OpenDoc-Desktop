@@ -33,6 +33,8 @@ export function installNotes({ version, build, repository = '', commit = '' }) {
     `| Arch Linux (x86_64) | ${file(`opendoc-desktop-${version}-${build}-x64.pacman`)} |`,
     `| macOS, Apple Silicon (M1 or newer) | ${file(`opendoc-desktop-${version}-${build}-arm64.dmg`)} (or the \`.zip\`) |`,
     '',
+    'The deb, rpm, pacman and dmg files are attached a second time under names without the version (`opendoc-desktop-amd64.deb`, `opendoc-desktop-x86_64.rpm`, `opendoc-desktop-x64.pacman`, `opendoc-desktop-arm64.dmg`), so that a link to the latest release keeps working. They are the same files.',
+    '',
     'There is no build for Intel Macs. `latest-linux.yml` and `latest-mac.yml` are the update information the app reads; you never need them.',
     '',
     '## Installing',

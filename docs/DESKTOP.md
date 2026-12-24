@@ -40,6 +40,8 @@ A release is named `desktop-v<version>-<build>` (for example `desktop-v0.6.1-2`)
 | Arch Linux (x86_64) | the AUR package `opendoc-desktop-bin` (see [Arch Linux](#arch-linux)), or `opendoc-desktop-<version>-<build>-x64.pacman` |
 | macOS, Apple Silicon (M1 or newer; there is no Intel Mac build) | `opendoc-desktop-<version>-<build>-arm64.dmg` (or `.zip`) |
 
+The deb, rpm, pacman and dmg files are in each release twice, the second time under a name without the version: `opendoc-desktop-amd64.deb`, `opendoc-desktop-x86_64.rpm`, `opendoc-desktop-x64.pacman` and `opendoc-desktop-arm64.dmg`. A link such as `https://github.com/Raed-Alghamdi/OpenDoc-Desktop/releases/latest/download/opendoc-desktop-amd64.deb` therefore always gives the latest release. The commands below work with either name.
+
 Every release also holds `latest-linux.yml` and `latest-mac.yml`: the update information the app reads. You never need them.
 
 ### What each install gives you

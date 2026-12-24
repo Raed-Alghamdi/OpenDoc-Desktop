@@ -76,6 +76,9 @@ test('a later document with the ID is not told what was corrected in the earlier
     await rm(folder, { recursive: true });
     await createDocument(f.root, { id: 'proof', title: 'Another', projectId: 'test-project' });
     assert.equal(await service.summary('proof'), undefined);
+    // Nor when git or a copy makes that one's folder again.
+    await cp(folder, resolve(f.root, 'aside'), { recursive: true }); await rm(folder, { recursive: true }); await rename(resolve(f.root, 'aside'), folder);
+    assert.equal(await service.summary('proof'), undefined);
   } finally { await f.cleanup(); }
 });
 

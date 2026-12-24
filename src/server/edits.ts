@@ -51,7 +51,7 @@ export class TextEditService {
     const made = await folderMade(this.root, id);
     if (made && record.made && made !== record.made) {
       // A later document with the ID gets none of it: it names words of the earlier one, which is in Trash or was removed by hand.
-      if (record.later === made || (made > record.made && originOf(await readOrigins(this.root), id, made)) || (await trashMade(this.root)).get(id)?.includes(record.made)) { record.later = made; return undefined; }
+      if (record.later === made || (originOf(await readOrigins(this.root), id, made)?.made ?? 0) > record.made || (await trashMade(this.root)).get(id)?.includes(record.made)) { record.later = made; return undefined; }
       record.made = made;
     }
     let canUndo = record.summary.canUndo;

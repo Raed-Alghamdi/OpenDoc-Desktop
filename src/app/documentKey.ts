@@ -29,12 +29,13 @@ export const keptInMemory = <T>(kind: Kind) => memory.get(kind) as Map<string, T
 
 /**
  * Which of `keys` the document had before, the last one first: those of its folder before that was made again, and the plain ID
- * of an earlier version or of a note made before it was listed. A document in Trash keeps its own, and OpenDoc made the folder
- * of a new one: whatever else had the ID before was removed by hand.
+ * of an earlier version or of a note made before it was listed. A document in Trash keeps its own, and what is older than the
+ * folder that OpenDoc made for this one was typed for a document that was removed by hand.
  */
 function earlierKeys(document: Identity, keys: readonly string[]) {
   const time = (key: string) => key === document.id ? 0 : key.startsWith(`${document.id}@`) ? Number(key.slice(document.id.length + 1)) : NaN;
-  return keys.filter(key => time(key) >= 0 && time(key) < (document.origin ? 1 : document.made ?? Infinity) && key !== documentKey(document) && !document.trashed?.includes(time(key)))
+  const { origin, made = Infinity } = document;
+  return keys.filter(key => (time(key) === 0 ? !origin?.from : time(key) >= (origin?.made ?? 0)) && time(key) < made && key !== documentKey(document) && !document.trashed?.includes(time(key)))
     .sort((a, b) => time(b) - time(a));
 }
 
@@ -42,13 +43,12 @@ type Kept = Pick<Storage, 'length' | 'key' | 'getItem' | 'setItem' | 'removeItem
 
 /** What was kept under an earlier key (`before`, when that is known) goes to the document's key, so that no unsaved word is ever out of sight. */
 export function takeOver(document: Identity, storage: () => Kept = () => sessionStorage, before?: string) {
-  const own = documentKey(document);
-  if (typeof document.origin === 'object') before ??= documentKey(document.origin); // back from Trash under another ID
+  const own = documentKey(document), copied = document.origin?.from; // back from Trash under another ID
   let kept: Kept | undefined, names: string[] = [];
   try { const found = kept = storage(); names = Array.from({ length: found.length }, (_, index) => found.key(index) ?? ''); } catch { /* What this page load keeps is moved all the same. */ }
   for (const group of kinds) {
     const keys = group.flatMap(kind => [...memory.get(kind)!.keys(), ...names.filter(name => name.startsWith(kind)).map(name => decodeURIComponent(name.slice(kind.length)))]);
-    const from = before ?? earlierKeys(document, keys)[0];
+    const from = before ?? earlierKeys(document, keys)[0] ?? (copied && documentKey(copied));
     if (!from || keys.includes(own)) continue;
     for (const kind of group) {
       const here = memory.get(kind)!;
@@ -66,14 +66,15 @@ export function takeOver(document: Identity, storage: () => Kept = () => session
 
 /** Each document as it was listed last. */
 const last = new Map<string, Identity>();
+/** Is `one` not `other` in a new folder, but another document? The other one is in Trash, or OpenDoc made a folder for `one` later. */
+const isAnother = (one: Identity, other: Identity) => !!one.trashed?.includes(other.made!) || (one.origin?.made ?? 0) > other.made!;
 
 /** For every document of a new list, before it is shown. */
 export function noteDocument(document: Identity, storage?: () => Kept) {
   const before = last.get(document.id);
   if (before && (!document.made || before.made === document.made)) return;
   last.set(document.id, document);
-  // It is the same document in a new folder, unless one of the two was in Trash while the other was here, or OpenDoc made this one.
-  if (!before?.made || (document.origin && document.made! > before.made) || document.trashed?.includes(before.made) || before.trashed?.includes(document.made!)) { takeOver(document, storage); return; }
+  if (!before?.made || isAnother(document, before) || isAnother(before, document)) { takeOver(document, storage); return; }
   const from = documentKey(before), to = `${document.id}@${document.made}`;
   again.delete(to); again.set(from, to);
   takeOver(document, storage, from);

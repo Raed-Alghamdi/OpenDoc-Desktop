@@ -47,9 +47,10 @@ export async function noteOrigin(root: string, id: string, folder = resolve(root
   await atomicWrite(originsFile(root), JSON.stringify({ ...await readOrigins(root), [id]: { made, ...(from?.made ? { from } : {}) } })).catch(() => {});
 }
 
+/** For the document whose folder was made then. Git or a copy may have made it again, but a folder noted later was another one. */
 export function originOf(origins: Origins, id: string, made?: number): DocumentState['origin'] {
   const noted = Object.hasOwn(origins, id) ? origins[id] : undefined;
-  if (!made || noted?.made !== made) return undefined;
+  if (!made || typeof noted?.made !== 'number' || noted.made > made) return undefined;
   const { from } = noted;
-  return typeof from?.id === 'string' && typeof from.made === 'number' ? { id: from.id, made: from.made } : 'new';
+  return { made: noted.made, ...(typeof from?.id === 'string' && typeof from.made === 'number' ? { from: { id: from.id, made: from.made } } : {}) };
 }

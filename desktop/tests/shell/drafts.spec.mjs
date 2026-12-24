@@ -241,6 +241,12 @@ test.describe.serial('unsaved edits across a lost session', () => {
     await expect(paragraph()).toHaveCount(0);
     await page.evaluate(() => globalThis.__answer());
     await nothingIn('العقد السابع');
+    // Nor later, when git or a copy makes its folder again. The reader looks for earlier words each time it is opened.
+    await library();
+    await makeFolderAgain();
+    await nothingIn('العقد السابع');
+    await library();
+    await nothingIn('العقد السابع');
   });
 
   test('a document that is restored as a second copy has what was typed for it, and the one with its ID does not', async () => {
@@ -263,5 +269,13 @@ test.describe.serial('unsaved edits across a lost session', () => {
     await libraryReady(page);
     await nothingIn('العقد التاسع');
     await bothIn('العقد الثامن', 'a remark on the eighth contract');
+    // And it can be saved there, though the files lie in another folder.
+    await open('العقد الثامن');
+    await page.getByRole('button', { name: 'Refresh draft' }).click(slow);
+    await page.getByRole('button', { name: 'Save all' }).click(slow);
+    const text = id => readFile(join(workspace, 'documents', id, 'index.tsx'), 'utf8');
+    await waitFor(async () => (await text('document-2')).includes('words of the eighth contract'), { what: 'the words saved in the copy' });
+    expect(await text('document')).not.toContain('words of the eighth contract');
+    await expect(page.getByText('1 unsaved change')).toHaveCount(0, slow);
   });
 });

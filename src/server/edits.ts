@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import type { DocumentState, TextEditPreview } from '../shared/types';
 import type { ManualEditSummary, TextEditBatchInput, TextEditChange, TextEditInput, TextSourceValue } from '../shared/selection';
 import { containedFile, unwritable } from './files';
-import { documentEntry, renderOnce } from './render';
+import { documentEntry, renderOnce, validId } from './render';
 import { Conflict } from './comments';
 import { serializeSourceValue, textDigest, validateTextSyntax } from './text-source';
 import type { SourceOverride } from './source-overrides';
@@ -222,6 +222,8 @@ export class TextEditService {
 
   apply(id: string, input: EditInput, state: DocumentState): Promise<ManualEditSummary> {
     return this.serialize(id, async () => {
+      // Asked first: taking the permission away starts a render, and a Save pressed during it is not a changed document.
+      if (validId(id)) await access(resolve(this.root, 'documents', id), constants.W_OK).catch(error => { if (unwritable(error)) throw notSaved(); });
       const prepared = await this.prepare(id, input, state);
       // Said here, in words about saving: the validation render would be the first to run into it.
       for (const file of prepared.files) await access(dirname(file.path), constants.W_OK).catch(error => { throw unwritable(error) ? notSaved() : error; });

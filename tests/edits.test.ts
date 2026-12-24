@@ -63,6 +63,9 @@ test('a save into a folder that cannot be written says so, changes nothing, and 
     await chmod(folder, 0o555);
     await assert.rejects(service.apply('proof', input(current, 'Second draft'), current), { message: 'Could not save: this folder cannot be written. Your edits are kept.' });
     assert.equal(await readFile(f.entry, 'utf8'), original);
+    // Taking the permission away starts a render, and Save is pressed while it runs.
+    await assert.rejects(service.apply('proof', input(current, 'Second draft'), { ...current, status: 'rendering', revision: 2 }), /this folder cannot be written/);
+    await chmod(folder, 0o755);
     // The render that the folder's change started has failed: that is not a source that changed.
     await assert.rejects(service.apply('proof', input(current, 'Second draft'), { ...current, status: 'error', revision: 2 }), /can’t be saved until the document renders again/);
     await chmod(folder, 0o755);

@@ -1,12 +1,13 @@
 // What the page keeps for a document belongs to that document, not to its ID, which a later document may get.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { documentKey, followKey, keptInMemory, noteDocument, takeOver } from '../src/app/documentKey';
 import { claimFillingIn, isFillingIn, startFillingIn } from '../src/app/fillIn';
 import { madeTime } from '../src/server/document-made';
-import { had } from '../src/shared/origin';
+import { had, type DocumentOrigin } from '../src/shared/origin';
 import { createDocument } from '../src/server/create';
 import { deleteDocument, duplicateDocument, restoreDocument } from '../src/server/documents';
 import { Workspace } from '../src/server/workspace';
@@ -52,17 +53,18 @@ test('the service says since when the ID is a document’s, and which one in Tra
     await rm(folder, { recursive: true });
     await create();
     const first = (await state())!.made!;
-    const itself = async (id?: string) => { const { origin, made } = (await state(id))!; assert.ok(made); assert.deepEqual(origin, { since: made }); };
-    await itself();
+    /** Its own since its folder was made, or a moment later. */
+    const itself = async (id?: string) => { const { origin, made } = (await state(id))!; assert.ok(made && origin!.since >= made); assert.deepEqual(origin, { since: origin!.since, made }); return origin; };
+    const created = await itself();
     const again = new Workspace(f.root);
-    try { await again.discover(); assert.deepEqual(again.states.get('proof')?.origin, { since: first }, 'Also after a restart.'); } finally { await again.close(); }
+    try { await again.discover(); assert.deepEqual(again.states.get('proof')?.origin, created, 'Also after a restart.'); } finally { await again.close(); }
     await itself((await duplicateDocument(f.root, 'proof', 'Another')).id);
 
     // Git or a copy makes its folder again: the ID is its own since it was created.
     await cp(folder, resolve(f.root, 'aside'), { recursive: true }); await rm(folder, { recursive: true }); await rename(resolve(f.root, 'aside'), folder);
     const { origin, made } = (await state())!;
     assert.ok(made! > first);
-    assert.deepEqual(origin, { since: first });
+    assert.deepEqual(origin, created);
 
     const { restoreId } = await deleteDocument(f.root, 'proof');
     await create();
@@ -70,8 +72,8 @@ test('the service says since when the ID is a document’s, and which one in Tra
     assert.equal(back.id, 'proof-2');
     const copy = (await state(back.id))!;
     const { until } = copy.origin!.from!;
-    assert.ok(made! <= until && until <= copy.made!);
-    assert.deepEqual(copy.origin, { since: copy.made, from: { id: 'proof', until, origin } });
+    assert.ok(made! <= until && until <= copy.made! && copy.made! <= copy.origin!.since);
+    assert.deepEqual(copy.origin, { since: copy.origin!.since, made: copy.made, from: { id: 'proof', until, origin } });
     await itself();
 
     // Whoever has the ID after a delete is another one, also when an agent writes it by hand. The one from Trash has it again since it is back.
@@ -83,8 +85,9 @@ test('the service says since when the ID is a document’s, and which one in Tra
     await restoreDocument(f.root, gone.restoreId);
     const returned = (await state())!;
     assert.equal(returned.made, next!.made);
-    assert.deepEqual(returned.origin!.from, { id: 'proof', until: byHand.origin!.since, origin: next!.origin });
-    assert.ok(returned.origin!.since > byHand.made!);
+    const { from, since } = returned.origin!;
+    assert.ok(next!.made! <= from!.until && from!.until <= byHand.origin!.since && byHand.made! < since);
+    assert.deepEqual(returned.origin, { since, made: next!.made, from: { id: 'proof', until: from!.until, origin: next!.origin } });
     assert.ok(had(returned, returned as { id: string; made: number }) && !had(returned, byHand as { id: string; made: number }));
 
     // The folder from before is put back: the later note is not about it.
@@ -103,47 +106,123 @@ test('the service says since when the ID is a document’s, and which one in Tra
   } finally { await w.close(); await f.cleanup(); }
 });
 
+/** A copy of the workspace, a restored backup or a sync program makes every folder again, one after the other. */
+async function copied(root: string) {
+  const trash = resolve(root, '.opendoc/trash'), documents = resolve(root, 'documents');
+  const entries = (await readdir(trash)).map(entry => resolve(trash, entry));
+  for (const folder of [...entries, ...entries.map(entry => resolve(entry, 'document')), ...(await readdir(documents)).map(id => resolve(documents, id))]) await again(folder);
+}
+async function again(folder: string) {
+  const aside = `${folder}-aside`;
+  await cp(folder, aside, { recursive: true }); await rm(folder, { recursive: true }); await new Promise(done => setTimeout(done, 2)); await rename(aside, folder);
+}
+
 test('what was typed stays with its document when another one had the ID while it was in Trash', async () => {
   const name = (id: string, made?: number) => `opendoc:text-draft:${encodeURIComponent(`${id}@${made}`)}`;
-  // With the page open all the time, and with one that is opened again for each look.
-  for (const open of [true, false]) {
+  // With the page open all the time, with one that is opened again for each look, and with every folder made again after each delete.
+  for (const way of ['open', 'closed', 'copied']) {
     const f = await fixture(), w = new Workspace(f.root), kept = new Map<string, string>(), folder = resolve(f.root, 'documents/proof');
-    let page = await import(`../src/app/documentKey?open-${open}`), loads = 0;
+    let page = await import(`../src/app/documentKey?way-${way}`), loads = 0;
     /** What each document shows. */
     const look = async () => {
-      if (!open) page = await import(`../src/app/documentKey?load-${++loads}`);
+      if (way !== 'open') page = await import(`../src/app/documentKey?load-${way}-${++loads}`);
       await w.discover();
       for (const state of structuredClone(w.list())) page.noteDocument(state, storage(kept));
       return Object.fromEntries(w.list().map(({ id, made }) => [id, kept.get(name(id, made))]));
     };
-    const seen = async () => { if (open) await look(); };
+    const seen = async () => { if (way === 'open') await look(); };
     const type = (words: string) => kept.set(name('proof', w.states.get('proof')!.made), words);
-    const again = async () => { await cp(folder, resolve(f.root, 'aside'), { recursive: true }); await rm(folder, { recursive: true }); await rename(resolve(f.root, 'aside'), folder); await seen(); };
-    const toTrash = async () => { const { restoreId } = await deleteDocument(f.root, 'proof'); await seen(); return restoreId; };
+    const made = async (id = 'proof') => { await again(resolve(f.root, 'documents', id)); await seen(); };
+    const toTrash = async () => { const { restoreId } = await deleteDocument(f.root, 'proof'); await seen(); if (way === 'copied') await copied(f.root); return restoreId; };
     const back = async (restoreId: string, newId = false) => { const { id } = await restoreDocument(f.root, restoreId, { newId }); await seen(); return id; };
     try {
       await look(); type('of the first');
-      await again();
+      await made();
       let first = await toTrash();
       await mkdir(folder); await writeFile(f.entry, source());
       assert.deepEqual(await look(), { proof: undefined }, 'The next one, written by hand, starts with nothing.');
       type('of the second');
       let second = await toTrash();
-      await back(first); await again();
+      await back(first);
+      assert.deepEqual(await look(), { proof: 'of the first' });
+      await made();
       assert.deepEqual(await look(), { proof: 'of the first' });
       first = await toTrash();
-      await back(second); await again();
+      await back(second); await made();
       assert.equal(await back(first, true), 'proof-2');
       assert.deepEqual(await look(), { proof: 'of the second', 'proof-2': 'of the first' });
       // And the other way round, with a third one there.
       second = await toTrash();
       await createDocument(f.root, { id: 'proof', title: 'Third', projectId: 'test-project' }); await seen();
       assert.equal(await back(second, true), 'proof-3');
-      await again();
+      await made();
       assert.deepEqual(await look(), { proof: undefined, 'proof-2': 'of the first', 'proof-3': 'of the second' });
       assert.equal(kept.size, 2);
+      // A fourth one has words of its own, and a copy of the third must not take them, although every folder is newer than them.
+      const third = await toTrash();
+      await createDocument(f.root, { id: 'proof', title: 'Fourth', projectId: 'test-project' });
+      await look(); type('of the fourth');
+      if (way === 'copied') await copied(f.root);
+      assert.equal(await back(third, true), 'proof-4');
+      assert.deepEqual(await look(), { proof: 'of the fourth', 'proof-2': 'of the first', 'proof-3': 'of the second', 'proof-4': undefined });
+      // The fourth is in Trash while a fifth has the ID, and in a copy of the workspace its folder there is from that time.
+      const fourth = await toTrash();
+      await createDocument(f.root, { id: 'proof', title: 'Fifth', projectId: 'test-project' }); await look();
+      if (way === 'copied') await copied(f.root);
+      const { restoreId: fifth } = await deleteDocument(f.root, 'proof'); await seen();
+      await back(fourth);
+      assert.equal((await look()).proof, 'of the fourth');
+      const copy = await back(fifth, true);
+      assert.deepEqual(await look(), { proof: 'of the fourth', 'proof-2': 'of the first', 'proof-3': 'of the second', 'proof-4': undefined, [copy]: undefined });
+      // Also when the fourth goes to Trash again before anybody looks at the copy, and when it comes back.
+      const last = await toTrash(); await made(copy);
+      assert.equal((await look())[copy], undefined);
+      await back(last);
+      assert.equal((await look()).proof, 'of the fourth');
     } finally { await w.close(); await f.cleanup(); }
   }
+});
+
+test('however often a document was in Trash, and also after a restore that failed, nobody gets the words of another one', async () => {
+  const f = await fixture(), w = new Workspace(f.root), folder = resolve(f.root, 'documents/proof'), trash = resolve(f.root, '.opendoc/trash');
+  const known = async (id = 'proof') => { await w.discover(); return structuredClone(w.states.get(id))! as { id: string; made: number; origin?: DocumentOrigin }; };
+  try {
+    const removed = await known();
+    await rm(folder, { recursive: true }); await createDocument(f.root, { id: 'proof', title: 'Another', projectId: 'test-project' });
+    const one = await known();
+    for (let time = 1; time <= 12; time++) {
+      await restoreDocument(f.root, (await deleteDocument(f.root, 'proof')).restoreId);
+      if (time % 4 === 0) await again(folder);
+      const now = await known();
+      assert.ok(had(now, one) && !had(now, removed), `After ${time} times.`);
+    }
+    // Its tags cannot be put back, so a restore fails, in place and as a second copy: the ID is nobody's then.
+    await writeFile(resolve(f.root, 'tags.json'), JSON.stringify({ version: 2, documents: { proof: ['client'] } }));
+    const before = await known(), { restoreId } = await deleteDocument(f.root, 'proof');
+    await writeFile(resolve(f.root, 'tags.json'), '{');
+    await assert.rejects(restoreDocument(f.root, restoreId));
+    assert.deepEqual((await readdir(resolve(trash, restoreId))).sort(), ['document', 'receipt.json']);
+    await mkdir(folder); await writeFile(f.entry, source());
+    await assert.rejects(restoreDocument(f.root, restoreId, { newId: true }));
+    await cp(folder, `${folder}-2`, { recursive: true });
+    for (const id of ['proof', 'proof-2']) assert.equal(had(await known(id), before), false, id);
+    assert.deepEqual((await readdir(resolve(f.root, '.opendoc'))).filter(name => name.startsWith('now-')), []);
+  } finally { await w.close(); await f.cleanup(); }
+});
+
+test('a document can be restored however many in Trash had its ID in a copy of the workspace', async () => {
+  const f = await fixture(), trash = resolve(f.root, '.opendoc/trash');
+  try {
+    await createDocument(f.root, { id: 'many', title: 'Many', projectId: 'test-project' });
+    await Promise.all(Array.from({ length: 1000 }, async () => {
+      const entry = resolve(trash, randomUUID());
+      await mkdir(resolve(entry, 'document'), { recursive: true });
+      await writeFile(resolve(entry, 'receipt.json'), JSON.stringify({ id: 'many', projectId: null, deletedAt: new Date().toISOString() }));
+    }));
+    const { restoreId } = await deleteDocument(f.root, 'many');
+    assert.equal((await restoreDocument(f.root, restoreId)).id, 'many');
+    assert.match(await readFile(resolve(f.root, 'documents/many/index.tsx'), 'utf8'), /Many/);
+  } finally { await f.cleanup(); }
 });
 
 test('where the file system does not know the time, the key is the ID as before', () => {

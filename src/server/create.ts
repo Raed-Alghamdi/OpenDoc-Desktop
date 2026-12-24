@@ -169,7 +169,7 @@ async function createInProject(root: string, values: Awaited<ReturnType<typeof i
       manifest.assignments[values.id] = project.id;
       if (values.format === 'presentation' || previousFormat !== undefined) (manifest.formats ??= {})[values.id] = values.format;
       await save(); assigned = true;
-      await noteOrigin(root, values.id);
+      await noteOrigin(root, values.id, resolve(root, 'documents', values.id));
     }, async () => {
       if (!assigned) return;
       if (previous === undefined) delete manifest.assignments[values.id]; else manifest.assignments[values.id] = previous;

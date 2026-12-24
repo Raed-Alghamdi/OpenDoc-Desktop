@@ -1,6 +1,6 @@
-import { lstat, readFile, stat } from 'node:fs/promises';
+import { lstat, mkdtemp, readFile, rmdir, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { had, type DocumentOrigin } from '../shared/origin';
+import { had, type DocumentOrigin, type FormerDocument } from '../shared/origin';
 import { listTrash } from './documents';
 import { atomicWrite } from './files';
 
@@ -37,11 +37,13 @@ export async function readOrigins(root: string): Promise<Origins> {
   } catch { return {}; }
 }
 
-/** The tenth time in Trash and what was before it are not told apart any more. */
+/** What was before the tenth time in Trash is left out. */
 function valid(value: unknown, depth = 0): DocumentOrigin | undefined {
-  const { since, from } = value as Partial<DocumentOrigin> ?? {};
-  if (typeof since !== 'number' || depth > 9) return undefined;
-  return { since, ...(typeof from?.id === 'string' && typeof from.until === 'number' && { from: { id: from.id, until: from.until, origin: valid(from.origin, depth + 1) } }) };
+  const { since, made, from } = value as Partial<DocumentOrigin> ?? {};
+  if (typeof since !== 'number') return undefined;
+  const before = depth < 10 && typeof from?.id === 'string' && typeof from.until === 'number'
+    && { id: from.id, until: from.until, origin: valid(from.origin, depth + 1), ...(Array.isArray(from.others) && { others: from.others }) };
+  return { since, ...(typeof made === 'number' && { made }), ...(before && { from: before }) };
 }
 
 /** What is noted of the document whose folder was made then. A later note is about another one. */
@@ -50,14 +52,28 @@ export function originOf(origins: Origins, id: string, made?: number): DocumentO
   return made && had({ id, origin }, { id, made }) ? origin : undefined;
 }
 
+/** For the receipt of a document that is being deleted: what `had` has to know when it comes back. `trash` was made just now. */
+export async function formerDocument(root: string, id: string, trash: string): Promise<FormerDocument | undefined> {
+  const made = await folderMade(root, id);
+  if (!made) return undefined;
+  const origin = originOf(await readOrigins(root), id, made);
+  const others = (await trashMade(root)).get(id)?.filter(time => had({ id, origin }, { id, made: time }));
+  return { id, until: Math.max(made, await madeOf(trash) ?? 0), origin, ...(others?.length && { others }) };
+}
+
+/** The time by the clock of the file system, which on a network drive is another computer's. */
+async function now(root: string) {
+  const folder = await mkdtemp(resolve(root, '.opendoc/now-')).catch(() => undefined);
+  if (!folder) return undefined;
+  try { return await madeOf(folder); } finally { await rmdir(folder).catch(() => {}); }
+}
+
 /**
- * From when `folder` was made, the ID is another document's than before: of a new one, of one that comes back from Trash
- * (`from`: its receipt, and the folder that was made when it was deleted), or of whoever gets it after a delete. Called under
- * the lock of the projects, before the document can be listed; never in the way.
+ * From now on the ID is another document's than before: that of the one in `folder`, which is new or comes back from Trash
+ * (`from`, as its receipt says), or after a delete that of whoever gets it next. Called under the lock of the projects,
+ * before the document can be listed; never in the way.
  */
-export async function noteOrigin(root: string, id: string, folder = resolve(root, 'documents', id), from?: { id: string; origin?: unknown; folder: string }) {
-  const since = await madeOf(folder), until = from && await madeOf(from.folder);
-  if (!since) return;
-  const origin = valid({ since, from: until && { id: from.id, until, origin: from.origin } });
-  await atomicWrite(originsFile(root), JSON.stringify({ ...await readOrigins(root), [id]: origin })).catch(() => {});
+export async function noteOrigin(root: string, id: string, folder?: string, from?: FormerDocument) {
+  const origin = valid({ since: await now(root), made: folder && await madeOf(folder), from });
+  if (origin) await atomicWrite(originsFile(root), JSON.stringify({ ...await readOrigins(root), [id]: origin })).catch(() => {});
 }

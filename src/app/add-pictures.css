@@ -23,7 +23,6 @@
 .add-pictures-added bdi { min-width: 0; overflow-wrap: anywhere; }
 .add-pictures-prompt { width: 100%; }
 .add-pictures-dialog .agent-setup { justify-content: flex-end; margin-top: 14px; }
-:root[data-read-only] .add-pictures-open { display: none; }
 @media (max-width: 520px) {
   .help-dialog.add-pictures-dialog { padding: 26px 18px; max-height: calc(100dvh - 24px); }
   .add-pictures-dialog .dialog-actions { bottom: -26px; margin: 20px -18px -26px; padding: 12px 18px 16px; }

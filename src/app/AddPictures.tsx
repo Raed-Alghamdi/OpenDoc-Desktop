@@ -30,7 +30,7 @@ export function openPictures(next: Partial<Request> = {}) {
 
 export function AddPicturesButton({ documents, connected }: { documents: DocumentSummary[]; connected: boolean }) {
   const hint = !connected ? 'Connection lost. Try again when OpenDoc is back.' : !documents.length ? 'A picture belongs to a document. Create one first.' : undefined;
-  return <HintButton className="add-pictures-open" hint={hint} disabled={Boolean(hint)} focusableWhenDisabled onClick={() => openPictures()}>
+  return <HintButton className="add-pictures-open" data-starts-change hint={hint} disabled={Boolean(hint)} focusableWhenDisabled onClick={() => openPictures()}>
     <Icon name="plus" size={17} />Add pictures…
   </HintButton>;
 }

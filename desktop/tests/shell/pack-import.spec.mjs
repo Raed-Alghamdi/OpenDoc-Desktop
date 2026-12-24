@@ -8,7 +8,7 @@ import { mkdir, symlink, truncate, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { launchApp, nativeCalls, newProfile, newWorkspace, spawnApp, stubNative } from './support/app.mjs';
-import { isWorkspaceUrl, waitFor, waitForExit, waitForOpen } from './support/helpers.mjs';
+import { deadPid, isWorkspaceUrl, waitFor, waitForExit, waitForOpen } from './support/helpers.mjs';
 import { workDir } from './support/paths.mjs';
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -206,6 +206,25 @@ test('a pack opened while the picker is up is named there, and what the picker s
     await openFile(app, pack.path);
     await expect(picker.locator('#message')).toHaveText('Create or open a workspace to review later.opendoc.zip. It opens in the Import dialog.');
     await expect(row).toBeFocused(); // not loaded again
+  } finally { await app.close(); }
+});
+
+test('a pack opened while the picker says what went wrong does not take that away, nor its remedy', async () => {
+  const workspace = await newWorkspace('pack-lock');
+  await writeFile(join(workspace, '.opendoc', 'update.lock'), JSON.stringify({ pid: await deadPid(), id: 'left-behind' }));
+  const app = await launchApp({ profile: await newProfile('pack-lock-profile', { defaultWorkspace: workspace }) });
+  try {
+    const picker = await app.firstWindow();
+    const remedy = picker.getByRole('button', { name: 'Clear stale lock' });
+    await remedy.focus();
+    await openFile(app, (await makePack('first.opendoc.zip', 40_000)).path);
+    await openFile(app, (await makePack('تقرير.opendoc.zip', 40_000)).path);
+    await expect(picker.locator('#message .pack-waits')).toHaveText('Create or open a workspace to review تقرير.opendoc.zip. It opens in the Import dialog.');
+    await expect(picker.locator('#message .pack-waits')).toHaveCount(1); // the newer pack replaces the older one
+    await expect(picker.locator('#message')).toContainText('stopped before it released');
+    await expect(remedy).toBeFocused();
+    await remedy.click();
+    await waitFor(() => workspacePage(app), { timeout: 120_000, what: 'the workspace page' });
   } finally { await app.close(); }
 });
 

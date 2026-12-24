@@ -188,7 +188,15 @@ get('change').addEventListener('click', () => act(async () => {
 document.addEventListener('keydown', event => { if (event.key === 'Escape' && stage && !cancel.hidden && !cancel.disabled) cancel.click(); });
 window.opendocShell.onCreating(creating);
 // A design pack that was opened while no workspace was: it opens once the user chooses one.
-const packWaits = name => say(`Create or open a workspace to review ${name}. It opens in the Import dialog.`);
+function packWaits(name) {
+  const text = `Create or open a workspace to review ${name}. It opens in the Import dialog.`;
+  if (message.className !== 'error') return say(text);
+  // What went wrong stays, and so do the buttons that mend it: the pack is named between them.
+  const line = message.querySelector('.pack-waits') ?? Object.assign(document.createElement('p'), { className: 'pack-waits' });
+  line.textContent = text;
+  message.insertBefore(line, message.querySelector('.actions'));
+  message.scrollIntoView({ block: 'nearest' }); // one line more must not push a button off the screen
+}
 window.opendocShell.onPack(packWaits);
 void window.opendocShell.pendingPack().then(pack => { if (pack && !params.get('error')) packWaits(pack.name); });
 if (params.get('error')) void show({ ok: false, message: params.get('error'), code: params.get('code'), path: params.get('path') }, params.get('path') || undefined);

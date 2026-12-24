@@ -3,12 +3,12 @@
 // File contents are compared, not messages.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { chmod, lstat, mkdir, readFile, readdir, readlink, rm, truncate, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, readFile, readdir, readlink, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { createBackup, inspectBackups, listBackups, planRestore, recoverRestore, restoreBackup } from '../../../src/main/workspace/backup.mjs';
 import { prepareWorkspace } from '../../../src/main/workspace/prepare.mjs';
-import { dateWords, describeRestore, inspectTarget, markRunning, readRestored, restoreQuestion, restoreWorkspace, settleInterrupted } from '../../../src/main/workspace/restore.mjs';
+import { dateWords, describeRestore, inspectTarget, markRunning, readRestored, restoreQuestion, restoreWorkspace, restoredNote, settleInterrupted } from '../../../src/main/workspace/restore.mjs';
 import { readRuntimeInfo } from '../../../src/main/workspace/runtime-info.mjs';
 import { RestoreFlow } from '../../../src/main/restore-flow.mjs';
 import { makeRuntime, makeWorkspace, pinText, scratch } from '../support/workspace-fixtures.mjs';
@@ -473,4 +473,137 @@ test('a backup at the app\'s version opens normally, and the record does not sta
   assert.equal(asked.length, 0);
   assert.match(plain(result.notes[0].message), /"Reports" is as it was on 12 December/);
   assert.equal(await readRestored(made.root), null);
+});
+
+// ---- what a review found
+
+const contents = async directory => Object.values(await tree(join(directory, 'workspace'))).filter(value => value !== 'dir').map(value => value.slice('file:'.length));
+
+test('files changed after a restore was killed are kept in a backup before the undo writes over them', async () => {
+  const made = await upgraded();
+  const before = await whole(made.root);
+  const step = async ({ stage }) => { if (stage === 'finish' || stage.startsWith('rollback')) throw new Error('killed'); };
+  await assert.rejects(restoreWorkspace({ ...made, name: made.backup.name, workspaceFormat: 2, step }), { code: 'rollback-failed' });
+  // The agent goes on working before the app is started again: in a file the restore replaced, one it added, one it removed.
+  await put(made.root, 'documents/a/index.tsx', 'the agent wrote this');
+  await put(made.root, 'documents/dropped/index.tsx', 'and this');
+  await put(made.root, 'documents/added/index.tsx', 'and this one too');
+  const { message } = await recoverRestore({ root: made.root });
+  assert.deepEqual(await whole(made.root), before);
+  assert.match(message, /changed after it stopped/);
+  const kept = (await listBackups(made.dataDir)).find(item => item.manifest.interrupted);
+  assert.deepEqual((await contents(kept.directory)).sort(), ['and this', 'and this one too', 'the agent wrote this']);
+  assert.equal((await inspectBackups(made.dataDir, { workspaceFormat: 2 })).find(item => item.name === kept.name).problem, null);
+  // And it is a backup like the others: restoring it puts that work back.
+  await restoreWorkspace({ ...made, name: kept.name, workspaceFormat: 2 });
+  assert.equal(await readFile(join(made.root, 'documents', 'a', 'index.tsx'), 'utf8'), 'the agent wrote this');
+  assert.equal(await readFile(join(made.root, 'documents', 'dropped', 'index.tsx'), 'utf8'), 'and this');
+});
+
+test('an undo that had nothing changed under it makes no extra backup', async () => {
+  const made = await upgraded();
+  const step = async ({ stage }) => { if (stage === 'finish' || stage.startsWith('rollback')) throw new Error('killed'); };
+  await assert.rejects(restoreWorkspace({ ...made, name: made.backup.name, workspaceFormat: 2, step }), { code: 'rollback-failed' });
+  await recoverRestore({ root: made.root });
+  assert.deepEqual((await listBackups(made.dataDir)).map(item => item.manifest.kind), ['upgrade']);
+});
+
+test('a backup made without a workspace id is not put over a workspace with none of its documents', async () => {
+  const made = await fixture({ extra: { 'documents/budget/index.tsx': 'x' } });
+  const backup = await createBackup({ ...made, from: '0.6.1', to: '0.6.1', now: when });
+  const { workspaceId, ...old } = backup.manifest;
+  await rm(made.root, { recursive: true });
+  await makeWorkspace(made.root, { documents: ['letters'] });
+  const look = () => inspectTarget(made.root, { manifest: old, backupRoot: join(backup.directory, 'workspace'), appVersion: '0.6.1', workspaceFormat: 1 });
+  assert.match(plain((await look()).message ?? ''), /another OpenDoc workspace, with letters\./);
+});
+
+test('a copy of changed files can be restored over a folder that has none of the documents it holds', async () => {
+  const made = await fixture({ extra: { 'documents/a/index.tsx': 'x' } });
+  const backup = await createBackup({ ...made, from: '0.6.1', to: '0.6.1', now: when });
+  await put(made.root, 'documents/budget/index.tsx', 'the restore removes this');
+  const { before } = await restoreWorkspace({ ...made, name: backup.name, workspaceFormat: 1 });
+  const { workspaceId, ...old } = before.manifest;
+  const look = await inspectTarget(made.root, { manifest: old, backupRoot: join(before.directory, 'workspace'), appVersion: '0.6.1', workspaceFormat: 1 });
+  assert.equal(look.state, 'workspace');
+});
+
+test('a folder that holds only version control data is refused with words that say so', async () => {
+  const made = await fixture({ extra: { 'documents/a/index.tsx': 'x' } });
+  const backup = await createBackup({ ...made, from: '0.6.1', to: '0.6.1', now: when });
+  const folder = join(made.base, 'only-git');
+  await put(folder, '.git/HEAD', 'ref');
+  const look = await inspectTarget(folder, { manifest: backup.manifest, backupRoot: join(backup.directory, 'workspace'), appVersion: '0.6.1', workspaceFormat: 1 });
+  assert.match(look.message, /It holds only version control or sync data\./);
+});
+
+test('after an undo, a folder that stayed for files added since is not called version control', async () => {
+  const made = await upgraded();
+  const first = await restoreWorkspace({ ...made, name: made.backup.name, workspaceFormat: 2 });
+  await put(made.root, 'documents/dropped/notes.txt', 'mine, written after the restore');
+  const undone = await restoreWorkspace({ ...made, name: first.before.name, workspaceFormat: 2, now: new Date(2027, 0, 1) });
+  assert.deepEqual(undone.kept, ['documents/dropped']);
+  const note = restoredNote(undone.record, { root: made.root, readOnly: false });
+  assert.match(note.detail, /they still hold other files/);
+});
+
+test('an older backup that copied the passing files of a render is not called incomplete', async () => {
+  const made = await fixture({ extra: { 'documents/a/index.tsx': 'x' } });
+  const backup = await createBackup({ ...made, from: '0.6.1', to: '0.6.1', now: when });
+  await put(join(backup.directory, 'workspace'), 'documents/a/.forme-render-1.mjs', 'render');
+  await writeFile(join(backup.directory, 'backup.json'), JSON.stringify({ ...backup.manifest, files: backup.manifest.files + 1, bytes: backup.manifest.bytes + 6 }));
+  assert.equal((await inspectBackups(made.dataDir, { workspaceFormat: 1 }))[0].problem, null);
+});
+
+test('a failed restore of a gone folder behind a link leaves the folders that were already there', async () => {
+  const made = await upgraded();
+  const deep = join(made.base, 'a-rather-long-name-for-the-real-place', 'parent');
+  await mkdir(deep, { recursive: true });
+  await symlink(deep, join(made.base, 'l'));
+  const source = join(made.base, 'l', 'Reports');
+  await writeFile(join(made.backup.directory, 'backup.json'), JSON.stringify({ ...made.backup.manifest, source }));
+  await chmod(join(made.backup.directory, 'workspace', 'package.json'), 0o000);
+  const { flow } = await setup({ made, answers: [yes] });
+  assert.equal((await flow.restore(made.backup.name)).ok, false);
+  assert.equal(await exists(join(deep, 'Reports')), false);
+  assert.equal(await exists(deep), true, 'the empty folder that was there before');
+});
+
+test('on random trees, a kill at every step and again during the undo: all as it was, and no copy of changes nobody made', async () => {
+  for (let seed = 1; seed <= 6; seed++) {
+    const made = async () => {
+      const next = random(seed);
+      const { root, dataDir } = await fixture();
+      await scramble(root, next, 'old');
+      const backup = await createBackup({ root, dataDir, from: '0.6.1', to: '0.6.1', now: when });
+      await scramble(root, next, 'new');
+      return { root, dataDir, name: backup.name };
+    };
+    const dry = await made();
+    let steps = 0;
+    await restoreBackup({ ...dry, step: async ({ stage }) => { if (stage !== 'copy-before') steps++; } });
+    for (let at = 1; at <= steps; at++) {
+      const one = await made();
+      const start = await tree(one.root);
+      let count = 0;
+      await assert.rejects(restoreBackup({ ...one, step: async ({ stage }) => { if (stage.startsWith('rollback') || (stage !== 'copy-before' && ++count === at)) throw new Error('killed'); } }), { code: 'rollback-failed' });
+      let undone = 0;
+      await recoverRestore({ root: one.root, step: async () => { if (++undone % 2) throw new Error('killed again'); } }).catch(() => {});
+      await recoverRestore({ root: one.root });
+      assert.deepEqual(await tree(one.root), start, `seed ${seed}, step ${at} of ${steps}`);
+      assert.deepEqual((await listBackups(one.dataDir)).map(item => item.manifest.kind), ['upgrade'], `seed ${seed}, step ${at}: no extra backup`);
+    }
+  }
+});
+
+test('a file written where the restore was about to make a folder survives the undo', async () => {
+  const made = await fixture({ extra: { 'documents/a/index.tsx': 'x', 'themes/one/index.ts': 'theme' } });
+  const backup = await createBackup({ ...made, from: '0.6.1', to: '0.6.1', now: when });
+  await rm(join(made.root, 'themes'), { recursive: true });
+  await assert.rejects(restoreBackup({ ...made, name: backup.name, step: async ({ stage }) => { if (stage === 'finish' || stage.startsWith('rollback')) throw new Error('killed'); } }), { code: 'rollback-failed' });
+  await rm(join(made.root, 'themes'), { recursive: true });
+  await put(made.root, 'themes', 'my list of themes');
+  await recoverRestore({ root: made.root });
+  const kept = (await listBackups(made.dataDir)).find(item => item.manifest.interrupted);
+  assert.deepEqual(await contents(kept.directory), ['my list of themes']);
 });

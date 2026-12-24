@@ -66,7 +66,7 @@ export class RestoreFlow {
         name, problem, folder, source: manifest?.source ?? null, time: manifest?.time ?? null,
         dateText: manifest?.time ? dateWords(manifest.time, now) : null,
         kind: manifest?.kind ?? null,
-        title: !manifest ? name : before
+        title: !manifest ? name : manifest.interrupted ? 'Files changed after a restore was interrupted' : before
           ? `Before a restore: the files it changed${manifest.restoredTime ? ` (it restored ${dateWords(manifest.restoredTime, now)})` : ''}`
           : `Before an upgrade to OpenDoc ${versionWords(manifest.to)}`,
         versionText: version ? `OpenDoc ${versionWords(version)}` : null,
@@ -160,11 +160,12 @@ export class RestoreFlow {
     let result = stopped;
     try {
       this.progress = { text: 'Checking the workspace…' };
-      if (fresh) { made = await mkdir(root, { recursive: true }) ?? null; root = await realpath(root); }
+      if (fresh) { made = await mkdir(root, { recursive: true }) ?? null; made &&= await realpath(made); root = await realpath(root); }
       folders = await snapshotOpendocFolders(root);
       lock = await this.#lock(root);
       await this.#checkInUse(root);
-      await recoverRestore({ root });
+      const undone = await recoverRestore({ root });
+      if (undone?.kept) await this.host.ask('showMessageBox', { type: 'info', title: 'An interrupted restore was undone', message: undone.message, buttons: ['OK'], noLink: true });
       if (fresh) {
         const now = await inspectTarget(root, { manifest: entry.manifest, appVersion: runtime.version, workspaceFormat: runtime.workspaceFormat });
         if (now.state !== 'empty') throw new Stop(refusal('The folder is not empty any more, so nothing was restored.'));

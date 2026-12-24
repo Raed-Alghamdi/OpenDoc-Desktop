@@ -49,12 +49,12 @@ export const stamp = (date = new Date()) => `${date.getFullYear()}-${two(date.ge
 export const backupBase = root => basename(root).replace(/^\.+/, '') || 'workspace';
 
 /** Count the files and bytes below `path` (symlinks count as one file, never followed; metadata is skipped). */
-export async function measure(path) {
+export async function measure(path, skip = isMetadata) {
   let files = 0;
   let bytes = 0;
   const walk = async current => {
     const info = await lstat(current);
-    if (info.isDirectory()) { for (const name of await readdir(current)) if (!isMetadata(name)) await walk(join(current, name)); return; }
+    if (info.isDirectory()) { for (const name of await readdir(current)) if (!skip(name)) await walk(join(current, name)); return; }
     files += 1;
     bytes += info.isSymbolicLink() ? 0 : info.size;
   };
@@ -229,7 +229,8 @@ export async function inspectBackup(dataDir, name, { workspaceFormat } = {}) {
     if (!readable || raw.formatVersion !== 1) return 'It is damaged: its description is incomplete.';
     if (Number.isInteger(workspaceFormat) && raw.workspaceFormat > workspaceFormat) return 'It is in a newer workspace format than this app knows. Update the app to restore it.';
     if (copy?.type !== 'dir') return 'It is incomplete: the copied files are missing.';
-    const held = await measure(join(folder, copyFolder)).catch(() => null);
+    // Counted with a render's passing files: an older backup copied them, and its own count includes them.
+    const held = await measure(join(folder, copyFolder), part => isMetadata(part) && !part.startsWith('.forme-render-')).catch(() => null);
     if (!held) return 'It is damaged: some of its files cannot be read.';
     if (held.files < raw.files || held.bytes < raw.bytes) return 'It is incomplete: some of its files are missing or cut short.';
     return null;
@@ -372,6 +373,44 @@ async function removeTemps(root, plan) {
 }
 
 /**
+ * What the user (or an agent) wrote after a restore stopped part way: a path of the plan that holds neither what was there before nor
+ * what the restore puts there. Undoing would write over it or remove it, so it goes into a backup of its own first, one that is
+ * restored like the copy of changed files. Resolves its folder, or null when there is nothing of that kind.
+ */
+async function keepLaterChanges({ root, journal, now = new Date() }) {
+  const directory = dirname(journal.beforeDirectory);
+  const savedRoot = join(journal.beforeDirectory, copyFolder);
+  const sourceRoot = join(directory, String(journal.backup), copyFolder);
+  const holds = async (base, relative, entry) => sameEntry(join(root, relative), entry, join(base, relative), await describe(join(base, relative)));
+  const changed = [];
+  // Below a link there is nothing of the plan's to keep: what the link leads to is not what the restore wrote.
+  const belowLink = async relative => {
+    for (let parent = dirname(relative); parent !== '.'; parent = dirname(parent)) if ((await describe(join(root, parent)))?.type === 'link') return true;
+    return false;
+  };
+  for (const relative of new Set(Object.values(journal.plan).flat())) {
+    if (await belowLink(relative)) continue;
+    const entry = await describe(join(root, relative));
+    if (!entry || entry.type === 'dir' || await holds(savedRoot, relative, entry) || await holds(sourceRoot, relative, entry).catch(() => false)) continue;
+    changed.push([relative, entry]);
+  }
+  if (!changed.length) return null;
+  const name = await newBackupName(directory, `${backupBase(root)}-changed-after-restore-${stamp(now)}`);
+  const partial = join(directory, `.${name}.partial`);
+  await rm(partial, { recursive: true, force: true });
+  await mkdir(join(partial, copyFolder), { recursive: true, mode: 0o700 });
+  for (const [relative, entry] of changed) await placeAtomically(join(root, relative), entry, join(partial, copyFolder, relative));
+  const before = await readManifestOf(journal.beforeDirectory);
+  const entries = changed.map(([relative]) => relative);
+  // No workspace format: restoring these files leaves the workspace's own.
+  await writeManifest(partial, { formatVersion: 1, kind: 'before-restore', scope: 'changed-files', interrupted: true, name, source: root, workspace: basename(root), workspaceId: await readWorkspaceId(root) ?? before?.workspaceId ?? null, version: before?.version ?? null, from: before?.from, to: before?.to, workspaceFormat: null, time: now.toISOString(), files: changed.length, bytes: changed.reduce((sum, [, entry]) => sum + entry.size, 0), entries, added: [], folders: [] });
+  await rename(partial, join(directory, name));
+  return join(directory, name);
+}
+
+const keptWords = directory => directory ? ` Files that were changed after it stopped were kept first, as a backup of their own in ${directory}.` : '';
+
+/**
  * Undo a restore from its safety copy, exactly. It reads the state each path is in and does only what is still needed, so it
  * is safe to run again from any state (a kill in the middle of the restore, in the middle of this rollback, or both, and a
  * file that became a folder or the other way round): a path that is already as it was is left alone, a path that is not there
@@ -384,6 +423,10 @@ async function rollback({ root, journal, step }) {
   const { plan } = journal;
   const errors = [];
   const rootReal = await realpath(root);
+  let later;
+  // Before anything is written: without that copy nothing is undone, and the journal stays.
+  try { later = await keepLaterChanges({ root, journal }); }
+  catch (error) { throw new BackupError('rollback-failed', `The restore was not undone, because files changed since could not be copied first (${error.message}). Your files from before the restore are kept in ${journal.beforeDirectory}; the journal is ${journalFile(root)}.`); }
   const attempt = async (stage, relative, run) => {
     try { await step({ stage, path: relative }); await assertInside(rootReal, root, relative); await run(); } catch (error) { errors.push(`${relative}: ${error.message}`); }
   };
@@ -421,6 +464,7 @@ async function rollback({ root, journal, step }) {
   if (errors.length) throw new BackupError('rollback-failed', `The restore could not be undone completely (${errors.length} problem${errors.length === 1 ? '' : 's'}, the first: ${errors[0]}). Your files from before the restore are kept in ${journal.beforeDirectory}; the journal is ${journalFile(root)}.`);
   await rm(journalFile(root), { force: true });
   await rm(journal.beforeDirectory, { recursive: true, force: true });
+  return later;
 }
 
 const pathsOf = list => Array.isArray(list) ? list.filter(path => typeof path === 'string' && path && !path.split('/').includes('..') && !path.startsWith('/')) : [];
@@ -553,9 +597,10 @@ export async function restoreBackup({ root, dataDir, name, now = new Date(), fre
     await state?.apply(beforeInfo, kept);
     await next('finish', '');
   } catch (error) {
-    try { await rollback({ root, journal, step }); }
+    let later;
+    try { later = await rollback({ root, journal, step }); }
     catch (failure) { throw new BackupError('rollback-failed', `The backup could not be restored (${error.message}), and putting the files back failed too. ${failure.message}`); }
-    throw new BackupError('restore-failed', `The backup could not be restored (${error.message}). Every file was put back the way it was.`);
+    throw new BackupError('restore-failed', `The backup could not be restored (${error.message}). Every file was put back the way it was.${keptWords(later)}`);
   }
   await rm(journalFile(root), { force: true });
   return { before: beforeInfo, restored: manifest, replaced: plan.replace.length, added: plan.add.length, removed: plan.remove.length, kept };
@@ -564,7 +609,7 @@ export async function restoreBackup({ root, dataDir, name, now = new Date(), fre
 /**
  * A restore that was interrupted (the app or the machine stopped) leaves `.opendoc/restore-journal.json`. Roll it back from the
  * safety copy, so the workspace is as it was before the restore. Resolves null when there is no journal, or
- * `{ message }` after a rollback; throws a BackupError when the rollback cannot be completed (the journal and the safety copy are kept).
+ * `{ message, kept }` after a rollback (`kept`: the backup of what was changed since, or null); throws a BackupError when the rollback cannot be completed (the journal and the safety copy are kept).
  */
 export async function recoverRestore({ root, step = async () => {} }) {
   let text;
@@ -573,8 +618,8 @@ export async function recoverRestore({ root, step = async () => {} }) {
   try { journal = JSON.parse(text); } catch { throw new BackupError('journal-damaged', `${journalFile(root)} is damaged, so the app cannot tell how to undo an interrupted restore. The safety copies are in the backups folder; nothing was changed.`); }
   if (!journal?.plan || typeof journal.beforeDirectory !== 'string') throw new BackupError('journal-damaged', `${journalFile(root)} is not a restore journal, so the app cannot undo an interrupted restore. Nothing was changed.`);
   if (!(await describe(join(journal.beforeDirectory, copyFolder)))) throw new BackupError('journal-orphan', `A restore of this workspace was interrupted, and its safety copy (${journal.beforeDirectory}) is not there, so it cannot be undone automatically. The journal is ${journalFile(root)}; nothing was changed.`);
-  await rollback({ root, journal, step });
-  return { message: `A restore of this workspace from the backup ${journal.backup} was interrupted. The app undid it: the workspace is as it was before the restore began.` };
+  const later = await rollback({ root, journal, step });
+  return { kept: later, message: `A restore of this workspace from the backup ${journal.backup} was interrupted. The app undid it: the workspace is as it was before the restore began.${keptWords(later)}` };
 }
 
 /**

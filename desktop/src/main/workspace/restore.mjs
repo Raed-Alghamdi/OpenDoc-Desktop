@@ -202,20 +202,23 @@ export async function inspectTarget(path, { manifest, backupRoot, appVersion, wo
   const marker = await readMarker(root);
   const loaded = await readManifest(root).catch(() => null);
   const pin = loaded ? readPin(loaded.manifest) : null;
-  if (marker.state === 'none' && !pin?.ok) return { state: 'other', message: `${path} is not an OpenDoc workspace now. It holds ${shown(names.filter(name => !isMetadata(name)).sort())}.` };
+  if (marker.state === 'none' && !pin?.ok) {
+    const files = names.filter(name => !isMetadata(name)).sort();
+    return { state: 'other', message: `${path} is not an OpenDoc workspace now. It holds ${files.length ? shown(files) : 'only version control or sync data'}.` };
+  }
   if (pin?.code === 'headless') return { state: 'other', message: `${path} now holds a workspace of the headless edition of OpenDoc.` };
-  if (manifest.workspaceId) {
-    const id = await readWorkspaceId(root);
-    let other = Boolean(id) && id !== manifest.workspaceId;
-    if (!id && backupRoot) {
-      // No id (the folder was made again): another workspace when it and the backup share none of the documents someone made.
-      const [here, there] = [await ownDocuments(root), await ownDocuments(backupRoot)];
-      other = here.length > 0 && there.length > 0 && !here.some(document => there.includes(document));
-    }
-    if (other) {
-      const documents = await ownDocuments(root);
-      return { state: 'other', message: `${path} now holds another OpenDoc workspace${documents.length ? `, with ${shown(documents)}` : ''}.` };
-    }
+  const id = await readWorkspaceId(root);
+  const both = Boolean(id && manifest.workspaceId);
+  let other = both && id !== manifest.workspaceId;
+  // No id on one side (the folder was made again, or the backup is older): another workspace when it and the backup share none of
+  // the documents someone made. An older copy of changed files holds too few documents to tell from.
+  if (!both && backupRoot && (manifest.workspaceId || manifest.scope !== 'changed-files')) {
+    const [here, there] = [await ownDocuments(root), await ownDocuments(backupRoot)];
+    other = here.length > 0 && there.length > 0 && !here.some(document => there.includes(document));
+  }
+  if (other) {
+    const documents = await ownDocuments(root);
+    return { state: 'other', message: `${path} now holds another OpenDoc workspace${documents.length ? `, with ${shown(documents)}` : ''}.` };
   }
   const newerFormat = marker.state === 'ok' && marker.marker.formatVersion > workspaceFormat;
   if (newerFormat || (pin?.ok && decideVersion(pin.version, appVersion).kind === 'readonly')) {
@@ -257,7 +260,7 @@ export async function restoreWorkspace({ root, dataDir, name, workspaceFormat, f
 
 /** What is said once the restored workspace is open (or about to be). `show` is the folder of the copy of the earlier files. */
 export function restoredNote(record, { root, readOnly, now }) {
-  const kept = record.kept?.length ? ` Folders the backup does not have were left in place because they hold version control or sync data: ${record.kept.join(', ')}.` : '';
+  const kept = record.kept?.length ? ` Folders the backup does not have were left in place because they still hold other files (version control or sync data, or files added since): ${record.kept.join(', ')}.` : '';
   return {
     title: 'Backup restored',
     message: readOnly ? restoredBackupMessage(record.version) : `"${isolate(basename(root))}" is as it was on ${dateWords(record.time, now)}.`,
@@ -297,7 +300,8 @@ export async function settleInterrupted(dataDir) {
   } catch { return null; } // Someone else is working there: opening the workspace says so, and recovers then.
   try {
     let message; let detail;
-    if (await recoverRestore({ root })) [message, detail] = [`The app stopped during ${about}, and has undone it.`, 'The workspace is as it was before the restore began. Restore it again from Workspace Backups… in the File menu.'];
+    const undone = await recoverRestore({ root });
+    if (undone) [message, detail] = [`The app stopped during ${about}, and has undone it.`, `The workspace is as it was before the restore began. Restore it again from Workspace Backups… in the File menu.${undone.kept ? `\n\nFiles that were changed after the app stopped were kept first: they are a backup in the same list, and in ${undone.kept}.` : ''}`];
     else if ((await readRestored(root))?.at === running.at) [message, detail] = [`The app stopped just after ${about} finished.`, 'The workspace is restored. The copy of the earlier files is in Workspace Backups.'];
     else [message, detail] = [`The app stopped before ${about} changed anything.`, 'The workspace is as it was.'];
     await clearRunning(dataDir);

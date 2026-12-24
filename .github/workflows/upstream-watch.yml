@@ -11,6 +11,7 @@ name: Upstream watch
 #   desktop  desktop.yml on the candidate: every installer, the smoke tests and a DRAFT release desktop-v<version>-<build>.
 #   finish   decides (desktop/release/decide.mjs). Only when verify and desktop are green does the merge move into the target branch,
 #            by fast-forward. It publishes the draft only if all of these hold: the repository variable DESKTOP_AUTO_PUBLISH is `true`,
+#            the draft is the one this run built (another run of the version replaces it under the same tag),
 #            no newer release is out (this may be an old run that was run again),
 #            it is an upstream patch release, the merge was clean, every check is green, and an earlier release of the same x.y line has
 #            gone out. A new minor, a rebuild, a hand-merged conflict, a red check and a conflict never publish. A published release
@@ -236,17 +237,27 @@ jobs:
           git fetch --quiet origin "refs/heads/$CANDIDATE_BRANCH"
           test "$(git rev-parse FETCH_HEAD)" = "$CANDIDATE_SHA"
           git push origin "$CANDIDATE_SHA:refs/heads/$TARGET_BRANCH"
+      # Every run of a version builds under the same tag and replaces the draft that is there, so a run that is run again later may
+      # find another's: the commit the release names says which. One that is not this run's is left as it is, notes and all, and
+      # is not published.
       - name: Write the release notes
+        id: notes
         if: steps.decide.outputs.release != 'none'
         env:
           UPSTREAM_SHA: ${{ needs.prepare.outputs.upstream_sha }}
         run: |
+          built=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json targetCommitish --jq .targetCommitish)
+          if [ "$built" != "$CANDIDATE_SHA" ]; then
+            echo "The release $TAG was built from $built, and this run checked $CANDIDATE_SHA."
+            echo "other=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           node desktop/release/decide.mjs notes --decision "$RUNNER_TEMP/decision.json" --out "$RUNNER_TEMP/release-notes.md" \
             --commit "$CANDIDATE_SHA" --upstream-sha "$UPSTREAM_SHA" --repository "$GITHUB_REPOSITORY"
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/release-notes.md"
       - name: Publish the release
         id: publish
-        if: steps.decide.outputs.publish == 'true' && steps.promote.outcome == 'success'
+        if: steps.decide.outputs.publish == 'true' && steps.promote.outcome == 'success' && steps.notes.outputs.other != 'true'
         continue-on-error: true
         run: |
           # This run may be an old one that was run again: never put an older release in front of one that is out.
@@ -273,6 +284,7 @@ jobs:
           PROMOTE: ${{ steps.promote.outcome }}
           PUBLISH: ${{ steps.publish.outcome }}
           NEWER: ${{ steps.publish.outputs.newer }}
+          OTHER: ${{ steps.notes.outputs.other }}
           OWNER: ${{ github.repository_owner }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           DETAIL: ${{ needs.prepare.outputs.reason }} ${{ needs.prepare.outputs.detail }}
@@ -281,7 +293,7 @@ jobs:
           if [ -n "${DETAIL//[[:space:]]/}" ]; then detail=(--detail "$DETAIL"); fi
           if [ -f "$RUNNER_TEMP/window/window-warnings.md" ]; then detail+=(--window "$RUNNER_TEMP/window/window-warnings.md"); fi
           gh issue list --repo "$GITHUB_REPOSITORY" --state all --limit 1000 --json number,title,state,author > "$RUNNER_TEMP/notices.json" || echo '[]' > "$RUNNER_TEMP/notices.json"
-          node desktop/release/decide.mjs report --decision "$RUNNER_TEMP/decision.json" --promotion "$PROMOTE" --publication "$PUBLISH" --newer "$NEWER" \
+          node desktop/release/decide.mjs report --decision "$RUNNER_TEMP/decision.json" --promotion "$PROMOTE" --publication "$PUBLISH" --newer "$NEWER" --other-build "$OTHER" \
             --out-dir "$RUNNER_TEMP/report" --owner "$OWNER" --run-url "$RUN_URL" --target "$TARGET_BRANCH" \
             --candidate-branch "$CANDIDATE_BRANCH" --issues "$RUNNER_TEMP/notices.json" "${detail[@]}"
           cat "$RUNNER_TEMP/report/issue.md" >> "$GITHUB_STEP_SUMMARY"

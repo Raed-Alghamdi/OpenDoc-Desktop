@@ -139,6 +139,8 @@ test('one button makes the workspace, one connects the AI app, and the card lead
 
     const page = await workspacePage(app);
     await libraryReady(page);
+    // Two libraries look alike: the sidebar says which folder this one is.
+    await expect(page.locator('.sidebar .workspace-name')).toHaveText('Workspace: My OpenDoc');
     const card = page.locator('.first-document');
     await expect(card.getByRole('heading', { name: 'Make your first document' })).toBeVisible();
     await expect(card).toContainText('your AI app writes it');

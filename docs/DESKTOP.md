@@ -194,6 +194,7 @@ If you open a folder synced from another device (it has a `package.json` pinning
 
 ### While a workspace is open
 
+- The sidebar shows the workspace's folder name under the OpenDoc logo, so two libraries that look alike are told apart.
 - The app writes `.opendoc/desktop.json` in the workspace, so the `opendoc` command knows the app has it, and removes it when you quit or close the workspace.
 - A workspace is open in only one place at a time. If a browser-edition `opendoc start` is running on the same folder, the app refuses and offers to run `opendoc stop`.
 - **File > Reveal Workspace** shows its folder in your file manager. **Help > Show Log** shows the service's log, the first place to look when something goes wrong.

@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
-import { resolve, relative } from 'node:path';
+import { basename, resolve, relative } from 'node:path';
 import { createReadStream } from 'node:fs';
 import { scanMaterials } from './materials';
 import { AssetStore, AssetError } from '../assets/store';
@@ -164,6 +164,7 @@ export async function prepareOpenDocService(options: { root: string; production:
         json(res, { error: readOnly.message, code: readOnlyCode, readOnly }, 403); return;
       }
       if (req.method === 'GET' && url.pathname === '/api/session') { json(res, readOnly ? { token, readOnly } : { token }); return; }
+      if (req.method === 'GET' && url.pathname === '/api/workspace') { json(res, { name: basename(root) }); return; }
       if (req.method === 'GET' && url.pathname === '/api/guides') { json(res, await readGuide(root, url.searchParams.get('path'))); return; }
       if (await handlePacksRequest(root, req, res, url, json, body, () => workspace.changed(), packHooks)) return;
       if (await handleAssetRequest(root, assets, req, res, url, json, body, () => workspace.changed())) return;

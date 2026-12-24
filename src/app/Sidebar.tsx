@@ -7,6 +7,7 @@ import { Button, Dialog, IconButton } from './ui';
 import { Icon } from './ui/Icon';
 import { AppearanceControl } from './AppearanceControl';
 import { SkillIndex } from './SkillIndex';
+import { WorkspaceName } from './WorkspaceName';
 import { openShortcuts } from './ShortcutsDialog';
 import type { Appearance } from './appearance';
 import './sidebar.css';
@@ -32,6 +33,7 @@ function SidebarContent({ view, projectId, projects, documents, loaded, connecte
       <a className="sidebar-brand" href="#library" onClick={onNavigate}><img className="brand-wordmark" src={wordmark} alt="OpenDoc" width={112} height={37.333} /></a>
       {onClose && <IconButton label="Close sidebar" onClick={onClose}><Icon name="close" /></IconButton>}
     </div>
+    <WorkspaceName />
     <nav className="workspace-nav" aria-label="Workspace">
       {[
         { id: 'library', label: 'Documents', icon: 'documents' },

@@ -35,6 +35,15 @@ test('the downloads are the latest release, under names that stay, and each comm
   assert.doesNotMatch(page, /desktop-v\d|\d+\.\d+\.\d+|releases\/tag\//, 'no version that the next release makes old');
 });
 
+test('what a newcomer would otherwise trip on is said', () => {
+  // pacman -U reads <package>.sig beside the package as its own PGP signature, and the release's .sig is not one.
+  assert.match(page, /On Arch, keep that `\.sig` file in a different folder/);
+  // electron-updater sends x-user-staging-id, a number it keeps in .updaterId, with every check.
+  assert.match(page, /a random number made for your installation/);
+  // The copied prompt speaks of "this OpenDoc workspace": an agent that is not connected has to be in it.
+  assert.match(page, /start it in your workspace folder, click \*\*Copy prompt\*\*/);
+});
+
 test('it credits OpenDoc near the top, mentions nobody and has no long dash', () => {
   assert.match(page.slice(0, 600), /fork of \[OpenDoc\]\(https:\/\/github\.com\/RyanYahya\/OpenDoc\) by Ryan Yahya, released under the \[MIT license\]/);
   assert.doesNotMatch(page, /(^|[\s(])@[A-Za-z0-9-]+/m);

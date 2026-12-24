@@ -21,7 +21,7 @@ Every link gives the latest release.
 | Any Linux (x86_64) | [`opendoc-desktop-x86_64.AppImage`](https://github.com/Raed-Alghamdi/OpenDoc-Desktop/releases/latest/download/opendoc-desktop-x86_64.AppImage) | In the file's properties, allow it to run as a program. Then double-click it. |
 | Mac with Apple silicon (preview) | [`opendoc-desktop-arm64.dmg`](https://github.com/Raed-Alghamdi/OpenDoc-Desktop/releases/latest/download/opendoc-desktop-arm64.dmg) | Open it and drag opendoc-desktop to Applications. Then see [the first start on a Mac](#the-first-start-on-a-mac). |
 
-Run the commands in the folder you downloaded the file to. The `--nogpgcheck` flag is there because the rpm has no signature that Fedora knows. Every installer also has a `.sig` file on the [release page](https://github.com/Raed-Alghamdi/OpenDoc-Desktop/releases/latest), and you can [check your download](../docs/DESKTOP.md#check-a-download) with it.
+Run the commands in the folder you downloaded the file to. The `--nogpgcheck` flag is there because the rpm has no signature that Fedora knows. Every installer also has a `.sig` file on the [release page](https://github.com/Raed-Alghamdi/OpenDoc-Desktop/releases/latest), and you can [check your download](../docs/DESKTOP.md#check-a-download) with it. On Arch, keep that `.sig` file in a different folder from the package: beside it, `pacman` takes it for a signature of its own and refuses to install.
 
 On Ubuntu, take the deb: the AppImage runs there without the browser engine's sandbox. Keep an AppImage in a folder you can write to, because updates replace the file.
 
@@ -49,7 +49,7 @@ Without an agent you can still read documents, correct their text and fill in a 
 
 1. **Create a workspace.** Open OpenDoc Desktop and choose to create one. A workspace is an ordinary folder that holds your documents and designs. A new one comes with a sample document and a sample presentation.
 2. **Connect your agent.** OpenDoc offers to set itself up in the AI apps it finds. You can also do it later with **Connect AI Apps…** in the Help menu (the app menu on a Mac).
-3. **Describe a document.** Click **Create document** and say who it is for and what it should say. With Claude Code or Codex installed as a command, **Send to Claude Code** or **Send to Codex** opens the agent in your terminal and it starts working. With any other agent, click **Copy prompt** and paste it there.
+3. **Describe a document.** Click **Create document** and say who it is for and what it should say. With Claude Code or Codex installed as a command, **Send to Claude Code** or **Send to Codex** opens the agent in your terminal and it starts working. With any other agent, start it in your workspace folder, click **Copy prompt** and paste it there.
 4. **Read and finish it.** The document appears in the window as the agent writes it. Click a paragraph to edit or comment on it, then choose **Export**.
 
 No agent yet? Open **Templates**, pick one and choose **Fill it in yourself…**.
@@ -85,7 +85,7 @@ You can switch the check off in **Settings**.
 
 ## What it sends
 
-The app sends nothing about you or your documents: there is no account and no usage tracking. The update check asks GitHub for the latest release, and an update is downloaded from there.
+The app sends nothing about your documents, and there is no account and no usage tracking. The update check asks GitHub for the latest release, and an update is downloaded from there. With the check goes a random number made for your installation, which stays the same from one check to the next, and GitHub sees your network address, as it does for any download.
 
 Your agent is a separate program. What you give it goes wherever that agent sends it.
 

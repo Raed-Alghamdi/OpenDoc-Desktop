@@ -7,7 +7,7 @@ import { execFile } from 'node:child_process';
 import { lstat, mkdir, readFile, readdir, readlink, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createBackup, listBackups, restoreBackup } from '../../src/main/workspace/backup.mjs';
-import { launchApp, nativeCalls, newProfile, newWorkspace, setNative, stubNative } from './support/app.mjs';
+import { dataFolder, launchApp, nativeCalls, newHome, newProfile, newWorkspace, setNative, stubNative } from './support/app.mjs';
 import { isWorkspaceUrl, libraryReady, waitFor, waitForOpen } from './support/helpers.mjs';
 import { runtimeDir } from './support/paths.mjs';
 import { waitForNoElectron } from './support/processes.mjs';
@@ -39,7 +39,11 @@ async function addDocument(root, id, title) {
 }
 
 async function start(messageChoice = {}) {
-  const app = await launchApp({ profile: await newProfile('restore-profile') });
+  const home = newHome();
+  // At its start the app takes its data folder away when that is empty, maybe at the very moment a test puts a backup there.
+  await mkdir(dataFolder(home));
+  await writeFile(join(dataFolder(home), 'in-use'), '');
+  const app = await launchApp({ profile: await newProfile('restore-profile'), env: { HOME: home } });
   await stubNative(app, { messageChoice });
   const picker = await app.firstWindow();
   expect(picker.url()).toBe('app://shell/picker.html');

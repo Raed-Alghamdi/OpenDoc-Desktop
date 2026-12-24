@@ -10,6 +10,8 @@
 // Several runs at the same time need a display number each: OPENDOC_TEST_DISPLAY=120 node desktop/tests/shell/run.mjs
 // A split run takes that number for its first part and the ones after it for the others (300 and up when it is not set).
 import { spawn, spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { desktopDir } from './support/paths.mjs';
@@ -25,8 +27,11 @@ const hasIonice = spawnSync('sh', ['-c', 'command -v ionice'], { stdio: 'ignore'
 const gentle = ['nice', '-n', '19', ...(hasIonice ? ['ionice', '-c', '3'] : [])];
 
 if (args[0] === '--unit') {
+  // A temporary folder of its own, removed afterwards: a run leaves more than five hundred folders, which adds up where /tmp is small.
+  const scratch = mkdtempSync(join(tmpdir(), 'opendoc-unit-'));
   // A glob, not the folder: Node 24 (the version CI pins) reads a folder argument as a module path.
-  const result = spawnSync(gentle[0], [...gentle.slice(1), process.execPath, '--test', ...args.slice(1), join(here, 'unit', '*.test.mjs')], { stdio: 'inherit' });
+  const result = spawnSync(gentle[0], [...gentle.slice(1), process.execPath, '--test', ...args.slice(1), join(here, 'unit', '*.test.mjs')], { stdio: 'inherit', env: { ...process.env, TMPDIR: scratch } });
+  try { rmSync(scratch, { recursive: true, force: true }); } catch (error) { console.error(`Could not remove ${scratch}: ${error.message}`); }
   process.exit(result.status ?? 1);
 }
 

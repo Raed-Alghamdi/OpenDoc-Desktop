@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Menu } from '@base-ui/react/menu';
 import { api } from './api';
 import type { FillPreset } from './FillTemplateDialog';
 import type { TemplateItem } from '../shared/templates';
 import { textLang } from '../shared/language';
 import { desktopBridge } from './desktopBridge';
-import { chooseFirstDocument } from './firstDocument';
+import { chooseFirstDocument, takeFocusRequest } from './firstDocument';
 import type { DocumentFormat } from '../shared/types';
 import { Button, IconButton } from './ui';
 import { Icon } from './ui/Icon';
@@ -52,6 +52,8 @@ export function FirstDocument({ shown, examples, format, connected, onDescribe, 
   const noAgent = useNoAgent();
   const templates = useHandTemplates(format, shown && connected);
   const app = desktopBridge();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (heading.current && takeFocusRequest()) heading.current.focus(); });
   function close() {
     chooseFirstDocument('closed');
     setSaid(app ? 'Closed. Help, Getting Started shows it again.' : 'Closed.');
@@ -71,7 +73,7 @@ export function FirstDocument({ shown, examples, format, connected, onDescribe, 
   return <>
     {shown && noAgent !== null && <section className="first-document" aria-labelledby="first-document-title">
       <div className="first-document-words">
-        <h2 id="first-document-title">Make your first {format}</h2>
+        <h2 id="first-document-title" ref={heading} tabIndex={-1}>Make your first {format}</h2>
         <p>{noAgent ? 'OpenDoc found no AI app it can start. Fill in a template yourself, or describe what you need and give the request to your AI app.'
           : 'Describe what you need and your AI app writes it, or fill in a template yourself.'} {examples}</p>
       </div>

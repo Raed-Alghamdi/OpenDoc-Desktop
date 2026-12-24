@@ -223,7 +223,7 @@ ul.apps .note { margin: 4px 0 0; color: var(--muted); font-size: var(--caption-s
 ul.apps li.app:has(> button.open-app) { padding: 0; }
 ul.apps li.app:has(> button.open-app) { display: flex; align-items: center; }
 ul.apps .connect-app { flex: none; margin-inline-end: 10px; }
-ul.apps a.get { margin-inline-start: auto; overflow-wrap: anywhere; }
+ul.apps a.get { display: inline-flex; align-items: center; min-height: var(--control-hit-size); margin-inline-start: auto; overflow-wrap: anywhere; }
 ul.apps li.app:has(> .connect-app) .chevron { display: none; }
 .step-count { margin: 0; margin-inline-end: auto; align-self: center; }
 ul.apps button.open-app { display: flex; width: 100%; flex: 1; min-width: 0; justify-content: flex-start; flex-wrap: wrap; gap: 8px; min-height: var(--browse-row-height); padding: 10px 40px 10px 14px; position: relative; text-align: start; border: 0; border-radius: 7px; background: transparent; }
@@ -237,7 +237,7 @@ ul.apps .chevron { position: absolute; inset-inline-end: 14px; top: calc(50% - 1
 .badge.connected::before { background: var(--status-final); box-shadow: none; }
 .badge.stale::before { background: var(--status-review); box-shadow: none; }
 .badge.broken::before, .badge.gone::before { background: var(--destructive); box-shadow: none; }
-#results h2 { margin-top: 16px; width: fit-content; max-width: 100%; }
+#results h2, #list-results h2 { margin-top: 16px; width: fit-content; max-width: 100%; }
 section.result { border: 1px solid var(--line); border-radius: 8px; background: var(--surface-raised); padding: 10px 14px; margin: 0 0 12px; }
 section.result.bad { border-color: var(--error-line); background: var(--error-surface); color: var(--error-ink); }
 section.result h3 { --notice-icon: var(--icon-good); display: flex; align-items: flex-start; gap: 10px; }

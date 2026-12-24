@@ -43,6 +43,10 @@ test('a first start welcomes, offers a folder in Documents under its local name,
   try {
     await expect(picker.getByRole('heading', { name: 'Welcome to OpenDoc Desktop' })).toBeVisible();
     await expect(picker.locator('#folder')).toHaveText(computer.folder);
+    // The buttons that act on the folder say which folder it is to someone who does not see it.
+    for (const name of ['Change the folder', 'Create workspace']) {
+      await expect(picker.getByRole('button', { name })).toHaveAccessibleDescription(`Your documents will be kept in this folder: ${computer.folder}`);
+    }
     await expect(picker.getByRole('button', { name: 'Open existing workspace…' })).toBeVisible();
     await expect(picker.getByRole('heading', { name: 'Recent' })).toBeHidden();
     await shoot(picker, 'welcome-arabic');
@@ -140,6 +144,10 @@ test('one button makes the workspace, one connects the AI app, and the card lead
     await expect(card).toContainText('your AI app writes it');
     await expect(card.getByRole('button').first()).toHaveText('Describe a document…');
     await shoot(page, 'card');
+    // One blue button to a page: the card's, while it is there.
+    const fill = locator => locator.evaluate(node => getComputedStyle(node).backgroundColor);
+    const create = page.getByRole('button', { name: 'Create document' });
+    expect(await fill(create)).not.toBe(await fill(card.getByRole('button', { name: 'Describe a document…' })));
     await card.getByRole('button', { name: 'Describe a document…' }).click();
     await expect(page.getByRole('dialog').getByRole('textbox', { name: /Brief/ })).toBeVisible();
     await page.keyboard.press('Escape');
@@ -153,6 +161,7 @@ test('one button makes the workspace, one connects the AI app, and the card lead
     await page.getByRole('link', { name: /^Templates/ }).click();
     await helpItem(app, 'Getting Started');
     await expect(card).toBeVisible();
+    await expect(card.getByRole('heading', { name: 'Make your first document' })).toBeFocused();
 
     // Filling in a template by hand is two presses from the dialog, and making one ends the card.
     await card.getByRole('button', { name: 'Fill in a template' }).click();
@@ -178,6 +187,7 @@ test('with no AI app the step says what one is and where to get it, and the card
     await expect(ai.getByRole('link', { name: /Get Claude Code/ })).toBeVisible();
     await expect(ai.getByText('by filling in a template yourself')).toBeVisible();
     await shoot(ai, 'ai-none');
+    for (const link of await ai.getByRole('link').all()) expect((await link.boundingBox()).height).toBeGreaterThanOrEqual(24);
     await ai.getByRole('link', { name: /Get Codex/ }).click();
     await waitFor(async () => (await nativeCalls(app)).external.includes('https://developers.openai.com/codex'), { what: 'the browser to be asked' });
     await ai.getByRole('button', { name: 'Show all AI apps' }).click();

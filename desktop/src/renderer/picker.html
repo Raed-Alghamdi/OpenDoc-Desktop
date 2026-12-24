@@ -16,12 +16,12 @@
   <div id="first" hidden>
     <p id="folder-label" class="folder-label">Your documents will be kept in this folder:</p>
     <div class="folder-row">
-      <span id="folder" class="folder-path" aria-labelledby="folder-label"></span>
-      <button id="change" type="button" aria-label="Change the folder">Change&hellip;</button>
+      <span id="folder" class="folder-path"></span>
+      <button id="change" type="button" aria-label="Change the folder" aria-describedby="folder-label folder">Change&hellip;</button>
     </div>
     <p class="hint folder-note">This folder is your workspace: it holds your documents, templates and themes.</p>
     <div id="found" class="notice" hidden><p id="found-text"></p><div class="actions"><button id="open-found" type="button">Open it</button></div></div>
-    <div class="actions"><button id="create-here" class="primary" type="button">Create workspace</button></div>
+    <div class="actions"><button id="create-here" class="primary" type="button" aria-describedby="folder-label folder">Create workspace</button></div>
     <p class="hint next">Next you connect your AI app, then make your first document.</p>
     <p class="aside"><button id="open-other" class="link" type="button">Open existing workspace&hellip;</button></p>
   </div>

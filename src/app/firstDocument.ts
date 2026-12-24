@@ -13,8 +13,10 @@ export type FirstDocumentChoice = 'closed' | 'made';
 
 /** What the card says about the documents a new workspace came with. Nothing when they are gone. */
 export function examplesNote(documentIds: readonly string[]) {
-  const here = starterDocuments.filter(id => documentIds.includes(id)).length;
-  return here === 0 ? '' : here === 1 ? 'The welcome file is an example.' : 'The two welcome files are examples.';
+  // They have one title and each page shows only one of them, so they are told apart by what they are.
+  const [document, presentation] = starterDocuments.map(id => documentIds.includes(id));
+  if (document && presentation) return 'The welcome document and presentation are examples.';
+  return document ? 'The welcome document is an example.' : presentation ? 'The welcome presentation is an example.' : '';
 }
 
 export function firstDocumentShown({ documentIds, waiting, choice, asked, loaded, readOnly }: {
@@ -34,6 +36,7 @@ export function firstDocumentShown({ documentIds, waiting, choice, asked, loaded
 
 let fallback: FirstDocumentChoice | null = null; // without storage the choice lasts for this page
 let asked: readonly string[] | null = null; // only for this page: the next load is not asked
+let askedAt = 0; // until the card has taken the keyboard for it
 const listeners = new Set<() => void>();
 
 export function firstDocumentChoice(): FirstDocumentChoice | null {
@@ -53,7 +56,15 @@ export function chooseFirstDocument(choice: FirstDocumentChoice) {
 /** Help, Getting Started: the card again, whatever was said before. */
 export function askForFirstDocument(documents: readonly { id: string }[]) {
   asked = documents.map(document => document.id);
+  askedAt = Date.now();
   for (const listener of listeners) listener();
+}
+
+/** Whether the card that shows now was just asked for, once: the keyboard then goes to it, or nothing says it came. */
+export function takeFocusRequest() {
+  const just = Date.now() - askedAt < 5000; // not for a card that could not show then and turns up later
+  askedAt = 0;
+  return just;
 }
 
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };

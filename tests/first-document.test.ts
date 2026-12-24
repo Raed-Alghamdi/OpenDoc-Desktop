@@ -34,7 +34,7 @@ test('the starter documents are the ones a new workspace is packed with', async 
 });
 
 test('the card names as examples only the welcome files that are still there', () => {
-  assert.equal(examplesNote(['welcome', 'welcome-presentation', 'report']), 'The two welcome files are examples.');
-  assert.equal(examplesNote(['welcome-presentation']), 'The welcome file is an example.');
+  assert.equal(examplesNote(['welcome', 'welcome-presentation', 'report']), 'The welcome document and presentation are examples.');
+  assert.equal(examplesNote(['welcome-presentation']), 'The welcome presentation is an example.');
   assert.equal(examplesNote([]), '');
 });

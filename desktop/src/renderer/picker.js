@@ -144,7 +144,7 @@ async function load() {
       const index = [...list.children].indexOf(row);
       await act(() => window.opendocShell.forget(item.path));
       // The list was drawn again: the keyboard goes to the row that took this one's place.
-      (recent.querySelectorAll('.forget')[index] ?? recent.querySelector('li:last-child .forget') ?? get('create-here')).focus();
+      (recent.querySelectorAll('.forget')[index] ?? recent.querySelector('li:last-child .forget') ?? first.querySelector('button.primary')).focus();
     });
     row.append(open, forget);
     list.append(row);

@@ -208,6 +208,17 @@ test('refresh rebases unchanged source values across digest and token offset shi
   assert.equal(session.hash, 'original-hash');
 });
 
+test('refresh takes a draft along to the copy that came back from Trash under another ID', () => {
+  const own = source('Shared');
+  const session = update(createSession(baseline([target('title:text', [own])])), 'title:text', 'Draft');
+  const refresh = (file: string) => rebaseSession(session, { revision: 1, hash: 'copy-hash', targets: [target('title:text', [{ ...own, file }])] });
+  const copy = refresh('documents/proof-2/index.tsx');
+  assert.equal(copy.error, undefined);
+  assert.equal(copy.session.pending[0].sourceId, sourceIdentity({ ...own, file: 'documents/proof-2/index.tsx' }));
+  assert.equal(materializeTarget(copy.session, 'title:text')!.text, 'Draft');
+  for (const other of ['documents/proof-2/data.json', 'documents/index.tsx', 'templates/proof/index.tsx']) assert.equal(refresh(other).error, draftConflict);
+});
+
 test('refresh preserves the original draft when values changed, targets vanished or linked values split', () => {
   const shared = source('Shared');
   const original = baseline([target('title:text', [shared]), target('body:text', [shared])]);

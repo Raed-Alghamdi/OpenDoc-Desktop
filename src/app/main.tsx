@@ -23,12 +23,13 @@ import "./edit-workbench.css";
 import { CreateDocumentDialog, type CreatePreset } from "./CreateDocumentDialog";
 import { FillTemplateDialog, type FillPreset } from "./FillTemplateDialog";
 import { startFillingIn } from "./fillIn";
+import { documentKey, followKey, noteDocument } from "./documentKey";
 import { AddPicturesHost, AddPicturesMenuItem } from "./AddPictures";
 import { PendingHandoffs } from "./PendingHandoffs";
 import { FirstDocument } from "./FirstDocument";
 import { askForFirstDocument, useFirstDocument } from "./firstDocumentChoice";
 import { useWorkNotices } from "./useWorkNotices";
-import { dismissHandoff, filteredHandoffs, ignoreDocument, pendingHandoffs, reconcileHandoffs, recordHandoff, savePendingHandoffs, subscribePendingHandoffs, visibleHandoffs, type HandoffFilters } from "./pendingHandoffStore";
+import { dismissHandoff, filteredHandoffs, forgetDocument, ignoreDocument, pendingHandoffs, reconcileHandoffs, recordHandoff, savePendingHandoffs, subscribePendingHandoffs, visibleHandoffs, type HandoffFilters } from "./pendingHandoffStore";
 import { ProjectDialog, MoveDocumentDialog } from "./ProjectDialogs";
 import { ProjectDocuments, DocumentsBrowser } from "./DocumentsBrowser";
 import { Sidebar } from "./Sidebar";
@@ -147,6 +148,7 @@ function App() {
           setThemes(nextThemes);
           setThemeOrganization(organization);
           setTagState(nextTags);
+          for (const document of next) noteDocument(document);
           setDocuments((previous) => {
             const existing = new Map(previous.map((item) => [item.id, item]));
             const merged = next.map((item) => {
@@ -237,16 +239,20 @@ function App() {
     const controller = new AbortController();
     setDetailError('');
     void api<DocumentState>(`/api/documents/${activeId}`, { signal: controller.signal })
-      .then(state => { if (!controller.signal.aborted) setDetail({ key: detailKey, state }); })
+      .then(state => { if (!controller.signal.aborted) { noteDocument(state); setDetail({ key: detailKey, state }); } })
       .catch(error => { if (!controller.signal.aborted) setDetailError(error.message); });
     return () => controller.abort();
   }, [activeId, detailKey, detailAttempt]);
   // Keep the previous PDF visible during a refresh, with currentness controls disabled. Opening a document only
-  // waits for its details, so it keeps the summary's title and status instead of announcing a render.
-  const updating = detail?.state.id === activeSummary?.id;
+  // waits for its details, so it keeps the summary's title and status instead of announcing a render. An earlier
+  // document with its ID is not the same one.
+  const updating = Boolean(detail && activeSummary && documentKey(detail.state) === documentKey(activeSummary));
   const active: DocumentState | undefined = activeSummary ? detail?.key === detailKey ? detail.state : {
     ...activeSummary, name: documentName(activeSummary), status: updating ? 'rendering' : activeSummary.status, artifact: updating ? detail?.state.artifact : undefined,
   } : undefined;
+  // The reader stays when its document only got a new folder: whoever is typing goes on.
+  const readerKey = useRef("");
+  if (active && followKey(readerKey.current) !== documentKey(active)) readerKey.current = documentKey(active);
   const routeProjectId = current.view === "project" ? current.id : active?.projectId;
   const project = manifest.projects.find(project => project.id === routeProjectId);
   const origin = lastBrowseRoute.current;
@@ -330,7 +336,7 @@ function App() {
   useEffect(() => { const desktop = desktopBridge(); return desktop && connectCommands(desktop); }, []);
   // Copied creation prompts wait in this browser until their document appears in the workspace.
   const handoffs = useSyncExternalStore(subscribePendingHandoffs, pendingHandoffs, () => []);
-  const handoffDocuments = useMemo(() => documents.map(document => ({ id: document.id, projectId: document.projectId, format: documentFormat(document) })), [documents]);
+  const handoffDocuments = useMemo(() => documents.map(document => ({ id: document.id, projectId: document.projectId, format: documentFormat(document), made: document.made })), [documents]);
   const [handoffClock, setHandoffClock] = useState(Date.now);
   // Cards show their age and expire; the clock only runs while there is something to show.
   useEffect(() => {
@@ -395,7 +401,7 @@ function App() {
       {tagState.error && current.view !== "document" && current.view !== "assets" && <div className="error-banner" role="alert"><span>{tagState.error}</span><Button className="text-button" onClick={() => void refresh()}>Try again</Button></div>}
       <LoadBoundary key={current.view} connected={connected}>
       <Suspense fallback={<div className="empty-state" role="status"><div className="loading-mark" /><p>Loading…</p></div>}>
-      {current.view === "document" ? active ? <Reader key={active.id} state={active} generation={generation} connected={connected} language={activeSummary?.language} onShowExports={() => setExportDocument(active)}
+      {current.view === "document" ? active ? <Reader key={readerKey.current} state={active} generation={generation} connected={connected} language={activeSummary?.language} onShowExports={() => setExportDocument(active)}
         identity={<>
           <IconButton label={`Back to ${backLabel}`} className="reader-back" render={<a href={`#${backHash}`} />} nativeButton={false}><Icon name="left" size={17} /></IconButton>
           <div className="reader-document"><a href={project ? `#project/${project.id}` : "#library"} title={project?.name ?? "Documents"} dir="auto" lang={project && textLang(project.name)}>{project?.name ?? "Documents"}</a><span className="reader-context-separator" aria-hidden="true">/</span><h1 className="reader-document-title" title={documentName(active)} dir="auto" lang={textLang(documentName(active), activeSummary?.language)}>{documentName(active)}</h1><StatusBadge status={itemStatus(tagState.manifest, active.id)} className="reader-status" /></div>
@@ -437,6 +443,7 @@ function App() {
       setDocuments(previous => previous.map(document => document.id === id ? { ...document, name } : document)); void refresh();
     }} onDeleted={(document, restoreId) => {
       setDocuments(previous => previous.filter(item => item.id !== document.id));
+      forgetDocument(document);
       if (current.view === 'document' && current.id === document.id) go(document.projectId ? `project/${document.projectId}` : documentFormat(document) === 'presentation' ? 'presentations' : 'library');
       void refresh();
       notifications.success(`${documentName(document)} deleted`, { label: 'Undo', onClick: async () => {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chmod, readFile, writeFile, symlink, mkdir } from 'node:fs/promises';
+import { chmod, cp, readFile, writeFile, symlink, mkdir, rename, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { TextEditService } from '../src/server/edits';
 import { createTextSourceResolver } from '../src/server/text-source';
@@ -9,6 +9,8 @@ import { Conflict } from '../src/server/comments';
 import type { DocumentState } from '../src/shared/types';
 import type { TextSourceValue } from '../src/shared/selection';
 import { fixture } from './helpers';
+import { createDocument } from '../src/server/create';
+import { deleteDocument, restoreDocument } from '../src/server/documents';
 
 function state(value: TextSourceValue, revision = 1): DocumentState {
   return { id: 'proof', status: 'ready', revision, artifact: {
@@ -50,6 +52,33 @@ test('corrections change one exact value, preserve surrounding source, and Undo 
     assert.equal((await service.undo('proof', result.id)).canUndo, false);
     assert.equal(await readFile(f.entry, 'utf8'), original);
     assert.equal((await service.summary('proof'))?.canUndo, false);
+  } finally { await f.cleanup(); }
+});
+
+test('a later document with the ID is not told what was corrected in the earlier one', async () => {
+  const f = await fixture(), folder = resolve(f.root, 'documents/proof');
+  try {
+    const original = document('<Paragraph id="text">Private words</Paragraph>');
+    await writeFile(f.entry, original);
+    const service = new TextEditService(f.root);
+    await service.apply('proof', input(sourceState(original)), sourceState(original));
+    const { restoreId } = await deleteDocument(f.root, 'proof');
+    await new Promise(done => setTimeout(done, 20));
+    await mkdir(folder); await writeFile(f.entry, original);
+    assert.equal(await service.summary('proof'), undefined);
+    await rm(folder, { recursive: true }); await restoreDocument(f.root, restoreId);
+    assert.equal((await service.summary('proof'))?.before, 'Private words', 'Back again, with its Undo.');
+    // git, a sync program or a copy puts the same document into a new folder.
+    await cp(folder, resolve(f.root, 'again'), { recursive: true });
+    await rm(folder, { recursive: true }); await rename(resolve(f.root, 'again'), folder);
+    assert.equal((await service.summary('proof'))?.canUndo, true);
+    // Removed by hand, and the next one is created under its ID.
+    await rm(folder, { recursive: true });
+    await createDocument(f.root, { id: 'proof', title: 'Another', projectId: 'test-project' });
+    assert.equal(await service.summary('proof'), undefined);
+    // Nor when git or a copy makes that one's folder again.
+    await cp(folder, resolve(f.root, 'aside'), { recursive: true }); await rm(folder, { recursive: true }); await rename(resolve(f.root, 'aside'), folder);
+    assert.equal(await service.summary('proof'), undefined);
   } finally { await f.cleanup(); }
 });
 

@@ -7,8 +7,9 @@
 // it is there the workspace is never upgraded without asking, whatever the config says; it goes when the workspace is on the
 // app's version again. It is kept with the workspace and not in config.json: it describes these files, it must change in the
 // same all-or-nothing step as they do, and it goes wherever the folder goes.
+import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile, readdir, realpath, rm, rmdir, writeFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { backupManifest, isMetadata, planRestore, putText, readWorkspaceId, recoverRestore, restoreBackup } from './backup.mjs';
 import { backupsDirectory } from './paths.mjs';
 import { adoptWorkspace, readMarker, setFormatVersion } from './marker.mjs';
@@ -237,6 +238,43 @@ export async function inspectTarget(path, { manifest, backupRoot, appVersion, wo
 // ---------- the act
 
 /**
+ * Whose exports a document lists is kept in `.opendoc` (src/server/exports.ts), which no backup holds. When a document goes, its
+ * exports get a mark: its entry in Trash, or for one removed by hand, when the next one with its ID is made, one that no entry has.
+ * After a restore a document lists those of the one the backup holds: what was there before the backup and not marked by then, and
+ * what was made since by the one that was the first to go. A later one's are marked now.
+ */
+async function showExportsAgain(root, since) {
+  const exports = join(root, '.opendoc', 'exports'), trash = join(root, '.opendoc', 'trash'), backup = Date.parse(since);
+  // Never through a link: these come with the folder.
+  const is = (path, kind) => lstat(path).then(info => info[kind](), () => false);
+  for (const folder of [dirname(exports), exports]) if (!await is(folder, 'isDirectory')) return;
+  const trashed = new Map();
+  for (const entry of await is(trash, 'isDirectory') ? await readdir(trash) : []) {
+    const file = join(trash, entry, 'receipt.json');
+    const gone = await is(dirname(file), 'isDirectory') && await is(file, 'isFile') ? await json(file) : null;
+    if (gone) trashed.set(entry, { id: gone.id, at: Date.parse(gone.deletedAt) });
+  }
+  const first = new Map();
+  const wentAt = (mark, id, at) => { if (at > backup && !(first.get(id)?.at <= at)) first.set(id, { mark, at }); };
+  for (const [entry, { id, at }] of trashed) wentAt(entry, id, at);
+  const records = [];
+  for (const name of await readdir(exports)) {
+    const file = join(exports, name);
+    const record = /^[0-9a-f-]{36}\.json$/.test(name) && await is(file, 'isFile') ? await json(file) : null;
+    if (!record || !await is(join(root, 'documents', String(record.documentId)), 'isDirectory')) continue;
+    const marked = record.trash && (trashed.get(record.trash)?.at ?? (await lstat(file)).mtimeMs);
+    if (marked && !trashed.has(record.trash)) wentAt(record.trash, record.documentId, marked);
+    records.push({ file, record, marked });
+  }
+  for (const { file, record, marked } of records) {
+    const gone = first.get(record.documentId), made = Date.parse(record.createdAt);
+    const its = !marked ? !(made > gone?.at) : made <= backup ? marked > backup : record.trash === gone?.mark;
+    if (its === !marked) continue;
+    await putText(file, JSON.stringify({ ...record, trash: its ? undefined : randomUUID() }));
+  }
+}
+
+/**
  * Put the backup back into `root`: the files, the workspace format the backup had, and the record. It is all or nothing
  * (backup.mjs's journal). `fresh`: the folder was gone or empty, so the marker is made as for a workspace opened for the
  * first time, and the safety copy, which holds nothing, is not kept.
@@ -261,6 +299,7 @@ export async function restoreWorkspace({ root, dataDir, name, workspaceFormat, f
     },
   });
   await clearPending(root);
+  await showExportsAgain(root, manifest.time).catch(() => {}); // A list is not worth failing a restore for.
   if (fresh) await rm(restored.before.directory, { recursive: true, force: true });
   return { before: fresh ? null : restored.before, kept: restored.kept, version, record };
 }

@@ -3,16 +3,18 @@ import { constants, readFileSync, realpathSync, renameSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { DocumentState, TextEditPreview } from '../shared/types';
+import { had } from '../shared/origin';
 import type { ManualEditSummary, TextEditBatchInput, TextEditChange, TextEditInput, TextSourceValue } from '../shared/selection';
 import { containedFile, unwritable } from './files';
 import { documentEntry, renderOnce, validId } from './render';
 import { Conflict } from './comments';
 import { serializeSourceValue, textDigest, validateTextSyntax } from './text-source';
 import type { SourceOverride } from './source-overrides';
+import { folderMade, originOf, readOrigins, trashMade } from './document-made';
 
 type EditInput = TextEditInput | TextEditBatchInput;
 interface FileChange { path: string; file: string; before: string; after: string; beforeDigest: string; afterDigest: string }
-interface UndoRecord { summary: ManualEditSummary; files: FileChange[] }
+interface UndoRecord { summary: ManualEditSummary; files: FileChange[]; made?: number; /** The later document with the ID, which it is not for. */ later?: number }
 interface Prepared { files: FileChange[]; overrides: SourceOverride[]; summary: Omit<ManualEditSummary, 'id' | 'at' | 'canUndo'>; entry: string }
 interface PreviewRecord { id: string; directory: string; at: number; pages: number }
 
@@ -47,6 +49,12 @@ export class TextEditService {
   async summary(id: string): Promise<ManualEditSummary | undefined> {
     const record = this.records.get(id);
     if (!record) return undefined;
+    const made = await folderMade(this.root, id);
+    if (made && record.made && made !== record.made) {
+      // A later document with the ID gets none of it: it names words of the earlier one, which is in Trash or was removed by hand.
+      if (record.later === made || !had({ id, origin: originOf(await readOrigins(this.root), id, made) }, { id, made: record.made }) || (await trashMade(this.root)).get(id)?.includes(record.made)) { record.later = made; return undefined; }
+      record.made = made;
+    }
     let canUndo = record.summary.canUndo;
     if (canUndo) {
       try {
@@ -232,7 +240,7 @@ export class TextEditService {
       await this.verifySources(prepared, input, state, id);
       await this.commit(prepared.files, () => current(state, input, id));
       const summary: ManualEditSummary = { ...prepared.summary, id: randomUUID(), at: new Date().toISOString(), canUndo: true };
-      this.records.set(id, { summary, files: prepared.files });
+      this.records.set(id, { summary, files: prepared.files, made: await folderMade(this.root, id) });
       return { ...summary };
     });
   }

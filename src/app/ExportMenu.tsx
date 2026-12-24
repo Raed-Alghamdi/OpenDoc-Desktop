@@ -6,6 +6,7 @@ import { api, ApiError } from './api';
 import { Button, Input, SelectControl } from './ui';
 import { Icon } from './ui/Icon';
 import { desktopBridge } from './desktopBridge';
+import { documentKey } from './documentKey';
 import { showExportInFolder } from './showExport';
 import { usePageCommand } from './pageCommands';
 import { exportForPrinting, printSaved } from './print';
@@ -24,11 +25,11 @@ export function ExportMenu({ state, connected, ready, unsaved, saving, correctio
   canSave: boolean; onSave: () => Promise<boolean | undefined>; onShowExports: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [format, setFormat] = useState<ExportFormat>(() => remembered(state.id)?.format ?? 'pdf');
+  const [format, setFormat] = useState<ExportFormat>(() => remembered(documentKey(state))?.format ?? 'pdf');
   // Follow the title, which can arrive after the reader opens, until the name is edited.
   const [customName, setCustomName] = useState<string | null>(null);
   const filename = customName ?? suggestedExportName(documentName(state), format);
-  const [attempt, setAttempt] = useState<Attempt | null>(() => remembered(state.id));
+  const [attempt, setAttempt] = useState<Attempt | null>(() => remembered(documentKey(state)));
   const [result, setResult] = useState<SavedExport | null>(null);
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
@@ -69,7 +70,7 @@ export function ExportMenu({ state, connected, ready, unsaved, saving, correctio
   }, [open, connected]);
   function remember(value: Attempt | null) {
     setAttempt(value);
-    try { if (value) sessionStorage.setItem(`opendoc:export:${state.id}`, JSON.stringify(value)); else sessionStorage.removeItem(`opendoc:export:${state.id}`); } catch { /* The open reader retains its request. */ }
+    try { if (value) sessionStorage.setItem(`opendoc:export:${documentKey(state)}`, JSON.stringify(value)); else sessionStorage.removeItem(`opendoc:export:${documentKey(state)}`); } catch { /* The open reader retains its request. */ }
   }
   async function perform() {
     if (working.current || !connected || (!attempt && (!ready || unsaved || saving || correctionError))) return;

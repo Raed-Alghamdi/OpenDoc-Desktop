@@ -109,6 +109,9 @@ export function redo(session: EditSession): EditSession {
   return { ...session, pending: session.future[session.future.length - 1], past: [...session.past, session.pending].slice(-HISTORY_LIMIT), future: session.future.slice(0, -1), group: undefined };
 }
 
+/** A file of the document, without the document's folder: one that comes back from Trash may have another ID. */
+const ownFile = (file: string) => file.replace(/^documents\/[^/]+\//, '');
+
 /** What a refresh says when the same text also changed in the document. It names the two ways on. */
 export const draftConflict = 'This text also changed in the document. Copy your wording, then choose Discard.';
 
@@ -132,7 +135,7 @@ export function rebaseSession(session: EditSession, baseline: EditSessionBaselin
           && ((run.source as TextSourceValue & { bindingId?: string }).bindingId ?? sourceIdentity(run.source)) === identity);
         if (!candidates.length && target.text === previousTarget.text) {
           candidates = target.runs.filter(run => run.source && !run.protected && run.start === previousRun.start && run.end === previousRun.end
-            && run.source.file === source.file && run.source.kind === source.kind && run.source.value === source.value);
+            && ownFile(run.source.file) === ownFile(source.file) && run.source.kind === source.kind && run.source.value === source.value);
         }
         if (!candidates.length || new Set(candidates.map(run => sourceIdentity(run.source!))).size !== 1
           || candidates.some(run => run.source!.value !== source.value || target.text.slice(run.start, run.end) !== source.value)) return conflict();

@@ -7,7 +7,7 @@ import { placePicturesPrompt, withAppCommand } from './agentPrompts';
 import { api, failureMessage } from './api';
 import type { AgentApp } from './desktopBridge';
 import { isPackFileName, openPackImport } from './packs';
-import { pictureAccept, pictureDrag, pictureTitle, refusal } from './pictures';
+import { pictureAccept, pictureDrag, pictureTitle, refusal, uploadBytes } from './pictures';
 import { Button, Dialog, HintButton, IconButton, SelectControl, useNotifications } from './ui';
 import { Icon } from './ui/Icon';
 import './add-pictures.css';
@@ -136,6 +136,8 @@ function PictureDialog({ documents, preset, reading, connected }: { documents: D
   const prompted = useRef<HTMLTextAreaElement>(null);
   const whereField = useRef<HTMLTextAreaElement>(null);
   const working = useRef(false);
+  const latest = useRef(rows);
+  latest.current = rows;
   const taken = useRef<Request | null>(null);
   const notifications = useNotifications();
   const { agents, chosen } = useAgents(true);
@@ -173,12 +175,20 @@ function PictureDialog({ documents, preset, reading, connected }: { documents: D
     // The fields are disabled meanwhile, which would drop the keyboard.
     form.current?.querySelector<HTMLElement>('[type="submit"]')?.focus();
     working.current = true; setBusy(true); setMissing('');
+    const listed = new Set(rows.map(row => row.key));
     let failed = 0;
     for (const row of pending) {
       change(row.key, { status: 'adding', error: undefined });
       const data = new FormData();
       data.set('metadata', JSON.stringify({ title: row.title.trim(), description: row.description.trim(), kind: 'image', ...(row.alt.trim() ? { alt: row.alt.trim() } : {}) }));
-      data.set('file', row.file, row.file.name);
+      let bytes: Blob;
+      try { bytes = await uploadBytes(row.file); }
+      catch {
+        failed++;
+        change(row.key, { status: 'failed', error: 'The file could not be read. It may have been moved or changed: remove it and choose it again.' });
+        continue;
+      }
+      data.set('file', bytes, row.file.name);
       try {
         const result = await api<{ id: string }>(`/api/materials/${encodeURIComponent(owner!.id)}/import`, { method: 'POST', body: data, signal: AbortSignal.timeout(90_000) });
         change(row.key, { status: 'added', id: result.id });
@@ -188,7 +198,8 @@ function PictureDialog({ documents, preset, reading, connected }: { documents: D
       }
     }
     working.current = false; setBusy(false);
-    if (!failed) setDone(true);
+    // Files dropped while this batch was going have not been added: they stay in the list.
+    if (!failed && latest.current.every(row => listed.has(row.key))) setDone(true);
   }
   function choose(files: FileList | null) {
     if (files?.length) openPictures({ files: Array.from(files, file => ({ file })) });
@@ -251,7 +262,7 @@ function PictureDialog({ documents, preset, reading, connected }: { documents: D
                 <div className="add-pictures-name"><bdi dir="auto">{row.file.name}</bdi>
                   <IconButton label={`Remove ${row.file.name}`} disabled={busy || row.status === 'added'} onClick={() => { setRows(previous => previous.filter(item => item.key !== row.key)); form.current?.querySelector<HTMLElement>('.add-pictures-choose button')?.focus(); }}><Icon name="close" size={14} /></IconButton>
                 </div>
-                {row.refused ? <p className="add-pictures-problem" role="alert">{row.refused}</p>
+                {row.refused ? <p className="add-pictures-problem" role="alert"><span className="sr-only">{row.file.name}: </span>{row.refused}</p>
                   : row.status === 'added' ? <p className="add-pictures-state"><Icon name="check" size={14} />Added</p>
                   : <fieldset disabled={busy}>
                     <label htmlFor={`picture-title-${row.key}`}>Title</label>
@@ -262,7 +273,7 @@ function PictureDialog({ documents, preset, reading, connected }: { documents: D
                     <input id={`picture-alt-${row.key}`} dir="auto" lang={textLang(row.alt)} value={row.alt} placeholder="For someone who cannot see it." onChange={event => change(row.key, { alt: event.target.value })} />
                   </fieldset>}
                 {row.status === 'adding' && <p className="add-pictures-state"><progress aria-label={`Adding ${row.file.name}`} />Adding…</p>}
-                {row.status === 'failed' && <p className="add-pictures-problem" role="alert">Not added. {row.error}</p>}
+                {row.status === 'failed' && <p className="add-pictures-problem" role="alert"><span className="sr-only">{row.file.name}: </span>Not added. {row.error}</p>}
               </div>
             </li>)}</ul>
             <input ref={picker} type="file" hidden accept={pictureAccept} multiple aria-label="Picture files" onChange={event => { choose(event.target.files); event.target.value = ''; }} />

@@ -1,7 +1,7 @@
 // "Add pictures": what the window refuses before uploading, the first title, which drags are pictures, and the agent's prompt.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isPictureName, pictureDrag, pictureLimit, pictureTitle, refusal } from '../src/app/pictures';
+import { isPictureName, pictureDrag, pictureLimit, pictureTitle, refusal, jpegOrientation } from '../src/app/pictures';
 import { placePicturesPrompt } from '../src/app/agentPrompts';
 
 test('only PNG and JPEG up to 50 MB are taken, and the rest are told what to do', () => {
@@ -43,4 +43,25 @@ test('the prompt names the document, each picture’s ID and where the user want
   assert.match(open, /these pictures in the presentation deck/);
   assert.match(open, /Choose where they fit/);
   assert.match(open, /editable PowerPoint/);
+});
+
+test('a JPEG says when its pixels are not upright', () => {
+  const exif = (order: 'MM' | 'II', value: number) => {
+    const little = order === 'II';
+    const tiff = Buffer.alloc(26);
+    tiff.write(order, 0);
+    const short = (at: number, number: number) => little ? tiff.writeUInt16LE(number, at) : tiff.writeUInt16BE(number, at);
+    const long = (at: number, number: number) => little ? tiff.writeUInt32LE(number, at) : tiff.writeUInt32BE(number, at);
+    short(2, 42); long(4, 8); short(8, 1); short(10, 0x0112); short(12, 3); long(14, 1); short(18, value);
+    const body = Buffer.concat([Buffer.from('Exif\0\0'), tiff]);
+    return Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe1, 0, body.length + 2]), body, Buffer.from([0xff, 0xda, 0, 2])]);
+  };
+  assert.equal(jpegOrientation(exif('MM', 6)), 6);
+  assert.equal(jpegOrientation(exif('II', 8)), 8);
+  assert.equal(jpegOrientation(exif('MM', 99)), 1);
+  assert.equal(jpegOrientation(Buffer.from([0xff, 0xd8, 0xff, 0xda, 0, 2])), 1);
+  assert.equal(jpegOrientation(Buffer.from('not a picture')), 1);
+  // Cut short at every length: never a throw.
+  const whole = exif('II', 6);
+  for (let length = 0; length < whole.length; length++) assert.doesNotThrow(() => jpegOrientation(whole.subarray(0, length)));
 });

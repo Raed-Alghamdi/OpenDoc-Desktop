@@ -34,3 +34,41 @@ export function pictureDrag(data: { types: readonly string[]; items?: ArrayLike<
   const files = Array.from(data.items ?? []).filter(item => item.kind === 'file');
   return !files.length || !files.every(item => /zip/i.test(item.type));
 }
+
+/** The EXIF orientation of a JPEG, 1 to 8, where 1 (or no note at all) means the pixels are upright already. */
+export function jpegOrientation(bytes: Uint8Array) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes.length < 4 || view.getUint16(0) !== 0xffd8) return 1;
+  // Segments before the picture data: a marker, a length, then the content. EXIF is an APP1 holding a TIFF directory.
+  for (let at = 2; at + 4 <= bytes.length;) {
+    const marker = view.getUint16(at), length = view.getUint16(at + 2);
+    if (marker >> 8 !== 0xff || marker === 0xffda || length < 2) break;
+    if (marker === 0xffe1 && at + 18 <= bytes.length && view.getUint32(at + 4) === 0x45786966) {
+      const tiff = at + 10, little = view.getUint16(tiff) === 0x4949, directory = tiff + view.getUint32(tiff + 4, little);
+      const count = directory + 2 <= bytes.length ? view.getUint16(directory, little) : 0;
+      for (let entry = directory + 2; entry < directory + 2 + count * 12 && entry + 10 <= bytes.length; entry += 12) {
+        if (view.getUint16(entry, little) !== 0x0112) continue;
+        const value = view.getUint16(entry + 8, little);
+        return value >= 1 && value <= 8 ? value : 1;
+      }
+    }
+    at += 2 + length;
+  }
+  return 1;
+}
+
+/**
+ * What to upload for a chosen file; it throws when the file can no longer be read. The PDF does not read a JPEG's
+ * orientation note, so a photo that relies on it is redrawn here the way it is shown.
+ */
+export async function uploadBytes(file: Blob): Promise<Blob> {
+  const original = new Blob([await file.arrayBuffer()], { type: file.type });
+  if (jpegOrientation(new Uint8Array(await original.slice(0, 256_000).arrayBuffer())) === 1) return original;
+  try {
+    const image = await createImageBitmap(original, { imageOrientation: 'from-image' });
+    const canvas = new OffscreenCanvas(image.width, image.height);
+    canvas.getContext('2d')!.drawImage(image, 0, 0);
+    image.close();
+    return await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.92 });
+  } catch { return original; /* Not a picture after all: the service says so. */ }
+}

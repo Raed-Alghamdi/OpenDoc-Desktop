@@ -3,7 +3,7 @@
 // Screenshots go to $OPENDOC_PICTURE_SHOTS when it is set. The agents are shell-script stand-ins.
 import { expect, test } from '@playwright/test';
 import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fakeAgent, fakeOpendoc, fakeTerminal, received } from './support/agent-standins.mjs';
@@ -110,7 +110,7 @@ test.describe.serial('add pictures by hand', () => {
     await shoot(app, page, 'rows');
     await dialog().getByRole('button', { name: 'Add', exact: true }).click();
     await expect(rows().filter({ hasText: 'harbour_at-dawn.png' })).toContainText('Added', slow);
-    await expect(rows().filter({ hasText: 'broken.png' }).getByRole('alert')).toContainText('Not added.', slow);
+    await expect(rows().filter({ hasText: 'broken.png' }).getByRole('alert')).toContainText('broken.png: Not added.', slow);
     expect(await media()).toEqual(['harbour-at-dawn']);
     expect(await meta('harbour-at-dawn')).toMatchObject({ title: 'Harbour at dawn', description: 'Boats in the harbour', alt: 'Two boats at sunrise', kind: 'image' });
     await shoot(app, page, 'one-failed');
@@ -222,6 +222,76 @@ test.describe.serial('add pictures by hand', () => {
     await drag(page, [files.harbour], '.media-card[data-picture-owner="welcome-presentation"]');
     await expect(dialog().getByRole('combobox', { name: 'Document' })).toContainText('Presentation');
     await page.keyboard.press('Escape');
+  });
+
+  /** A JPEG as a phone saves it held upright: the pixels lie on their side and an EXIF note says to turn them. */
+  const turned = jpeg => Buffer.concat([jpeg.subarray(0, 2),
+    Buffer.from([0xff, 0xe1, 0, 34, ...Buffer.from('Exif\0\0MM'), 0, 42, 0, 0, 0, 8, 0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0]),
+    jpeg.subarray(2)]);
+  const size = bytes => {
+    for (let at = 2; at < bytes.length; at += 2 + bytes.readUInt16BE(at + 2)) if ([0xc0, 0xc2].includes(bytes[at + 1])) return [bytes.readUInt16BE(at + 7), bytes.readUInt16BE(at + 5)];
+  };
+
+  test('a turned photo is stored the way it is shown', async () => {
+    const jpeg = await page.screenshot({ type: 'jpeg', quality: 60 });
+    const [width, height] = size(jpeg);
+    const file = join(folder, 'turned.jpg');
+    await writeFile(file, turned(jpeg));
+    await goHash('assets/media');
+    await page.getByRole('button', { name: 'Add pictures…' }).click();
+    await dialog().getByLabel('Picture files').setInputFiles(file);
+    await describe(['Held upright']);
+    await choose(/· Document/);
+    await dialog().getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(dialog()).toContainText('1 picture added', slow);
+    const stored = await readFile(join(workspace, 'documents', 'welcome', 'media', 'turned', 'image.jpg'));
+    expect(size(stored)).toEqual([height, width]);
+    await dialog().getByRole('button', { name: 'Done', exact: true }).click();
+  });
+
+  test('a file that is gone when Add is pressed is named, not blamed on the connection', async () => {
+    const file = join(folder, 'short-lived.png');
+    await writeFile(file, await page.screenshot());
+    await goHash('assets/media');
+    await page.getByRole('button', { name: 'Add pictures…' }).click();
+    await dialog().getByLabel('Picture files').setInputFiles(file);
+    await describe(['Soon gone']);
+    await choose(/· Document/);
+    await rm(file);
+    await dialog().getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(rows().getByRole('alert')).toContainText('short-lived.png: Not added. The file could not be read.', slow);
+    await page.keyboard.press('Escape');
+  });
+
+  test('pictures dropped while a batch is being added stay in the list', async () => {
+    const first = join(folder, 'first-in.png'), second = join(folder, 'came-late.png');
+    await writeFile(first, await page.screenshot());
+    await writeFile(second, await page.screenshot());
+    await openReader();
+    // Hold the upload so that the drop lands in the middle of the batch.
+    await page.evaluate(() => {
+      const real = window.fetch;
+      window.fetch = async (input, init) => {
+        if (String(input).endsWith('/import')) {
+          window.fetch = real;
+          await new Promise(release => { window.releaseImport = release; });
+        }
+        return real(input, init);
+      };
+    });
+    await drag(page, [first], '[data-sheet="1"]');
+    await describe(['The first']);
+    await dialog().getByRole('button', { name: 'Add', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => typeof window.releaseImport)).toBe('function');
+    await drag(page, [second], '.add-pictures-dialog');
+    await expect(rows()).toHaveCount(2);
+    await page.evaluate(() => window.releaseImport());
+    await expect(rows().filter({ hasText: 'first-in.png' })).toContainText('Added', slow);
+    await expect(rows().filter({ hasText: 'came-late.png' }).getByRole('textbox', { name: 'Short description' })).toBeEditable();
+    await expect(dialog().getByRole('button', { name: 'Continue with 1 picture' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog()).toHaveCount(0);
+    await goHash('assets/media');
   });
 
   test('a lost connection keeps what was typed and offers nothing', async () => {

@@ -48,10 +48,11 @@ async function engine(title: string, author: string, bookmarks: string[]) {
   return (await renderPdfWithLayout(JSON.stringify(F.serialize(h(F.Document, { title, author, tagged: true }, h(F.Page, { size: 'A4' }, ...items)))))).pdf;
 }
 
-test('a title, an author and an outline in any script read as they were written', async () => {
+test('a title, an author and an outline in any script read as they were written', async t => {
   const title = 'تقرير اختبار الطباعة', author = 'Zoë Müller – قسم الجودة', bookmarks = ['المقدمة (الجزء 1)', 'Résumé \\ “quoted”', 'Plain (ASCII) \\ text', 'Emoji 😀'];
   const raw = await engine(title, author, bookmarks);
-  assert.notEqual((await read(raw)).title, title, 'the engine writes it right now: this repair can go');
+  // An OpenDoc whose engine writes them right is merged by itself, and must not be held back: it is only the end of this repair.
+  if ((await read(raw)).title === title) t.diagnostic('The engine writes these right now: src/rendering/pdf-text-strings.ts can go.');
   const pdf = withReadableText(raw);
   assert.equal(Buffer.isBuffer(pdf), false, 'plain bytes, as the engine returns them');
   const shown = await read(pdf);

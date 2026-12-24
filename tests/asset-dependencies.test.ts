@@ -180,7 +180,7 @@ test('HTTP context validates selected assets and live catalog watching keeps pin
     const next = { ...nextContents, revision: assetHash(JSON.stringify(nextContents)) };
     await writeFile(resolve(f.root, `assets/logos/brand/revisions/${next.revision}.json`), JSON.stringify(next));
     await writeFile(first.head, JSON.stringify({ version: 1, kind: 'logo', id: 'brand', revision: next.revision }));
-    await until(async () => (await context()).selectedAsset?.head.revision === next.revision);
+    await until(async () => (await context()).selectedAsset?.head?.revision === next.revision);
     assert.equal((await document()).revision, revision);
     assert.equal((await document()).status, 'ready');
     assert.equal((await context()).selectedAsset.asset.revision, first.record.revision, 'Selection preserves the inspected revision while the head advances.');

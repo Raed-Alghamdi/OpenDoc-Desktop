@@ -13,7 +13,7 @@ import { CommandLineTool } from './command-line-tool.mjs';
 import { aiAppsOffered, createConfig, forgetLastWorkspace, forgetWorkspace, markAiAppsOffered, rememberWorkspace, setUpgradeWithoutAsking, startingWorkspace, upgradesWithoutAsking } from './config.mjs';
 import { createDraftKeeper, readDraftsScript } from './drafts.mjs';
 import { createFolderWorkspace, proposeFolder, suggestFolder } from './first-run.mjs';
-import { clearStaleDesktopRecord, removeDesktopRecord, writeDesktopRecord } from './desktop-record.mjs';
+import { clearStaleDesktopRecord, desktopRecordFile, removeDesktopRecord, writeDesktopRecord } from './desktop-record.mjs';
 import { appVersion, environment, serviceOrigin } from './identity.mjs';
 import { acquireWorkspaceLock, clearStaleWorkspaceLock, WorkspaceLockError, unwritable, unwritableMessage } from './lock.mjs';
 import { installMenu, updateMenuCommands } from './menu.mjs';
@@ -249,7 +249,9 @@ export class DesktopShell {
     current.unwatch?.();
     current.unfollow?.();
     await current.supervisor?.stop();
-    await removeDesktopRecord(current.root);
+    const { root, record } = current;
+    // A folder that went away took its record along, and that says that the app has it open: it goes when the folder is back.
+    if (!(await removeDesktopRecord(root)) && record) whenWorkspaceFile(desktopRecordFile(root), 'there', () => void removeDesktopRecord(root, record).catch(() => {}));
     await current.lock?.release();
     if (current.folders) await removeCreatedOpendocFolders(current.root, current.folders).catch(() => {}); // what the app made empty and the folder had not
   }
@@ -383,6 +385,7 @@ export class DesktopShell {
       try { transport = await start(signal); }
       catch (error) {
         if (signal.aborted) return { ok: false, canceled: true };
+        if (!existsSync(root)) return await fail({ ok: false, code: 'missing', message: `The folder ${root} was not found.`, path: root }); // it went away at that moment
         if (error instanceof TransportError && error.code === 'read-only-unsupported') return await fail({ ok: false, code: 'read-only-unsupported', message: `${prepared.readOnly?.message ?? 'This workspace can only be opened read-only.'} The OpenDoc service in this app cannot open a workspace read-only yet, so it was not opened.`, path: root });
         const detail = error instanceof TransportError && error.tail.length ? ` ${lastLine(error.tail.join('\n'))}` : '';
         return await fail({ ok: false, code: 'start-failed', message: `${error.message}${detail} The log has details.`, path: root });
@@ -403,7 +406,7 @@ export class DesktopShell {
         onFailed: reason => void this.#showCrash(current, reason),
       });
       this.#follow(current, transport);
-      await writeDesktopRecord(root, { version: this.version, build: this.build?.build ?? null, readOnly: prepared.readOnly });
+      current.record = await writeDesktopRecord(root, { version: this.version, build: this.build?.build ?? null, readOnly: prepared.readOnly });
       // A config that cannot be written must not keep the workspace from opening.
       await rememberWorkspace(this.config, root).catch(error => console.error('Could not record the opened workspace:', error.message));
       current.window = this.#takeEarly(root) ?? new WorkspaceWindow({ session: ses, stateFile: this.windowStateFile });
@@ -582,8 +585,6 @@ export class DesktopShell {
     this.returning = gone;
     gone.stop = whenWorkspaceFile(file, 'there', () => {
       if (gone.reopen && !this.current && !this.opening && !this.creating && this.picker) void this.#report(this.openWorkspace(current.root));
-      // Its record could not be removed while it was away, and it says that the app has it open.
-      else if (this.current?.root !== current.root) void removeDesktopRecord(current.root).catch(() => {});
     });
   }
 

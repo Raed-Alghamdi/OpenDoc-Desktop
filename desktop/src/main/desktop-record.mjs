@@ -27,10 +27,14 @@ export async function writeDesktopRecord(root, { version, build, readOnly = null
   return record;
 }
 
-/** Remove the record only when it is ours: another app instance may own the workspace now. */
-export async function removeDesktopRecord(root, pid = process.pid) {
+/**
+ * Remove the record only when it is ours: another app instance may own the workspace now, or this one opened it again (`own`, what
+ * writeDesktopRecord returned, is one open's). False when there is no record, as when the folder went away with it.
+ */
+export async function removeDesktopRecord(root, own = { pid: process.pid }) {
   const record = await readDesktopRecord(root).catch(() => null);
-  if (record && record.pid === pid) await rm(desktopRecordFile(root), { force: true });
+  if (record?.pid === own.pid && (!own.startedAt || record.startedAt === own.startedAt)) await rm(desktopRecordFile(root), { force: true });
+  return Boolean(record);
 }
 
 /** `none`, `live` (another opendoc-desktop has the workspace) or `stale` (a leftover to remove). */

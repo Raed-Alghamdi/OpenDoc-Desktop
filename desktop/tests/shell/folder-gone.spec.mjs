@@ -16,6 +16,7 @@ const workspacePage = async app => {
 };
 const picker = app => waitFor(() => app.windows().find(window => window.url().startsWith('app://shell/picker.html')), { timeout: 60_000, what: 'the picker' });
 const exists = path => access(path).then(() => true, () => false);
+const record = root => join(root, '.opendoc', 'desktop.json');
 
 async function editText(page) {
   await page.getByText('Welcome to OpenDoc').first().click();
@@ -139,7 +140,6 @@ test('a quit while the app lets go of a folder that went away ends the app', asy
 test('a folder that is back after another workspace was opened stays closed, and does not say that the app has it open', async () => {
   const workspace = await newWorkspace('gone-first');
   const other = await newWorkspace('gone-other');
-  const record = root => join(root, '.opendoc', 'desktop.json');
   const app = await launchApp({ profile: await newProfile('gone-other-profile', { defaultWorkspace: workspace }) });
   try {
     await workspacePage(app);
@@ -152,6 +152,45 @@ test('a folder that is back after another workspace was opened stays closed, and
     await rename(`${workspace}-moved`, workspace);
     await waitFor(async () => !(await exists(record(workspace))), { what: 'the record to go' });
     expect(await exists(record(other))).toBe(true);
+  } finally { await app.close(); }
+  expect(await waitForNoElectron(5000)).toEqual([]);
+});
+
+test('a folder that was moved right before Close Workspace does not say that the app has it open when it is back', async () => {
+  const workspace = await newWorkspace('gone-closed');
+  const app = await launchApp({ profile: await newProfile('gone-closed-profile', { defaultWorkspace: workspace }) });
+  try {
+    await workspacePage(app);
+    await waitForOpen(workspace);
+    await rename(workspace, `${workspace}-moved`);
+    await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.find(item => item.label === 'File').submenu.items.find(item => item.label === 'Close Workspace').click());
+    await picker(app);
+    await rename(`${workspace}-moved`, workspace);
+    expect(await exists(record(workspace))).toBe(true);
+    await waitFor(async () => !(await exists(record(workspace))), { what: 'the record to go' });
+  } finally { await app.close(); }
+  expect(await waitForNoElectron(5000)).toEqual([]);
+});
+
+test('a folder that goes away at the moment its service starts is said, not the program that did not start', async () => {
+  const workspace = await newWorkspace('gone-start');
+  const app = await launchApp({ profile: await newProfile('gone-start-profile') });
+  try {
+    await stubNative(app, { openDialog: { canceled: false, filePaths: [workspace] } });
+    const chooser = await picker(app);
+    await app.evaluate((_electron, folder) => {
+      const processes = process.getBuiltinModule('node:child_process');
+      const { spawn } = processes;
+      processes.spawn = (...args) => {
+        if (args[1]?.includes('opendoc-service-host')) process.getBuiltinModule('node:fs').renameSync(folder, `${folder}-moved`);
+        return spawn(...args);
+      };
+      process.getBuiltinModule('node:module').syncBuiltinESMExports();
+    }, workspace);
+    await chooser.getByRole('button', { name: /Open existing workspace/ }).click();
+    await expect(chooser.getByText('was not found.')).toBeVisible();
+    await expect(chooser.getByText(/spawn|service/)).toHaveCount(0);
+    expect(await exists(workspace)).toBe(false);
   } finally { await app.close(); }
   expect(await waitForNoElectron(5000)).toEqual([]);
 });

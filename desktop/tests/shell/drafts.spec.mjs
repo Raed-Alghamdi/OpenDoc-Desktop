@@ -227,6 +227,19 @@ test.describe.serial('unsaved edits across a lost session', () => {
     await type('العقد السادس', 'words of the sixth contract', 'a remark on the sixth contract');
     await removeByHand();
     await create('العقد السابع');
+    // Nor its pages, while the next one is being opened.
+    await page.evaluate(() => {
+      const real = window.fetch, asked = new Promise(accept => { globalThis.__answer = accept; });
+      window.fetch = async (input, init) => {
+        if (new URL(input, location.href).pathname === '/api/documents/document') await asked;
+        return real(input, init);
+      };
+    });
+    await page.getByRole('link', { name: /العقد السابع/ }).first().click(slow);
+    await expect(page.getByRole('heading', { name: 'العقد السابع', level: 1 })).toBeVisible(slow);
+    await page.waitForTimeout(1000);
+    await expect(paragraph()).toHaveCount(0);
+    await page.evaluate(() => globalThis.__answer());
     await nothingIn('العقد السابع');
   });
 
@@ -245,6 +258,7 @@ test.describe.serial('unsaved edits across a lost session', () => {
     await bothIn('العقد الثامن', 'a remark on the eighth contract');
     await nothingIn('العقد التاسع');
     // Nor is it given away later, when it is no longer in Trash.
+    await library();
     await page.reload();
     await libraryReady(page);
     await nothingIn('العقد التاسع');

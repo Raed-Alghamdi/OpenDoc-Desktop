@@ -245,8 +245,9 @@ function App() {
     return () => controller.abort();
   }, [activeId, detailKey, detailAttempt]);
   // Keep the previous PDF visible during a refresh, with currentness controls disabled. Opening a document only
-  // waits for its details, so it keeps the summary's title and status instead of announcing a render.
-  const updating = detail?.state.id === activeSummary?.id;
+  // waits for its details, so it keeps the summary's title and status instead of announcing a render. An earlier
+  // document with its ID is not the same one.
+  const updating = Boolean(detail && activeSummary && documentKey(detail.state) === documentKey(activeSummary));
   const active: DocumentState | undefined = activeSummary ? detail?.key === detailKey ? detail.state : {
     ...activeSummary, name: documentName(activeSummary), status: updating ? 'rendering' : activeSummary.status, artifact: updating ? detail?.state.artifact : undefined,
   } : undefined;

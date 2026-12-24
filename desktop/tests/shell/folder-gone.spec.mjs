@@ -82,6 +82,27 @@ test('a folder that is back while a new workspace is being made does not take it
   expect(await waitForNoElectron(5000)).toEqual([]);
 });
 
+test('a folder that moves away while a new workspace is being made does not end the making', async () => {
+  const workspace = await newWorkspace('gone-meanwhile');
+  const made = `${workspace}-made`;
+  const hold = newHold();
+  const app = await launchApp({ profile: await newProfile('gone-meanwhile-profile', { defaultWorkspace: workspace }), args: hold.args, env: hold.env });
+  try {
+    await workspacePage(app);
+    await waitForOpen(workspace);
+    await stubNative(app, { openDialog: { canceled: false, filePaths: [made] } });
+    hold.hold('make', made);
+    await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.find(item => item.label === 'File').submenu.items.find(item => item.label === 'New Workspace…').click());
+    await waitFor(() => app.windows().find(window => window.url().startsWith('app://shell/status.html')), { what: 'the progress window' });
+    await rename(workspace, `${workspace}-moved`);
+    await new Promise(done => setTimeout(done, 5000)); // it is seen after three seconds at most
+    expect(app.windows().filter(window => window.url().startsWith('app://shell/picker.html'))).toEqual([]);
+    hold.let('make');
+    await waitForOpen(made);
+  } finally { hold.let('make'); await app.close(); }
+  expect(await waitForNoElectron(5000)).toEqual([]);
+});
+
 test('a folder that cannot be written is refused in a sentence that says what to do', async () => {
   const workspace = await newWorkspace('unwritable');
   const app = await launchApp({ profile: await newProfile('unwritable-profile') });

@@ -40,9 +40,10 @@ export const clickItem = (app, path) => app.evaluate(({ Menu }, names) => {
  * @param options.path directories put first on the app's PATH (fake pkexec and package tools)
  * @param options.answers [[dialog message pattern, button label], ...] (the first match wins; the first button when none)
  * @param options.env more environment variables
+ * @param options.args more arguments for Electron, before the app
  * @param options.useProfile an existing profile folder (a second launch of the same profile)
  */
-export async function updaterApp({ config = {}, resources = {}, path = [], answers = [], env = {}, useProfile = null, home = null } = {}) {
+export async function updaterApp({ config = {}, resources = {}, path = [], answers = [], env = {}, args = [], useProfile = null, home = null } = {}) {
   const id = ++counter;
   const root = join(workDir, `updater-${id}`);
   const homeDir = home ?? join(root, 'home');
@@ -61,7 +62,7 @@ export async function updaterApp({ config = {}, resources = {}, path = [], answe
   const profile = useProfile ?? await newProfile('updater-profile', config);
   const app = await launchApp({
     profile,
-    args: [entry], // Electron takes the first path as the app, so this runs before (and then imports) the shell's own entry
+    args: [...args, entry], // Electron takes the first path as the app, so this runs before (and then imports) the shell's own entry
     env: {
       HOME: homeDir,
       XDG_CONFIG_HOME: folders.config,

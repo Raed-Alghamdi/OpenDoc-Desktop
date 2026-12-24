@@ -4,17 +4,18 @@ import { expect, test } from '@playwright/test';
 import { access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { launchApp, nativeCalls, newHome, newProfile, newWorkspace, stubNative } from './support/app.mjs';
-import { hostPid, libraryReady, slow, waitFor, waitForExit } from './support/helpers.mjs';
+import { hostPid, libraryReady, slow, waitFor, waitForExit, waitForOpen } from './support/helpers.mjs';
+import { newHold } from './support/hold.mjs';
 import { waitForNoElectron } from './support/processes.mjs';
 
 const change = '1 unsaved change';
 const inWindow = (app, script) => app.evaluate(async ({ BrowserWindow }, code) => {
-  const [window] = BrowserWindow.getAllWindows();
+  const window = BrowserWindow.getAllWindows().find(window => !window.getParentWindow());
   if (!window || window.webContents.isLoadingMainFrame()) return null;
   return { url: window.webContents.getURL(), value: await window.webContents.executeJavaScript(code) };
 }, script).catch(() => null);
 const shows = (app, text) => waitFor(async () => (await inWindow(app, `document.body.innerText.includes(${JSON.stringify(text)})`))?.value, { timeout: 120_000, what: `"${text}" in the window` });
-const crash = app => app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].webContents.forcefullyCrashRenderer(); });
+const crash = app => app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows().find(window => !window.getParentWindow()).webContents.forcefullyCrashRenderer(); });
 /** Keep the page busy. Resolves once it is, so that what comes next finds it so. */
 const busy = async (page, milliseconds) => {
   await page.evaluate(time => { setTimeout(() => { const until = Date.now() + time; while (Date.now() < until); }, 0); }, milliseconds);
@@ -98,4 +99,27 @@ test('a page that died is loaded again, the second time within a minute it is sa
     await closeWindow(app);
     await waitFor(async () => (await nativeCalls(app)).messages.length === 1, { what: 'the question' });
   } finally { await leave(app); }
+});
+
+test('"Choose another workspace" on the crash screen does not end the making of a new one', async () => {
+  const workspace = await newWorkspace('gone-crashed');
+  const made = `${workspace}-made`;
+  const hold = newHold();
+  const app = await launchApp({ profile: await newProfile('gone-crashed-profile', { defaultWorkspace: workspace }), args: hold.args, env: { HOME: home, ...hold.env } });
+  try {
+    await stubNative(app, { openDialog: { canceled: false, filePaths: [made] } });
+    await libraryReady(await app.firstWindow());
+    await waitForOpen(workspace);
+    hold.hold('make', made);
+    await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.find(item => item.label === 'File').submenu.items.find(item => item.label === 'New Workspace…').click());
+    await waitFor(() => app.windows().find(window => window.url().startsWith('app://shell/status.html')), { what: 'the progress window' });
+    await crash(app);
+    await shows(app, 'Welcome to OpenDoc');
+    await crash(app);
+    await shows(app, 'stopped twice within a minute');
+    await inWindow(app, "document.getElementById('other').click()");
+    await shows(app, 'A workspace is being created. Wait a moment.');
+    hold.let('make');
+    await waitForOpen(made);
+  } finally { hold.let('make'); await leave(app); }
 });

@@ -283,7 +283,7 @@ Tests of a packaged app (the updater specs against a real package, the AppImage 
 | `report-problem.mjs` | Help > Report a Problem…: the question and the GitHub address, with only checked versions and names in it. |
 | `runtime.mjs`, `process-info.mjs`, `identity.mjs`, `shell-pages.mjs` | Where the runtime is and how to run its CLI; questions about other processes; names; the app's own pages. |
 
-`desktop/src/renderer/` holds the app's own pages (workspace picker, a workspace being opened, crash screen, upgrade progress and result, the backups list). They are served from `app://shell/` by the main process, never from `file://`, and get a small API from `desktop/src/preload/shell.cjs`. The workspace page (`app://opendoc/`, top frame only) gets only the two bridge functions described below.
+`desktop/src/renderer/` holds the app's own pages (workspace picker, a workspace being opened, crash screen, upgrade progress and result, the backups list). They are served from `app://shell/` by the main process, never from `file://`, and get a small API from `desktop/src/preload/shell.cjs`. The workspace page (`app://opendoc/`, top frame only) gets only the bridge functions of that file, and the main process checks the caller at every call.
 
 ### The window at launch
 

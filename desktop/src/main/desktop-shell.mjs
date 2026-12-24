@@ -36,6 +36,7 @@ import { serviceLocation, startTransport, TransportError } from './transport.mjs
 import { RestoreFlow } from './restore-flow.mjs';
 import { deleteQuestion } from './workspace/restore.mjs';
 import { createUpdates } from './updater/electron.mjs';
+import { forgetRestart } from './updater/restart.mjs';
 import { prepareAppImageRuntime } from './workspace/appimage-runtime.mjs';
 import { cleanPartials, deleteBackup, inspectBackup, journalName, listBackups, recoverRestore } from './workspace/backup.mjs';
 import { inUseProblem } from './workspace/in-use.mjs';
@@ -518,7 +519,7 @@ export class DesktopShell {
     const again = Date.now() - (current.pageDied ?? -Infinity) < 60_000;
     current.pageDied = Date.now();
     console.error(`The workspace page stopped (${reason}).`);
-    if (again) await this.#showCrash(current, 'The page that shows your documents stopped twice within a minute. “Try again” loads it once more, with the edits you had not saved.', { page: true });
+    if (again) await this.#showCrash(current, 'the page stopped twice within a minute', { page: true });
     else {
       const address = current.window.window.webContents.getURL(); // the document that was open, when it was one
       await this.#reload(current, originOf(address) === serviceOrigin ? address : undefined);
@@ -562,7 +563,7 @@ export class DesktopShell {
    */
   async #folderGone(current, file) {
     if (this.current !== current || this.stopped) return;
-    if (this.switching || this.opening || this.closingWorkspace) return this.#watchFolder(current, file); // the user is leaving: look again later
+    if (this.switching || this.opening || this.creating || this.closingWorkspace) return this.#watchFolder(current, file); // the user is leaving: look again later
     this.switching = true;
     this.current = null;
     this.leaving = this.#teardown(current).catch(error => console.error('Could not let go of the workspace:', error.message));
@@ -724,7 +725,7 @@ export class DesktopShell {
     const window = createShellWindow(this.#shellSession(), { width: 960, height: 560, title: 'Workspace backups', parent: this.#parent() });
     this.backupsWindow = window;
     this.#trackShellWindow(window);
-    window.on('close', event => { if (this.restore.writing) event.preventDefault(); });
+    window.on('close', event => { if (this.restore.writing) { event.preventDefault(); forgetRestart(); } }); // a quit ends here too: a later one is not the restart an update asked for
     window.on('closed', () => { if (this.backupsWindow === window) this.backupsWindow = null; });
     await window.loadURL(shellPageUrl('backups.html')).catch(() => {});
   }
@@ -1042,7 +1043,8 @@ export class DesktopShell {
     handle('stop-service', async path => { const result = await this.#stopService(String(path)); return result.ok ? this.openWorkspace(String(path)) : result; });
     handle('show-log', () => { this.#showLog(); return { ok: true }; });
     handle('report-problem', async () => { await this.#reportProblem(); return { ok: true }; });
-    handle('crash-info', () => ({ workspace: this.current?.root ?? '', reason: this.current?.crashed ?? '' }));
+    // Why the service stopped is for the log and the report. That it was the page is said: it can be tried again at once.
+    handle('crash-info', () => ({ workspace: this.current?.root ?? '', pageStopped: Boolean(this.current?.pageCrashed) }));
     handle('retry', async () => {
       const current = this.current;
       if (!current) return { ok: false, message: 'No workspace is open.' };
@@ -1057,7 +1059,11 @@ export class DesktopShell {
         return { ok: true };
       } catch (error) { return { ok: false, message: `The service did not start again: ${error.message}` }; }
     });
-    handle('picker', async () => { await this.showPicker(); return { ok: true }; });
+    handle('picker', async () => {
+      if (this.creating) return { ok: false, message: 'A workspace is being created. Wait a moment.' }; // its progress window goes with this one
+      await this.showPicker();
+      return { ok: true };
+    });
     handle('opening-info', () => this.early?.info() ?? null); // null: the workspace takes the window over
     handle('opening-other', () => { this.early?.giveUp(); });
     handle('status-info', () => this.statusState);

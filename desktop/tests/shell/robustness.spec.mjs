@@ -104,6 +104,22 @@ test.describe('process hygiene', () => {
     await expect(access(join(workspace, '.opendoc', 'desktop.json'))).rejects.toThrow();
   });
 
+  test('a second quit waits for the first one, which is still stopping a stuck service', async () => {
+    const workspace = await newWorkspace('quit-twice');
+    const child = spawnApp({ profile: await newProfile('quit-twice-profile', { defaultWorkspace: workspace }) });
+    child.stdout.resume(); child.stderr.resume();
+    const service = await waitFor(() => serviceHostOf(child.pid), { timeout: 120_000, what: 'the service host' });
+    await waitForOpen(workspace);
+    process.kill(service, 'SIGSTOP'); // it answers nothing until the app gives up on it and ends it
+    child.kill('SIGTERM');
+    await new Promise(done => setTimeout(done, 1500));
+    child.kill('SIGTERM');
+    expect(await waitForExit(child, 30_000)).toBe(true);
+    expect(await waitForNoElectron(5000)).toEqual([]);
+    expect(processAlive(service)).toBe(false);
+    await expect(access(join(workspace, '.opendoc', 'desktop.json'))).rejects.toThrow();
+  });
+
   test('kill -9 of the main process leaves nothing running within 3 seconds, and the next launch cleans up', async () => {
     const workspace = await newWorkspace('kill9');
     const profile = await newProfile('kill9-profile', { defaultWorkspace: workspace });

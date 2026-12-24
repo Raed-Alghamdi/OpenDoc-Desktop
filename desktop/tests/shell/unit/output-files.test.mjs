@@ -1,6 +1,6 @@
 // Which files the workspace page may hand back to the app, and waiting for the PDF viewer before printing.
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -8,7 +8,7 @@ import { outputFile, printablePdf } from '../../../src/main/output-files.mjs';
 import { viewerLoaded } from '../../../src/main/pdf-viewer.mjs';
 
 async function workspace() {
-  const root = await mkdtemp(join(tmpdir(), 'opendoc-output-'));
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'opendoc-output-'))); // macOS: the temporary folder is behind a link
   await mkdir(join(root, 'output', 'packs'), { recursive: true });
   for (const name of ['output/تقرير.pdf', 'output/deck.pptx', 'output/packs/civic.opendoc.zip', 'secret.pdf']) await writeFile(join(root, name), 'x');
   return root;

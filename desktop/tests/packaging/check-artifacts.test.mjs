@@ -150,7 +150,7 @@ test('--require-rpm turns a missing .rpm back into a failure, in every check tha
   withDist({}, (scratch) => {
     const result = run(scratch, '--require-rpm');
     assert.equal(result.status, 1);
-    for (const label of ['rpm', 'rpm update files', 'rpm file type', 'rpm menu name', 'rpm update prompt', 'latest-linux.yml']) assert.match(result.stdout, new RegExp(`^FAIL {2}${label}: `, 'm'), label);
+    for (const label of ['rpm', 'rpm update files', 'rpm file type', 'rpm menu name', 'rpm update prompt', 'rpm update scripts', 'latest-linux.yml']) assert.match(result.stdout, new RegExp(`^FAIL {2}${label}: `, 'm'), label);
     assert.match(result.stdout, /^ok {4}deb: /m);
   });
 });
@@ -227,4 +227,19 @@ test('a package whose update prompt is wrong fails: a policy that differs, a hel
     if (process.getuid?.() === 0) return; // as root the files are root-owned anyway
     assert.match(checked.stdout, /^FAIL {2}deb update prompt: the (policy|helper) must be a root-owned/m);
   });
+});
+
+// What `rpm -qp --scripts` prints, from a stand-in: no machine that runs these tests needs rpm.
+test('an .rpm whose scripts do not make the command’s link again after an update fails', { skip }, () => {
+  const posttrans = readFileSync(path.join(desktop, 'resources', 'rpm-posttrans.sh'), 'utf8');
+  const before = 'postinstall scriptlet (using /bin/sh):\n#!/bin/bash\n  update-alternatives --install /usr/bin/opendoc-desktop opendoc-desktop /opt/opendoc-desktop/opendoc-desktop 100\npostuninstall scriptlet (using /bin/sh):\nrm -f /usr/bin/opendoc-desktop\n';
+  for (const [scripts, line] of [[before, /^FAIL {2}rpm update scripts: no posttrans script/m], [`${before}posttrans scriptlet (using /bin/sh):\n${posttrans}`, /^ok {4}rpm update scripts: posttrans makes/m]]) {
+    withDist({}, (scratch) => {
+      writeFileSync(path.join(makeDist.last.dist, `opendoc-desktop-${version}-${build}.x86_64.rpm`), 'x');
+      mkdirSync(path.join(scratch, 'tools'));
+      writeFileSync(path.join(scratch, 'tools', 'rpm'), `#!${process.execPath}\nif (!process.argv.includes('--scripts')) process.exit(1);\nprocess.stdout.write(${JSON.stringify(scripts)});\n`);
+      chmodSync(path.join(scratch, 'tools', 'rpm'), 0o755);
+      assert.match(run(scratch).stdout, line);
+    });
+  }
 });

@@ -117,6 +117,8 @@ rpm:
   fpm:
     # An rpm owns only its files unless told: without this, removing it leaves a tree of empty folders in /opt.
     - --directories=/opt/opendoc-desktop
+    # Makes the `opendoc-desktop` link again after an update, which the old package's removal script takes away.
+    - --rpm-posttrans=resources/rpm-posttrans.sh
     - resources/icons/opendoc-desktop.svg=/usr/share/icons/hicolor/scalable/apps/opendoc-desktop.svg
     - resources/icons/opendoc-desktop-symbolic.svg=/usr/share/icons/hicolor/symbolic/apps/opendoc-desktop-symbolic.svg
     - resources/cli/opendoc=/usr/bin/opendoc

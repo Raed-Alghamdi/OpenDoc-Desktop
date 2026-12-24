@@ -270,6 +270,29 @@ test('a Documents folder that takes no files says so on the welcome, and another
   } finally { await app.close(); await chmod(documents, 0o755); }
 });
 
+test('a refusal is still there when the progress reaches a slow window late', async () => {
+  const computer = await newComputer();
+  const documents = join(computer.home, 'Documents');
+  await mkdir(documents);
+  await chmod(documents, 0o555);
+  const { app, picker } = await computer.launch();
+  try {
+    const button = picker.getByRole('button', { name: 'Create workspace' });
+    await expect(button).toBeVisible();
+    // As on a busy computer: what the page is sent arrives after the answers to its calls.
+    await app.evaluate(({ BrowserWindow }) => {
+      const contents = BrowserWindow.getAllWindows()[0].webContents;
+      const send = contents.send.bind(contents);
+      globalThis.__arrived = [];
+      contents.send = (channel, value) => { setTimeout(() => { send(channel, value); globalThis.__arrived.push(value?.stage ?? channel); }, 500); };
+    });
+    await button.click();
+    await waitFor(async () => (await app.evaluate(() => globalThis.__arrived)).includes('shell:creating'), { what: 'the end of the progress' });
+    await expect(picker.locator('#message')).toContainText('OpenDoc cannot write to the folder that holds that one');
+    await expect(button).toBeFocused();
+  } finally { await app.close(); await chmod(documents, 0o755); }
+});
+
 test('quitting while the new workspace is being opened is not held up for as long as the opening', async () => {
   const hold = newHold();
   const computer = await newComputer({ hold });

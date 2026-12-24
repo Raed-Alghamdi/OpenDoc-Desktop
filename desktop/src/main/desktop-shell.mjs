@@ -1055,7 +1055,12 @@ export class DesktopShell {
     handle('open-dialog', () => this.#chooseExisting());
     handle('create-dialog', () => this.#chooseNew());
     handle('open', path => this.openWorkspace(String(path)));
-    handle('create', path => this.createWorkspace(String(path)));
+    handle('create', async path => {
+      const answer = await this.createWorkspace(String(path));
+      // Sent the way its progress is sent: the answer to a call can overtake what the page was sent before it. On a busy computer
+      // "preparing" came after a refusal and wiped it, so nothing was said at all.
+      if (this.picker && !this.picker.isDestroyed()) this.picker.webContents.send('shell:created', answer);
+    });
     handle('cancel-create', () => { this.creating?.abort.abort(); return { ok: true, quiet: true }; });
     handle('suggest-folder', () => suggestFolder(this.#documentsFolder(), { alsoIn: join(app.getPath('home'), 'Documents') }));
     handle('change-folder', async () => {

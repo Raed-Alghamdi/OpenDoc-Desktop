@@ -37,15 +37,19 @@ export class Workspace extends EventEmitter {
   private contextWrites = Promise.resolve();
   /** Looks at the folder that are going on. Each may end with a write of the context, so closing waits for them. */
   private looking = 0;
+  private looked: Promise<unknown> = Promise.resolve();
   private closed = false;
   private hadManifest: boolean;
   constructor(public root: string, public timeoutMs = 30_000, public graceMs = rewriteGraceMs) { super(); this.hadManifest = existsSync(resolve(root, 'package.json')); }
   /** Still the folder that was opened? A drive that is taken out can leave the folder it was mounted on, empty. */
   present() { return existsSync(this.root) && (!this.hadManifest || existsSync(resolve(this.root, 'package.json'))); }
   list() { return [...this.states.values()].sort((a, b) => documentName(a).localeCompare(documentName(b))); }
+  /** One look after the other: an older one that ended last would take a file for missing that a newer one has found again. */
   async discover() {
     this.looking++;
-    try { return await this.look(); } finally { this.looking--; }
+    const look = this.looked.then(() => this.look());
+    this.looked = look.catch(() => {});
+    try { return await look; } finally { this.looking--; }
   }
   private async look() {
     const manifest = await readProjects(this.root);

@@ -51,12 +51,16 @@ interface Round {
   seen?: number;
 }
 
-/** The user's title as one line of plain text, cut at a sensible length; Arabic or Hebrew is isolated from the English around it. */
+/**
+ * The user's title as one line of plain text, cut at a sensible length; Arabic or Hebrew is isolated from the English around it.
+ * The mark before it keeps the line left to right: GNOME takes the direction of a line from its first letter, and without the
+ * mark an Arabic title at the start put "is ready" before the name.
+ */
 export function noticeName(name: string) {
   const line = name.replace(/[\u0000-\u001f\u007f\u2028\u2029\u202a-\u202e\u2066-\u2069]+/g, ' ').replace(/\s+/g, ' ').trim();
   const letters = [...line];
   const cut = letters.length > nameLimit ? `${letters.slice(0, nameLimit - 1).join('').trimEnd()}…` : line;
-  return /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/.test(cut) ? `\u2068${cut}\u2069` : cut;
+  return /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/.test(cut) ? `\u200e\u2068${cut}\u2069` : cut;
 }
 
 export class WorkWatch {

@@ -12,7 +12,7 @@ import { unpackedDir } from './support/paths.mjs';
 
 const shots = process.env.OPENDOC_AGENT_SHOTS;
 const name = 'تقرير الربع Q2';
-const shown = `\u2068${name}\u2069`;
+const shown = `\u200e\u2068${name}\u2069`;
 
 test.describe.serial('say when the work is back', () => {
   let app; let page; let workspace; let profile;

@@ -176,7 +176,7 @@ test('a round with comments the agent left open is said after ten quiet minutes,
 
 test('titles are the user’s own words as one plain line, cut, with Arabic kept in its own direction', () => {
   assert.equal(noticeName('  Q2\n\treport\u202e  '), 'Q2 report');
-  assert.equal(noticeName('تقرير الربع Q2'), '\u2068تقرير الربع Q2\u2069');
+  assert.equal(noticeName('تقرير الربع Q2'), '\u200e\u2068تقرير الربع Q2\u2069');
   assert.equal([...noticeName('😀'.repeat(200))].length, 80);
   assert.ok(noticeName('x'.repeat(200)).endsWith('…'));
 });

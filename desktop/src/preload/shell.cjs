@@ -12,7 +12,11 @@ if (location.protocol === 'app:' && location.host === 'shell') {
     openDialog: call('open-dialog'),
     createDialog: call('create-dialog'),
     open: call('open'),
-    create: call('create'),
+    // Its answer comes as an event, after those of onCreating: the answer to a call can arrive before events that were sent earlier.
+    create: path => new Promise((accept, refuse) => {
+      ipcRenderer.once('shell:created', (_event, answer) => accept(answer));
+      ipcRenderer.invoke('shell:create', path).catch(refuse);
+    }),
     cancelCreate: call('cancel-create'),
     suggestFolder: call('suggest-folder'),
     changeFolder: call('change-folder'),

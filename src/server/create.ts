@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DOCUMENT_ID_MAX_LENGTH, TITLE_MAX_LENGTH, listStarters, type CreatedDocument, type StarterId, type StarterSummary } from '../shared/starters';
 import { validId } from './render';
+import { noteOrigin } from './document-made';
 import { forgetDocumentTags } from './tags';
 import { ExportStore } from './exports';
 import { requireProject, selectedTheme, withProjects } from './projects';
@@ -168,6 +169,7 @@ async function createInProject(root: string, values: Awaited<ReturnType<typeof i
       manifest.assignments[values.id] = project.id;
       if (values.format === 'presentation' || previousFormat !== undefined) (manifest.formats ??= {})[values.id] = values.format;
       await save(); assigned = true;
+      await noteOrigin(root, values.id);
     }, async () => {
       if (!assigned) return;
       if (previous === undefined) delete manifest.assignments[values.id]; else manifest.assignments[values.id] = previous;

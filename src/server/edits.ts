@@ -9,7 +9,7 @@ import { documentEntry, renderOnce, validId } from './render';
 import { Conflict } from './comments';
 import { serializeSourceValue, textDigest, validateTextSyntax } from './text-source';
 import type { SourceOverride } from './source-overrides';
-import { folderMade, trashMade } from './document-made';
+import { folderMade, originOf, readOrigins, trashMade } from './document-made';
 
 type EditInput = TextEditInput | TextEditBatchInput;
 interface FileChange { path: string; file: string; before: string; after: string; beforeDigest: string; afterDigest: string }
@@ -50,8 +50,8 @@ export class TextEditService {
     if (!record) return undefined;
     const made = await folderMade(this.root, id);
     if (made && record.made && made !== record.made) {
-      // A later document with the ID gets none of it: it names words of the earlier one, which is in Trash.
-      if (record.later === made || (await trashMade(this.root)).get(id)?.includes(record.made)) { record.later = made; return undefined; }
+      // A later document with the ID gets none of it: it names words of the earlier one, which is in Trash or was removed by hand.
+      if (record.later === made || (made > record.made && originOf(await readOrigins(this.root), id, made)) || (await trashMade(this.root)).get(id)?.includes(record.made)) { record.later = made; return undefined; }
       record.made = made;
     }
     let canUndo = record.summary.canUndo;

@@ -148,7 +148,8 @@ function App() {
           setThemes(nextThemes);
           setThemeOrganization(organization);
           setTagState(nextTags);
-          for (const document of next) noteDocument(document);
+          // A copy from Trash first: it takes what was typed for it before the document that has its ID now is looked at.
+          for (const document of [...next.filter(document => typeof document.origin === 'object'), ...next]) noteDocument(document);
           setDocuments((previous) => {
             const existing = new Map(previous.map((item) => [item.id, item]));
             const merged = next.map((item) => {

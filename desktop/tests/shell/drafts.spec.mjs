@@ -1,11 +1,14 @@
 // Unsaved text edits survive an end of the app that asks nothing, as a log out, a crash and a power cut are; "Leave" still
 // loses them.
 import { expect, test } from '@playwright/test';
+import { execFile } from 'node:child_process';
 import { cp, readdir, readFile, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { launchApp, newHome, newProfile, newWorkspace, setNative, stubNative } from './support/app.mjs';
 import { writeDocument } from './support/documents.mjs';
 import { libraryReady, slow, waitFor, waitForExit } from './support/helpers.mjs';
+import { unpackedDir } from './support/paths.mjs';
 import { waitForNoElectron } from './support/processes.mjs';
 
 const home = newHome('drafts-home');
@@ -68,6 +71,8 @@ test.describe.serial('unsaved edits across a lost session', () => {
 
   const same = 'يلتزم الطرفان بأحكام هذا العقد';
   const write = (title, ...more) => writeDocument(workspace, 'document', { title, paragraphs: [same, ...more], arabic: true });
+  /** As an agent does it, with the command the app ships. Two of them have the same paragraphs. */
+  const create = title => promisify(execFile)(join(unpackedDir, 'resources', 'cli', 'opendoc'), ['create', 'document', '--project', 'getting-started', '--starter', 'article', '--title', title], { cwd: workspace, env: { PATH: '/usr/bin:/bin', HOME: home } });
   const library = () => page.evaluate(() => { location.hash = 'library'; });
   const paragraph = (index = 0) => page.locator('button[data-text-target][aria-label^="Paragraph:"]').nth(index);
   const open = async title => {
@@ -86,6 +91,21 @@ test.describe.serial('unsaved edits across a lost session', () => {
     await page.locator('button').filter({ hasText: /^Comment$/ }).click();
     return page.getByRole('textbox', { name: 'Comment' });
   };
+  /** An edit that is not saved and a comment that is not posted. */
+  const type = async (title, words, remark) => {
+    await open(title);
+    await edit(words);
+    await page.keyboard.press('Escape');
+    await (await comment()).fill(remark);
+    await page.getByRole('button', { name: 'Close comment composer' }).click();
+  };
+  const bothIn = async (title, remark) => {
+    await open(title);
+    await expect(page.getByText('1 unsaved change').first()).toBeVisible(slow);
+    await expect(await comment()).toHaveValue(remark);
+    await page.getByRole('button', { name: 'Close comment composer' }).click();
+    await library();
+  };
   const nothingIn = async title => {
     await open(title);
     await expect(await comment()).toHaveValue('');
@@ -101,6 +121,12 @@ test.describe.serial('unsaved edits across a lost session', () => {
     await expect(dialog).toHaveCount(0);
     await expect(page.getByRole('link', { name: new RegExp(title) })).toHaveCount(0);
   };
+  /** As an agent may do it, past the Trash. */
+  const removeByHand = async () => {
+    await library();
+    await rm(join(workspace, 'documents', 'document'), { recursive: true, force: true });
+    await expect(page.locator('[data-document-menu="document"]')).toHaveCount(0, slow);
+  };
   /** The same document in a new folder, as git, a sync program and a copy make it. */
   const makeFolderAgain = async () => {
     const made = () => page.evaluate(async () => (await (await fetch('/api/documents')).json()).find(item => item.id === 'document')?.made);
@@ -113,11 +139,7 @@ test.describe.serial('unsaved edits across a lost session', () => {
 
   test('a new document with the ID of a deleted one starts with none of its edits or comments, and they come back with it', async () => {
     await write('العقد الأول');
-    await open('العقد الأول');
-    await edit('words of the first contract');
-    await page.keyboard.press('Escape');
-    await (await comment()).fill('a remark on the first contract');
-    await page.getByRole('button', { name: 'Close comment composer' }).click();
+    await type('العقد الأول', 'words of the first contract', 'a remark on the first contract');
 
     await remove('العقد الأول');
     await write('العقد الثاني');
@@ -128,13 +150,7 @@ test.describe.serial('unsaved edits across a lost session', () => {
     await page.evaluate(() => { location.hash = 'trash'; });
     await page.locator('.trash-content').getByRole('listitem').filter({ hasText: 'العقد الأول' }).getByRole('button', { name: /^Restore .* \(document\)$/ }).click();
     await expect(page.locator('.trash-content').getByRole('listitem').filter({ hasText: 'العقد الأول' })).toHaveCount(0);
-    const all = async () => {
-      await open('العقد الأول');
-      await expect(page.getByText('1 unsaved change').first()).toBeVisible(slow);
-      await expect(await comment()).toHaveValue('a remark on the first contract');
-      await page.getByRole('button', { name: 'Close comment composer' }).click();
-      await library();
-    };
+    const all = () => bothIn('العقد الأول', 'a remark on the first contract');
     await all();
 
     // Nothing that was typed is lost from sight when its folder is made again.
@@ -203,5 +219,35 @@ test.describe.serial('unsaved edits across a lost session', () => {
     await expect(page.getByText('1 unsaved change')).toHaveCount(0);
     await expect(await comment(1)).toHaveValue('about the second paragraph');
     await expect(await comment()).toHaveValue('a remark and more');
+  });
+
+  test('a document that was removed by hand leaves nothing to the next one that is created', async () => {
+    await removeByHand();
+    await create('العقد السادس');
+    await type('العقد السادس', 'words of the sixth contract', 'a remark on the sixth contract');
+    await removeByHand();
+    await create('العقد السابع');
+    await nothingIn('العقد السابع');
+  });
+
+  test('a document that is restored as a second copy has what was typed for it, and the one with its ID does not', async () => {
+    await removeByHand();
+    await create('العقد الثامن');
+    await type('العقد الثامن', 'words of the eighth contract', 'a remark on the eighth contract');
+    await remove('العقد الثامن');
+    await create('العقد التاسع');
+    await nothingIn('العقد التاسع');
+    await page.evaluate(() => { location.hash = 'trash'; });
+    const row = page.locator('.trash-content').getByRole('listitem').filter({ hasText: 'العقد الثامن' });
+    await row.getByRole('button', { name: /^Restore / }).click();
+    await page.getByRole('dialog', { name: 'Restore as a second copy?' }).getByRole('button', { name: 'Restore', exact: true }).click();
+    await expect(row).toHaveCount(0, slow);
+    await bothIn('العقد الثامن', 'a remark on the eighth contract');
+    await nothingIn('العقد التاسع');
+    // Nor is it given away later, when it is no longer in Trash.
+    await page.reload();
+    await libraryReady(page);
+    await nothingIn('العقد التاسع');
+    await bothIn('العقد الثامن', 'a remark on the eighth contract');
   });
 });

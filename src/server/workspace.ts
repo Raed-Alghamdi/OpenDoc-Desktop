@@ -13,7 +13,7 @@ import { readComments } from './comments';
 import { documentDependencies, includesDependency, type DocumentDependencies, isRenderRuntimePath, isThemeAssetDefaultsPath } from './dependencies';
 import { readMedia, mediaFreshness } from '../media/files';
 import { readAssetHead, readAssetRevision, readDocumentAssets, readThemeAssetDefaults } from '../assets/files';
-import { folderMade, trashMade } from './document-made';
+import { folderMade, originOf, readOrigins, trashMade } from './document-made';
 import { documentName, getBlock, type DocumentState, type WorkspaceContext, type RenderArtifact } from '../shared/types';
 import { getEditableSelection, getTextTarget, resolveCommentStatus } from '../shared/anchors';
 import type { ManualEditSummary } from '../shared/selection';
@@ -53,7 +53,7 @@ export class Workspace extends EventEmitter {
     const found = new Set<string>();
     const rewriting = new Map<string, number>();
     const now = Date.now();
-    let trash: ReturnType<typeof trashMade> | undefined;
+    let trash: ReturnType<typeof trashMade> | undefined, origins: ReturnType<typeof readOrigins> | undefined;
     for (const dir of entries) {
       if (!dir.isDirectory() || !validId(dir.name)) continue;
       try { await access(resolve(this.root, 'documents', dir.name, 'index.tsx')); await documentEntry(this.root, dir.name); }
@@ -68,10 +68,12 @@ export class Workspace extends EventEmitter {
       found.add(dir.name);
       // Asked before the document is listed, so that it is never listed without.
       const made = await folderMade(this.root, dir.name);
-      const trashed = made && made !== this.states.get(dir.name)?.made ? (await (trash ??= trashMade(this.root))).get(dir.name) : undefined;
+      const changed = made && made !== this.states.get(dir.name)?.made;
+      const trashed = changed ? (await (trash ??= trashMade(this.root))).get(dir.name) : undefined;
+      const origin = changed ? originOf(await (origins ??= readOrigins(this.root)), dir.name, made) : undefined;
       if (!this.states.has(dir.name)) this.states.set(dir.name, { id: dir.name, status: 'rendering', revision: 0 });
       const state = this.states.get(dir.name)!;
-      if (made && made !== state.made) Object.assign(state, { made, trashed });
+      if (made && made !== state.made) Object.assign(state, { made, trashed, origin });
       const format = manifest.formats && Object.hasOwn(manifest.formats, dir.name) ? manifest.formats[dir.name] : 'document';
       const formatChanged = state.format !== undefined && state.format !== format;
       state.format = format;

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { DOCUMENT_ID_MAX_LENGTH } from '../shared/starters';
 import type { TextTarget } from '../shared/selection';
 import type { DocumentState } from '../shared/types';
-import { documentKey, keptInMemory, takeOver } from './documentKey';
+import { documentKey, keptInMemory, takeOver, type Identity } from './documentKey';
 
 // A document made from a template by hand. Until the tab closes, one click on its text opens the text editor, and a line says
 // so until it is dismissed for good.
@@ -21,7 +21,7 @@ export function isFillingIn(key: string) {
 }
 
 /** A new document is noted by its ID, which is all there is then; the reader that opens it moves that to its key. */
-export function claimFillingIn(document: Pick<DocumentState, 'id' | 'made' | 'trashed'>) {
+export function claimFillingIn(document: Identity) {
   takeOver(document);
   return isFillingIn(documentKey(document));
 }

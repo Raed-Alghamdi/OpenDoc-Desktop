@@ -10,6 +10,7 @@ import { documentDisplayName, ProjectError, requireProject, withProjects } from 
 import { statedTitle } from './document-listing';
 import { ExportStore } from './exports';
 import { historyFolder } from './history-paths';
+import { madeOf, noteOrigin } from './document-made';
 import { forgetDocumentTags, readTagsFile, restoreDocumentTags } from './tags';
 import type { DocumentStatus } from '../shared/tags';
 import type { ProjectsManifest } from '../shared/projects';
@@ -163,6 +164,7 @@ export async function duplicateDocument(root: string, id: string, title: string,
       (manifest.names ??= {})[copyId] = name;
       if (manifest.formats && Object.hasOwn(manifest.formats, id)) manifest.formats[copyId] = manifest.formats[id];
       await save();
+      await noteOrigin(root, copyId, staging);
       try { await rename(staging, resolve(root, 'documents', copyId)); }
       catch (error) { delete manifest.assignments[copyId]; delete manifest.names[copyId]; if (manifest.formats) delete manifest.formats[copyId]; await save(); throw error; }
       await forgetDocumentTags(root, copyId).catch(() => {});
@@ -323,6 +325,7 @@ export async function restoreDocument(root: string, restoreId: string, options: 
       if (receipt.name !== undefined) (manifest.names ??= {})[id] = receipt.name;
       if (receipt.format !== undefined) (manifest.formats ??= {})[id] = receipt.format;
       await save();
+      if (staging) await noteOrigin(root, id, staging, { id: receipt.id, made: await madeOf(kept) });
       try { await rename(staging ?? kept, destination); }
       catch (error) { await unassign(); throw error; }
     } finally { if (staging) await rm(staging, { recursive: true, force: true }); }

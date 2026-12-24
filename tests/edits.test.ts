@@ -9,6 +9,7 @@ import { Conflict } from '../src/server/comments';
 import type { DocumentState } from '../src/shared/types';
 import type { TextSourceValue } from '../src/shared/selection';
 import { fixture } from './helpers';
+import { createDocument } from '../src/server/create';
 import { deleteDocument, restoreDocument } from '../src/server/documents';
 
 function state(value: TextSourceValue, revision = 1): DocumentState {
@@ -71,6 +72,10 @@ test('a later document with the ID is not told what was corrected in the earlier
     await cp(folder, resolve(f.root, 'again'), { recursive: true });
     await rm(folder, { recursive: true }); await rename(resolve(f.root, 'again'), folder);
     assert.equal((await service.summary('proof'))?.canUndo, true);
+    // Removed by hand, and the next one is created under its ID.
+    await rm(folder, { recursive: true });
+    await createDocument(f.root, { id: 'proof', title: 'Another', projectId: 'test-project' });
+    assert.equal(await service.summary('proof'), undefined);
   } finally { await f.cleanup(); }
 });
 

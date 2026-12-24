@@ -1,12 +1,13 @@
 // What the page keeps for a document belongs to that document, not to its ID, which a later document may get.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { documentKey, followKey, keptInMemory, noteDocument, takeOver } from '../src/app/documentKey';
 import { claimFillingIn, isFillingIn, startFillingIn } from '../src/app/fillIn';
 import { madeTime } from '../src/server/document-made';
-import { deleteDocument, restoreDocument } from '../src/server/documents';
+import { createDocument } from '../src/server/create';
+import { deleteDocument, duplicateDocument, restoreDocument } from '../src/server/documents';
 import { Workspace } from '../src/server/workspace';
 import { fixture, source } from './helpers';
 
@@ -36,6 +37,44 @@ test('the service says when a document’s folder was made: the same through Tra
     await restoreDocument(f.root, restoreId);
     assert.equal(await made(), second);
     assert.equal(w.states.get('proof')?.trashed?.includes(second!), false);
+  } finally { await w.close(); await f.cleanup(); }
+});
+
+test('the service says which folders OpenDoc made itself: for a new document, and for one that came back from Trash under another ID', async () => {
+  const f = await fixture(); const w = new Workspace(f.root);
+  const folder = resolve(f.root, 'documents/proof');
+  const state = async (id = 'proof') => { await w.discover(); return w.states.get(id); };
+  const create = () => createDocument(f.root, { id: 'proof', title: 'Another', projectId: 'test-project' });
+  try {
+    assert.equal((await state())?.origin, undefined, 'Written by hand.');
+    // Removed by hand, and the next one is created under its ID, with no look in between.
+    await rm(folder, { recursive: true });
+    await create();
+    assert.equal((await state())?.origin, 'new');
+    const again = new Workspace(f.root);
+    try { await again.discover(); assert.equal(again.states.get('proof')?.origin, 'new', 'Also after a restart.'); } finally { await again.close(); }
+    const copy = await duplicateDocument(f.root, 'proof', 'Another');
+    assert.equal((await state(copy.id))?.origin, 'new');
+
+    // Git or a copy makes its folder again: that says nothing.
+    await cp(folder, resolve(f.root, 'aside'), { recursive: true }); await rm(folder, { recursive: true }); await rename(resolve(f.root, 'aside'), folder);
+    const { origin, made } = (await state())!;
+    assert.equal(origin, undefined);
+
+    const { restoreId } = await deleteDocument(f.root, 'proof');
+    await create();
+    const back = await restoreDocument(f.root, restoreId, { newId: true });
+    assert.equal(back.id, 'proof-2');
+    assert.deepEqual((await state(back.id))?.origin, { id: 'proof', made });
+    assert.equal((await state())?.origin, 'new');
+
+    // A record that cannot be read is no record, and never in the way.
+    await writeFile(resolve(f.root, '.opendoc/origins.json'), '{not json');
+    const without = new Workspace(f.root);
+    try { await without.discover(); assert.equal(without.states.get('proof')?.origin, undefined); } finally { await without.close(); }
+    await deleteDocument(f.root, 'proof'); await create();
+    assert.equal((await state())?.origin, 'new');
+    assert.deepEqual(Object.keys(JSON.parse(await readFile(resolve(f.root, '.opendoc/origins.json'), 'utf8'))), ['proof']);
   } finally { await w.close(); await f.cleanup(); }
 });
 
@@ -104,6 +143,41 @@ test('while the page is open, everything goes along at once when a document’s 
   assert.equal(list(7, [10]), 'open@7');
   assert.deepEqual([kept.get('opendoc:text-draft:open%407'), editors.get('open@7')], ['typed', 'half a word']);
   assert.equal(documentKey({ id: 'open', made: 12 }), 'open@7');
+});
+
+test('a document that OpenDoc made gets nothing of one that was removed by hand, only what was noted for it by ID', () => {
+  const removed = [['opendoc:text-draft:made%405', 'typed'], ['opendoc:comment-drafts:made@5', 'a remark']] as const;
+  const kept = new Map<string, string>([...removed, ['opendoc:filling-in:made', 'yes']]);
+  // Without the page open in between.
+  noteDocument({ id: 'made', made: 9, origin: 'new' }, storage(kept));
+  assert.deepEqual([...kept], [...removed, ['opendoc:filling-in:made@9', 'yes']]);
+  // While the page is open.
+  kept.set('opendoc:comment-drafts:made@9', 'another remark');
+  noteDocument({ id: 'made', made: 12, origin: 'new' }, storage(kept));
+  assert.equal(kept.get('opendoc:comment-drafts:made@12'), undefined);
+  assert.equal(followKey('made@9'), 'made@9');
+  // Its folder is made again by git, and the earlier one is put back: the same document each time.
+  kept.set('opendoc:text-draft:made%4012', 'its own');
+  noteDocument({ id: 'made', made: 15 }, storage(kept));
+  assert.equal(kept.get('opendoc:text-draft:made%4015'), 'its own');
+  noteDocument({ id: 'made', made: 12, origin: 'new' }, storage(kept));
+  assert.equal(kept.get('opendoc:text-draft:made%4012'), 'its own');
+});
+
+test('what was typed for a document goes with it when it comes back from Trash under another ID', () => {
+  const kept = new Map([['opendoc:text-draft:back%405', 'typed']]), editors = keptInMemory<string>('opendoc:open-editor:');
+  noteDocument({ id: 'back', made: 5 }, storage(kept));
+  editors.set('back@5', 'half a word');
+  noteDocument({ id: 'back', made: 9, trashed: [5] }, storage(kept));
+  // It is no longer in Trash then.
+  noteDocument({ id: 'back', made: 9 }, storage(kept));
+  noteDocument({ id: 'back-2', made: 12, origin: { id: 'back', made: 5 } }, storage(kept));
+  assert.deepEqual([...kept], [['opendoc:text-draft:back-2%4012', 'typed']]);
+  assert.deepEqual([editors.get('back@5'), editors.get('back-2@12')], [undefined, 'half a word']);
+  // What the copy has itself is never replaced.
+  kept.set('opendoc:text-draft:back%405', 'long ago');
+  takeOver({ id: 'back-2', made: 12, origin: { id: 'back', made: 5 } }, storage(kept));
+  assert.equal(kept.get('opendoc:text-draft:back-2%4012'), 'typed');
 });
 
 test('“fill in”, noted by ID before the document is known, stays with the document that was opened', () => {

@@ -193,6 +193,9 @@ test('Settings’ Repair writes an AppImage’s command again, says what is left
   assert.match(result.message, /not on your PATH/);
   assert.match(await readFile(command, 'utf8'), /opendoc-desktop agent command/);
   env.PATH = `${join(home, '.local', 'bin')}:/usr/bin:/bin`;
+  // A shell that finds only this command: an opendoc installed on this computer must not be found.
+  env.SHELL = join(home, 'own-shell');
+  await writeFile(env.SHELL, `#!/bin/sh\nPATH='${join(home, '.local', 'bin')}'\nshift 2\neval "$1"\n`, { mode: 0o755 });
   assert.match((await tool.repair()).message, /The command is written/);
   await writeFile(command, '#!/bin/sh\necho mine\n');
   result = await tool.repair();
@@ -201,4 +204,19 @@ test('Settings’ Repair writes an AppImage’s command again, says what is left
   assert.equal(await readFile(command, 'utf8'), '#!/bin/sh\necho mine\n');
   const packaged = await setup({ env: { APPIMAGE: '' } });
   assert.equal(packaged.tool.installable, false);
+});
+
+test('Settings’ Repair does not call it done while another opendoc still comes first', async () => {
+  const { base, home, tool, env } = await setup();
+  const bin = join(home, 'bin');
+  await mkdir(bin, { recursive: true });
+  await writeFile(join(bin, 'opendoc'), '#!/bin/sh\necho mine\n', { mode: 0o755 });
+  const shell = join(base, 'shell');
+  await writeFile(shell, `#!/bin/sh\nPATH='${bin}:${join(home, '.local', 'bin')}'\nshift 2\neval "$1"\n`, { mode: 0o755 });
+  Object.assign(env, { SHELL: shell, PATH: `${bin}:${join(home, '.local', 'bin')}` });
+  const result = await tool.repair();
+  assert.equal(result.ok, false);
+  assert.match(result.message, /another opendoc still comes first/);
+  assert.match(result.message, /Remove or rename that file/);
+  assert.match(await readFile(join(home, '.local', 'bin', 'opendoc'), 'utf8'), /opendoc-desktop agent command/);
 });

@@ -139,6 +139,21 @@ test.describe.serial('the Settings window', () => {
     expect((await nativeCalls(app)).messages.length).toBe(boxes);
   });
 
+  // A downloaded update cannot be made here without installing one, so the row is drawn from the state it would have.
+  test('the Updates row keeps the keyboard when Check now gives way, and says nothing untrue before the updater starts', async () => {
+    const draw = change => settings.evaluate(async change => drawUpdates({ ...(await window.opendocShell.settings()).updates, ...change }), change);
+    const ready = { label: '9.0.0, build 9', restart: true, atQuit: false };
+    await role('button', { name: 'Check now' }).focus();
+    await draw({ ready });
+    await expect(role('button', { name: 'Restart to update' })).toBeFocused();
+    await draw({});
+    await expect(role('button', { name: 'Check now' })).toBeFocused();
+    await draw({ active: false, type: 'inactive', reason: 'not started' });
+    await expect(settings.locator('#update-note')).toHaveText('Looking…');
+    await expect(settings.locator('#release')).toBeHidden();
+    await draw({});
+  });
+
   test('backups are counted and shown, the AI apps are listed and managed, and the command is looked up', async () => {
     await expect(settings.locator('#backups-text')).toHaveText('1 backup, 5.0 MB.');
     await role('button', { name: 'Show backups' }).click();
@@ -218,6 +233,11 @@ test.describe.serial('the Settings window', () => {
       await expect(settings.locator('#upgrade-message')).toContainText('Not saved:');
       await expect(toggle('Upgrade without asking')).toBeChecked();
       expect(await saved()).toEqual(before);
+      // The workspace's own menu changes what is on screen even when it cannot be saved, and this window says what is on screen.
+      await page.evaluate(() => window.opendocDesktop.setAppearance('light'));
+      await expect(radio('Light')).toBeChecked();
+      await page.evaluate(() => window.opendocDesktop.setAppearance('dark'));
+      await expect(radio('Dark')).toBeChecked();
     } finally { await rm(block, { recursive: true }); }
     // Once it can be written again, the message goes with the next change.
     await toggle('Show notifications').click();

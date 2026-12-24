@@ -69,6 +69,8 @@ const releases = 'Open the releases page';
 
 function howUpdated({ type, reason }) {
   if (type === 'managed') return { note: 'Your package manager updates this app. Update your system as usual, for the AUR package with yay -Syu.' };
+  // The updater starts after the first workspace is open: until then nothing is known about this copy.
+  if (reason === 'not started') return { note: 'Looking…' };
   if (reason?.startsWith('a development run')) return { note: 'This is a development copy. It does not update itself: update its source code.' };
   return { note: 'This copy does not update itself. Download a newer build and install it.', button: releases };
 }
@@ -85,8 +87,12 @@ function drawUpdates(updates) {
   const release = $('release');
   const label = other?.button ?? (available ? 'Open the release page' : null);
   if (label) release.textContent = label;
+  const noCheck = !active || Boolean(ready?.restart);
+  // What appears is shown first: a hidden button cannot take the keyboard from the one that goes.
+  if (!noCheck) $('check').hidden = false;
+  if (ready?.restart) $('restart').hidden = false;
   hide(release, !label, $('check'));
-  hide($('check'), !active || Boolean(ready?.restart), $('restart'));
+  hide($('check'), noCheck, $('restart'));
   hide($('restart'), !ready?.restart, $('check'));
   busy($('check'), checking || updates.checking || installing);
   busy($('restart'), installing);

@@ -74,7 +74,12 @@ export class CommandLineTool {
     if (result.action === 'foreign') return { ok: false, message: `${result.path} is not OpenDoc Desktop’s, so it was left as it is. Remove or rename it, then try again.` };
     const directory = userBinDirectory(this.home);
     const answer = await commandOnPath({ directory, env: this.env });
-    if (answer.onPath || !answer.checked) return { ok: true, message: 'The command is written. Open a new terminal if one was already open.' };
+    if (answer.onPath || !answer.checked) {
+      // Writing this app's command does not move it in front of one that the shell finds first.
+      const status = await this.status();
+      if (status.state === 'other') return { ok: false, message: `The command is written, but another opendoc still comes first. ${this.notice(status).remedy}` };
+      return { ok: true, message: 'The command is written. Open a new terminal if one was already open.' };
+    }
     const notice = pathNotice({ directory, home: this.home, shell: answer.shell });
     return { ok: true, message: `${notice.message}\n\n${notice.detail}` };
   }

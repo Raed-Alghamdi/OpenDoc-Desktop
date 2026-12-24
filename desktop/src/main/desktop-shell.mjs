@@ -865,7 +865,8 @@ export class DesktopShell {
       if (!current || !window || window.isDestroyed() || event.sender !== window.webContents || !frame || frame !== event.sender.mainFrame || originOf(frame.url) !== serviceOrigin) throw new Error('Not allowed.');
       return run(current, ...args);
     });
-    handlePage('appearance', (_current, value) => this.appearance.set(value)); // The page changed it itself: nothing to tell it.
+    // The page changed it itself: nothing to tell it. Settings is told here too, because a choice that cannot be saved still applies.
+    handlePage('appearance', (_current, value) => this.appearance.set(value).finally(() => this.settings.changed()));
     // Asked by the preload script before the page's first script, so it answers at once (sendSync) and by the same check.
     ipcMain.on('opendoc:appearance-start', (event, stored) => {
       const window = this.current?.window?.window;

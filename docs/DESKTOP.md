@@ -473,7 +473,7 @@ At launch the app checks whether its own integration files changed (an app updat
 
 - Claude Code reads the files in place, in every folder it is connected in, so only the records move on.
 - Codex and Antigravity are installed again.
-- Cursor and Copilot CLI get the file again.
+- Cursor and Copilot CLI get the file again. Other files in that folder stay; when one is in the way of a new file, the folder is left as it was and the app says so.
 
 It says nothing when it works or when nothing is connected. If it fails for an app that is still connected, a message says so and offers the screen. A row that still has older files shows "Update available", and its page has an **Update** button.
 

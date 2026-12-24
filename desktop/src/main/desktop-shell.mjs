@@ -146,7 +146,7 @@ export class DesktopShell {
     // Before anything is opened: a restore the app did not live to finish.
     const interrupted = await this.restore.settleAtStart(settling => early ? early.during({ text: 'Checking a restore that was interrupted.' }, settling) : settling());
     // A disk that does not answer can hold this up for long: the user may have chosen another workspace in the menu, which stays.
-    const chosen = async () => { while (this.opening) await this.openTask?.catch(() => {}); return Boolean(this.current); };
+    const chosen = async () => { while (this.creating || this.opening) await (this.creating?.task ?? this.openTask)?.catch(() => {}); return Boolean(this.current); };
     const result = found && !(await chosen()) && !early.gaveUp && !early.closed ? await this.openWorkspace(last) : undefined;
     if (early?.closed || this.stopped) return; // The window was closed meanwhile, and the app is quitting.
     if (!result?.ok && !(await chosen())) await this.showPicker(result);
@@ -503,7 +503,9 @@ export class DesktopShell {
   }
 
   createWorkspace(path) {
-    if (this.creating) return Promise.resolve({ ok: false, message: 'A workspace is already being created. Wait a moment.' });
+    // Said now, not once the folder is made and cannot be opened.
+    const busy = this.creating ? 'A workspace is already being created.' : this.opening ? 'Another workspace is opening.' : this.restore.busy ? 'A backup is being restored.' : null;
+    if (busy) return Promise.resolve({ ok: false, code: 'init-failed', message: `${busy} Wait a moment.` });
     const creating = { abort: new AbortController(), target: resolve(path) };
     this.creating = creating;
     creating.task = this.#create(creating.target, creating.abort.signal).finally(() => { this.creating = null; this.#creationStage(null); });
@@ -512,18 +514,19 @@ export class DesktopShell {
 
   async #create(target, signal) {
     this.#creationStage('preparing', target);
-    await this.#whenRuntimeReady(signal);
+    // Before anything is set up. Giving up also ends the wait for a disk that does not answer.
+    const problem = await Promise.race([newFolderProblem(target), new Promise(accept => signal.addEventListener('abort', () => accept(null), { once: true }))]);
+    if (problem) return { ok: false, code: 'init-failed', message: problem };
+    if (!signal.aborted) await this.#whenRuntimeReady(signal);
     if (signal.aborted) return { ok: false, canceled: true };
     if (this.runtimeProblem) return { ok: false, code: 'runtime-unavailable', message: this.runtimeProblem };
     if (!existsSync(cliPath(this.runtime))) return { ok: false, code: 'no-runtime', message: 'The OpenDoc runtime that comes with the app was not found, so a new workspace cannot be created.' };
-    const problem = await newFolderProblem(target);
-    if (problem) return { ok: false, code: 'init-failed', message: problem };
     this.#creationStage('making', target);
     let result;
     try { result = await createFolderWorkspace({ target, signal, run: folder => runCli(this.runtime, ['init', folder, '--no-start', '--json'], { cwd: dirname(folder), signal, group: true }) }); }
     catch (error) { return { ok: false, code: 'init-failed', message: `Creating the workspace failed: ${error.message}` }; }
     if (result.canceled) return { ok: false, canceled: true };
-    if (result.code !== 0) return { ok: false, code: 'init-failed', message: await initFailure(target, result.stderr || result.stdout) };
+    if (result.code !== 0) return { ok: false, code: 'init-failed', message: result.problem ?? await initFailure(target, result.stderr || result.stdout) };
     this.created = await realpath(target);
     this.#creationStage('opening', target);
     return this.openWorkspace(target);

@@ -1,8 +1,9 @@
-// The folder a new workspace goes to. `opendoc init` prepares a copy beside it and then moves it in, and what it says when
-// that cannot work is written for a terminal: these are the words for a person. No Electron import.
+// The folder a new workspace goes to. It is built inside that folder (first-run.mjs), and what `opendoc init` says when that
+// cannot work is written for a terminal: these are the words for a person. No Electron import.
 import { constants } from 'node:fs';
 import { access, lstat, readdir, rm } from 'node:fs/promises';
 import { basename, dirname } from 'node:path';
+import { isLeftover } from '../first-run.mjs';
 
 const cannotWrite = 'OpenDoc cannot write to that folder. Choose another folder.';
 const writable = path => access(path, constants.W_OK | constants.X_OK).then(() => true, () => false);
@@ -17,10 +18,10 @@ export async function newFolderProblem(target) {
     if (!info.isDirectory()) return 'That is a file. Choose a new or empty folder.';
     const entries = await readdir(target).catch(() => null);
     if (!entries) return cannotWrite;
-    if (entries.length) return 'That folder already has files. Choose a new or empty folder.';
-    if (!await writable(target)) return cannotWrite;
+    if (!entries.every(isLeftover)) return 'That folder already has files. Choose a new or empty folder.';
+    return await writable(target) ? null : cannotWrite;
   }
-  // The copy is prepared in the folder above, so that one has to be writable too. Its parents may still have to be made.
+  // It still has to be made, perhaps with some of the folders above it.
   let above = dirname(target);
   while (dirname(above) !== above && !await lstat(above).then(() => true, error => error.code !== 'ENOENT')) above = dirname(above);
   return await writable(above) ? null : 'OpenDoc cannot write to the folder that holds that one, so it cannot create a workspace there. Choose another folder.';

@@ -3,7 +3,7 @@
 import { expect, test } from '@playwright/test';
 import { lstat, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { launchApp, newHome, newProfile, newWorkspace, readConfig, setNative, stubNative } from './support/app.mjs';
+import { launchApp, nativeCalls, newHome, newProfile, newWorkspace, readConfig, setNative, stubNative } from './support/app.mjs';
 import { isWorkspaceUrl, libraryReady, readJson, slow, waitFor, waitForExit, waitForOpen } from './support/helpers.mjs';
 import { newHold } from './support/hold.mjs';
 import { runtimeDir } from './support/paths.mjs';
@@ -130,6 +130,53 @@ test('another workspace chosen in the menu meanwhile stays, also when the disk a
     expect(await exists(join(other, '.opendoc', 'desktop.json'))).toBe(true);
     expect(await exists(join(workspace, '.opendoc', 'desktop.json'))).toBe(false);
   } finally { await app.close(); }
+});
+
+/** File > New Workspace, with `target` as the folder the user picks. */
+async function newFromMenu(app, target) {
+  await setNative(app, { openDialog: { canceled: false, filePaths: [target] } });
+  await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.find(item => item.label === 'File').submenu.items.find(item => item.label === 'New Workspace…').click());
+}
+
+test('a new workspace made in the menu meanwhile stays, also when the disk answers before it is ready', async () => {
+  const workspace = await newWorkspace('opening-behind');
+  const target = join(newHome('opening-new'), 'made');
+  const held = newHold();
+  held.hold('look', workspace);
+  const app = await launch(workspace, held);
+  try {
+    await stubNative(app);
+    const page = await app.firstWindow();
+    await heading(page, new RegExp(basename(workspace)));
+    await newFromMenu(app, target);
+    await expect(page.getByText(`Creating the workspace in`)).toBeVisible(slow);
+    held.let('look');
+    await waitForOpen(target);
+    await libraryReady(await waitFor(() => app.windows().find(item => isWorkspaceUrl(item.url())), { what: 'the new workspace' }));
+    await waitFor(() => app.windows().length === 1, { what: 'the first window to go' });
+    expect(await readConfig(app.profile)).toMatchObject({ lastWorkspace: target });
+    expect(await exists(join(workspace, '.opendoc', 'desktop.json'))).toBe(false);
+  } finally { held.let('look'); await app.close(); }
+});
+
+test('a new workspace is refused while another one is being opened, before its folder is made', async () => {
+  const workspace = await newWorkspace('opening-busy');
+  const target = join(newHome('opening-refused'), 'made');
+  const held = newHold();
+  held.hold('copy', runtimeDir);
+  const app = await launch(workspace, held, { appImage: true });
+  try {
+    await stubNative(app);
+    const page = await app.firstWindow();
+    await expect(page.getByText('Setting up this version of OpenDoc.')).toBeVisible(slow);
+    await newFromMenu(app, target);
+    const said = async () => (await nativeCalls(app)).messages.find(options => options.title === 'Could not create the workspace');
+    await waitFor(async () => Boolean(await said()), { what: 'the refusal' });
+    expect((await said()).message).toBe('Another workspace is opening. Wait a moment.');
+    held.let('copy');
+    await libraryReady(page);
+    expect(await exists(target)).toBe(false);
+  } finally { held.let('copy'); await app.close(); }
 });
 
 test('closing the window while the workspace is being opened ends the app and leaves nothing behind', async () => {

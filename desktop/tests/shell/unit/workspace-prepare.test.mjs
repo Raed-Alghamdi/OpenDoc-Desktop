@@ -679,10 +679,11 @@ test('a received record of an upgrade or of a restore names no folder for the ap
   await mkdir(join(context.root, 'bait', 'workspace'), { recursive: true });
   await writeFile(join(context.root, 'bait', 'backup.json'), JSON.stringify({ formatVersion: 1, kind: 'upgrade', source: context.root }));
   await writeFile(join(context.root, '.opendoc', 'upgrade-pending.json'), JSON.stringify({ from: '0.5.0', to: '0.6.1', backup: { name: '../../ws/bait', directory: outside } }));
-  await writeFile(join(context.root, '.opendoc', 'restored.json'), JSON.stringify({ backup: 'b', version: '0.6.1', before: outside }));
+  await writeFile(join(context.root, '.opendoc', 'restored.json'), JSON.stringify({ backup: 'b', version: '0.6.1', before: outside, kept: 'not a list' }));
   await context.run();
   assert.equal(context.calls.result.backup, null);
   const opened = await context.run(); // the result screen is not shown twice
+  assert.equal(opened.ok, true);
   const note = opened.notes.find(item => item.title === 'Backup restored');
   assert.equal(note.show, undefined);
   assert.ok(!note.detail.includes(outside), note.detail);

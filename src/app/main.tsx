@@ -57,12 +57,14 @@ const TemplatesBrowser = lazyView(() => import("./TemplatesBrowser").then(module
 const ThemesBrowser = lazyView(() => import("./ThemesBrowser").then(module => module.ThemesBrowser));
 const PackImportHost = lazyView(() => import("./PackDialogs").then(module => module.PackImportHost));
 const Reader = lazyView(() => import("./Reader").then(module => module.Reader));
+const TrashBrowser = lazyView(() => import("./TrashBrowser").then(module => module.TrashBrowser));
 
 /** The view and item from the hash; library filters in its query stay with the view they belong to. */
 function route() {
   const { path: hash, params } = splitHash(location.hash);
   const query = params.toString() ? `?${params}` : "";
   if (hash === "presentations") return { view: "presentations", id: "", query };
+  if (hash === "trash") return { view: "trash", id: "", query };
   if (hash === "themes" || hash.startsWith("themes/")) return { view: "themes", id: hash.slice(7), query };
   if (hash === "templates" || hash.startsWith("templates/")) return { view: "templates", id: hash.slice(10), templateFormat: params.get('format') === 'presentation' || params.get('format') === 'document' ? params.get('format') as DocumentFormat : 'all' as const, query };
   if (hash === "assets" || hash.startsWith("assets/")) return { view: "assets", id: hash.slice(7) || "media", query };
@@ -241,7 +243,7 @@ function App() {
     ? origin.view === "project" ? originProject ? `project/${originProject.id}${origin.query}` : "library" : `${origin.view}${origin.id ? `/${origin.id}` : ""}${origin.query}`
     : project ? `project/${project.id}` : activeSummary && documentFormat(activeSummary) === "presentation" ? "presentations" : "library";
   const backLabel = origin
-    ? origin.view === "project" ? originProject?.name ?? "Documents" : ({ library: "Documents", presentations: "Presentations", assets: "Media & Assets", templates: "Templates", themes: "Themes" }[origin.view] ?? "Documents")
+    ? origin.view === "project" ? originProject?.name ?? "Documents" : ({ library: "Documents", presentations: "Presentations", assets: "Media & Assets", templates: "Templates", themes: "Themes", trash: "Trash" }[origin.view] ?? "Documents")
     : project?.name ?? (activeSummary && documentFormat(activeSummary) === "presentation" ? "Presentations" : "Documents");
   const projectDocuments = documents.filter(document => document.projectId === project?.id);
   useEffect(() => {
@@ -258,7 +260,7 @@ function App() {
   const pageName = current.view === "document" ? undefined : current.view === "project" ? project?.name
     : current.view === "assets" ? "Media & Assets" : current.view === "themes" ? themeName ?? "Themes"
     : current.view === "templates" ? "Templates"
-    : current.view === "presentations" ? "Presentations" : "Documents";
+    : current.view === "presentations" ? "Presentations" : current.view === "trash" ? "Trash" : "Documents";
   useEffect(() => {
     document.title = activeTitle ? `${activeTitle}${sharedTitle && activeFormat ? ` · ${formatLabel(activeFormat)}` : ''} · OpenDoc` : pageName ? `${pageName} · OpenDoc` : "OpenDoc";
   }, [activeTitle, sharedTitle, activeFormat, pageName]);
@@ -302,6 +304,7 @@ function App() {
   usePageCommand('show-templates', () => go('templates'));
   usePageCommand('show-themes', () => go('themes'));
   usePageCommand('show-assets', () => go('assets'));
+  usePageCommand('show-trash', () => go('trash'));
   useEffect(() => { const desktop = desktopBridge(); return desktop && connectCommands(desktop); }, []);
   // Copied creation prompts wait in this browser until their document appears in the workspace.
   const handoffs = useSyncExternalStore(subscribePendingHandoffs, pendingHandoffs, () => []);
@@ -351,6 +354,7 @@ function App() {
         appMenu={<AppMenu appearance={appearance} onAppearanceChange={changeAppearance} />}
       /> : <div className="empty-state"><h1>{loaded ? "Document not found" : error ? "Workspace unavailable" : "Loading document…"}</h1><p>{loaded ? "Its source may have been moved or removed from this workspace." : "Opening your local workspace."}</p><Button onClick={() => go("library")}>Back to documents</Button></div>
         : current.view === "project" ? project ? <ProjectDocuments key={project.id} project={project} documents={projectDocuments} tags={tagState} loaded={loaded} view={documentView} onViewChange={changeDocumentView} onCreate={() => createDocument()} onCreatePresentation={() => createDocument('presentation')} pending={pendingFor({ projectId: project.id })} onSettings={() => setProjectDialog({ project })} onAction={onDocumentAction} disabled={!connected || duplicating} /> : <div className="empty-state"><h1>{loaded ? "Project not found" : "Loading project…"}</h1><p>{loaded ? "It may have been removed. Your other projects are still available." : "Opening your local workspace."}</p><Button onClick={() => go("library")}>Back to documents</Button></div>
+        : current.view === "trash" ? <TrashBrowser projects={manifest.projects} generation={generation} connected={connected} readOnly={Boolean(readOnly)} onRestored={id => { ignoreDocument(id); return refresh(); }} />
         : current.view === "assets" ? <AssetsBrowser selection={current.id} generation={generation} documents={documents} themes={themes} connected={connected} />
         : current.view === "templates" ? <TemplatesBrowser selection={current.id} generation={generation} format={current.templateFormat} connected={connected} tags={tagState} onEditTags={setTagTarget} onCreate={openCreate} />
         : current.view === "themes" ? <ThemesBrowser connected={connected} themes={themes} selection={current.id} generation={generation} loaded={loaded} documents={documents} projects={manifest.projects} onRefresh={() => void refresh()} onCreate={openCreate}

@@ -390,7 +390,22 @@
           "repeatable": false
         }
       ],
-      "options": [],
+      "options": [
+        {
+          "name": "project",
+          "type": "string",
+          "repeatable": false,
+          "required": false,
+          "description": "Restore into this project, or none. Without it the document goes back where it was."
+        },
+        {
+          "name": "new-id",
+          "type": "boolean",
+          "repeatable": false,
+          "required": false,
+          "description": "Take a free ID if another document now uses this one."
+        }
+      ],
       "json": true
     },
     {

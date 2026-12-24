@@ -97,7 +97,7 @@ npx opendoc documents trash
 npx opendoc documents restore <restore-id>
 ```
 
-`rename` changes the library name, not the PDF title in source. A duplicate copies saved source, data, media, comments, and tags, and starts with its own history and no status; omit the options for `<document-id>-copy` in the same project. `delete` moves the document, with its history, comments, tags, and status, to Trash and prints its restore command; report it. Confirm before deleting several documents or one whose ID is uncertain. `trash` lists restore IDs; `restore` also accepts a document ID when Trash holds one copy. Never move, edit, or empty folders in `.opendoc/trash/` by hand.
+`rename` changes the library name, not the PDF title in source. A duplicate copies saved source, data, media, comments, and tags, and starts with its own history and no status; omit the options for `<document-id>-copy` in the same project. `delete` moves the document, with its history, comments, tags, and status, to Trash and prints its restore command; report it. Confirm before deleting several documents or one whose ID is uncertain. `trash` lists restore IDs; `restore` also accepts a document ID when Trash holds one copy. If restore says the project no longer exists, ask where it goes and pass `--project <project-id|none>`; if it says the ID is in use, `--new-id` restores it under a free one, which you report. Never move, edit, or empty folders in `.opendoc/trash/` by hand.
 
 **Ready:** each requested document is renamed, copied, in Trash with its restore command, or restored.
 

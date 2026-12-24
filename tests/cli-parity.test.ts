@@ -403,6 +403,7 @@ export const covered: Record<string, string | string[]> = {
   'PATCH /api/documents/*': 'documents rename',
   'POST /api/documents/*/duplicate': 'documents duplicate',
   'DELETE /api/documents/*': 'documents delete',
+  'GET /api/document-trash': 'documents trash',
   'POST /api/document-trash/*/restore': 'documents restore',
 
   'GET /api/documents/*/comments': 'comments list',

@@ -69,7 +69,7 @@ export function DocumentActionDialog({ selection, connected, onClose, onRenamed,
     <Dialog.Portal><Dialog.Backdrop className="ui-dialog-backdrop" /><Dialog.Popup className="help-dialog create-dialog" initialFocus={deleting ? cancel : input}>
       <Dialog.Close render={<Button className="icon-button modal-close" aria-label="Close document dialog" disabled={busy} />}><Icon name="close" /></Dialog.Close>
       <Dialog.Title>{deleting ? 'Delete document?' : 'Rename document'}</Dialog.Title>
-      <Dialog.Description>{deleting ? `“${selection ? documentName(selection.document) : ''}” and its saved files will move to local Trash. You can undo this after deleting.` : 'Change the name shown in your library. The title inside the PDF stays as written.'}</Dialog.Description>
+      <Dialog.Description>{deleting ? `“${selection ? documentName(selection.document) : ''}” and its saved files will move to Trash, where you can restore it.` : 'Change the name shown in your library. The title inside the PDF stays as written.'}</Dialog.Description>
       <form onSubmit={event => void submit(event)} aria-busy={busy}>
         {!deleting && <label className="create-field" htmlFor="document-name"><span>Document name</span><Input ref={input} id="document-name" value={name} onChange={event => { setName(event.target.value); setError(''); }} disabled={busy} maxLength={160} required autoComplete="off" /></label>}
         {error && <p className="field-error" role="alert">{error}</p>}

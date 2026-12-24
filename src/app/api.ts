@@ -1,7 +1,8 @@
 let session: Promise<string> | undefined;
 
 export class ApiError extends Error {
-  constructor(message: string, public status: number) { super(message); }
+  /** `details` is the whole error answer, for a refusal that says more than its message. */
+  constructor(message: string, public status: number, public details?: Record<string, unknown>) { super(message); }
 }
 
 const unreachable = 'OpenDoc can’t reach the local server.';
@@ -69,7 +70,7 @@ async function send(path: string, write: boolean, init?: RequestInit) {
   }
   if (!response.ok) {
     const value = await response.json().catch(() => ({}));
-    throw new ApiError(value.error ?? 'OpenDoc could not complete that request. Try again.', response.status);
+    throw new ApiError(value.error ?? 'OpenDoc could not complete that request. Try again.', response.status, value);
   }
   return response;
 }

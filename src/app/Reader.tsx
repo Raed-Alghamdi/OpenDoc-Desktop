@@ -15,6 +15,7 @@ import { saveBarStatus, saveBarVisible } from "./saveBar";
 import { unionBox, useAnchoredPanel } from "./anchoredPanel";
 import { applyCommentsPrompt } from "./agentPrompts";
 import { recordRound } from "./commentRounds";
+import { desktopBridge } from './desktopBridge';
 import { api, ApiError, failureMessage } from "./api";
 import { ExportMenu } from "./ExportMenu";
 import { getBlock, documentFormat, documentName, type Comment, type CommentTarget, type DocumentState } from "../shared/types";
@@ -325,10 +326,15 @@ export function Reader({
     observer.observe(scroll.current);
     return () => observer.disconnect();
   }, []);
+  /** The last selection did not reach the workspace, after a second try. While disconnected the banner says enough. */
+  const [contextMissed, setContextMissed] = useState(false);
   useEffect(() => {
-    const timer = setTimeout(() => {
-      void api("/api/context", {
+    let current = true;
+    let retry: ReturnType<typeof setTimeout>;
+    const send = () =>
+      api("/api/context", {
         method: "POST",
+        signal: AbortSignal.timeout(8_000),
         body: JSON.stringify({
           documentId: id,
           blockId: selected,
@@ -339,10 +345,15 @@ export function Reader({
           pendingEdits: editing.count,
           draftPreview: !!editing.preview,
         }),
-      }).catch(() => {});
+      }).then(() => { if (current) setContextMissed(false); });
+    const timer = setTimeout(() => {
+      void send().catch(() => {
+        if (!current) return;
+        retry = setTimeout(() => void send().catch(() => { if (current) setContextMissed(true); }), 1_000);
+      });
     }, 150);
-    return () => clearTimeout(timer);
-  }, [id, selection, additional, safePage, artifact?.hash, !!editor, editing.count, !!editing.preview]);
+    return () => { current = false; clearTimeout(timer); clearTimeout(retry); };
+  }, [id, selection, additional, safePage, artifact?.hash, !!editor, editing.count, !!editing.preview, connected]);
   const goPage = useCallback(
     (number: number) => {
       const next = Math.max(1, Math.min(number, pages.length || 1));
@@ -800,7 +811,8 @@ export function Reader({
   const placeNames = composerPlaces.map(item => (getBlock(artifact, item.blockId)?.kind ?? 'component').replace(/^./, letter => letter.toUpperCase()));
   const commentTarget = panel.targets.comments;
   const commentFilter = commentTarget.kind === 'block' ? commentTarget.blockId : null;
-  useNotificationClearance([showSelectionBar, showSaveBar, showNotice, panel.open, sheetLayout, !!editor || composing]);
+  const showContextNotice = contextMissed && connected;
+  useNotificationClearance([showSelectionBar, showSaveBar, showNotice, showContextNotice, panel.open, sheetLayout, !!editor || composing]);
   // Closing the editor or composer brings the bar back; its Edit or Comment button then takes focus again.
   useLayoutEffect(() => {
     if (editor || composing || !returnFocus.current) return;
@@ -1052,12 +1064,13 @@ export function Reader({
       </section>}
       <p className="sr-only" role="status">{showSaveBar ? saveBarStatus(saveState) : ''}</p>
       <p className="sr-only" role="status">{selectedCount > 1 ? `${selectedCount} components selected` : selectedCount === 1 ? (selectedPhrase ? 'Phrase selected' : '1 component selected') : ''}</p>
-      {(showSelectionBar || showSaveBar || showNotice) && <div className="reader-bars" ref={bars}>
+      {(showSelectionBar || showSaveBar || showNotice || showContextNotice) && <div className="reader-bars" ref={bars}>
         {showNotice && <div className="edit-session-notice" role="status">
-          <p>{editing.error || (editStale ? 'The document changed. Refresh your draft to keep edits that still match.' : !connected ? 'Offline. Your draft is kept here until you reconnect.' : 'Browser storage is full. Save your draft before reloading or closing this tab.')}</p>
+          <p>{editing.error || (editStale ? 'The document changed. Refresh your draft to keep edits that still match.' : !connected ? 'Offline. Your draft is kept here until you reconnect.' : desktopBridge() ? 'OpenDoc has no room to keep this draft. Save it before closing the window.' : 'Browser storage is full. Save your draft before reloading or closing this tab.')}</p>
           {editing.error && !editStale && <IconButton label="Dismiss editing message" onClick={editing.dismissError}><Icon name="close" size={14} /></IconButton>}
           {editStale && <Button disabled={!ready || editPending} onClick={editing.refresh}>Refresh draft</Button>}
         </div>}
+        {showContextNotice && <div className="edit-session-notice" role="status"><p>Your agent may not see the current selection.</p></div>}
         <div className="reader-bars-row">
           {showSelectionBar && <div className="selection-bar" role="group" aria-label="Selection actions">
             {selectedCount > 1 && <span className="selection-count">{selectedCount} selected</span>}

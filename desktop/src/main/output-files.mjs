@@ -1,4 +1,4 @@
-// Which files the workspace page may hand back to the app, to print: what OpenDoc saved in the workspace's output folder.
+// Which files the workspace page may hand back to the app, to show in the file manager or to print: what OpenDoc saved in the workspace's output folder.
 // Nothing here needs Electron, so the unit tests read it directly.
 import { realpath, stat } from 'node:fs/promises';
 import { isAbsolute, join, sep } from 'node:path';

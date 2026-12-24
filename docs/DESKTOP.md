@@ -573,9 +573,9 @@ If it does, use one of the others until a check on a Mac says otherwise: right-c
 
 ### Show in folder
 
-After you export a pack, the result offers **Show in folder** (in the app only; the browser edition shows the path with a copy button).
+After you export a document or a presentation, **Show in folder** in the Export menu and in **Previous exports** selects the file in your file manager. A file that was moved, removed or changed since is reported instead. After you export a pack, the result offers the same (in the app only; the browser edition shows the path with a copy button).
 
-The app reveals a file only when it is a file inside the open workspace's `output/packs/` folder once every link in its path is resolved. Anything else (a path with `..`, a link that leads out, another folder or another workspace) is refused and logged, and nothing opens.
+The app reveals a file only when it is a file inside the open workspace's `output/` folder once every link in its path is resolved. Anything else (a path with `..`, a link that leads out, another folder or another workspace) is refused and logged, and nothing opens.
 
 ## Printing
 

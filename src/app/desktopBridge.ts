@@ -24,6 +24,8 @@ export interface DesktopBridge {
   notify?(notice: { title: string; body: string; documentId?: string }): Promise<void>;
   /** A notification was clicked. */
   onOpenDocument?(listener: (event: { documentId: string }) => void): () => void;
+  /** Selects a file saved in the workspace's output folder in the system file manager. */
+  showInFolder?(path: string): Promise<void> | void;
   /**
    * Prints a PDF saved in the workspace's output folder. 'manual': the file is open and waits for its own print button.
    */

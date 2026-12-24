@@ -1,6 +1,6 @@
 import type { DocumentFormat } from '../shared/types';
 import { createHash, randomUUID } from 'node:crypto';
-import { lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile, copyFile, realpath, cp } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile, copyFile, realpath, cp } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import ts from 'typescript';
@@ -10,8 +10,9 @@ import { documentDisplayName, ProjectError, requireProject, withProjects } from 
 import { statedTitle } from './document-listing';
 import { ExportStore } from './exports';
 import { historyFolder } from './history-paths';
-import { madeOf, noteOrigin } from './document-made';
+import { madeOf, noteOrigin, originOf, readOrigins } from './document-made';
 import { forgetDocumentTags, readTagsFile, restoreDocumentTags } from './tags';
+import type { DocumentOrigin } from '../shared/origin';
 import type { DocumentStatus } from '../shared/tags';
 import type { ProjectsManifest } from '../shared/projects';
 
@@ -177,9 +178,10 @@ export async function duplicateDocument(root: string, id: string, title: string,
 
 /**
  * `tagsVersion` 2 marks tags in the current model; earlier receipts hold version 1 tags. `name` is set only for a renamed
- * document; `title` and `projectName` are what Trash shows, and older receipts have neither.
+ * document; `title` and `projectName` are what Trash shows, and older receipts have neither. `origin` is what was noted of
+ * the document (document-made.ts).
  */
-interface TrashReceipt { format?: DocumentFormat; id: string; projectId: string | null; name?: string; title?: string; projectName?: string; tags?: string[]; status?: DocumentStatus; tagsVersion?: 2; deletedAt: string }
+interface TrashReceipt { format?: DocumentFormat; id: string; projectId: string | null; name?: string; title?: string; projectName?: string; tags?: string[]; status?: DocumentStatus; tagsVersion?: 2; origin?: DocumentOrigin; deletedAt: string }
 const receiptLimit = 16_384;
 const oneLine = (text: unknown) => typeof text === 'string' ? text.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/gu, ' ').trim().slice(0, 160) || undefined : undefined;
 
@@ -194,7 +196,7 @@ export async function deleteDocument(root: string, id: string, title?: string) {
     const stated = async () => statedTitle(source, await readFile(resolve(source, 'index.tsx'), 'utf8'));
     const shown = oneLine(manifest.names && Object.hasOwn(manifest.names, id) ? manifest.names[id] : title ?? await stated().catch(() => undefined));
     const projectName = oneLine(manifest.projects.find(project => project.id === manifest.assignments[id])?.name);
-    const receipt: TrashReceipt = { id, title: shown, projectName, format: manifest.formats && Object.hasOwn(manifest.formats, id) ? manifest.formats[id] : 'document', projectId: Object.hasOwn(manifest.assignments, id) ? manifest.assignments[id] : null, name: manifest.names && Object.hasOwn(manifest.names, id) ? manifest.names[id] : undefined, ...(tags?.length ? { tags } : {}), ...(status ? { status } : {}), ...(tags?.length || status ? { tagsVersion: 2 as const } : {}), deletedAt: new Date().toISOString() };
+    const receipt: TrashReceipt = { id, title: shown, projectName, format: manifest.formats && Object.hasOwn(manifest.formats, id) ? manifest.formats[id] : 'document', projectId: Object.hasOwn(manifest.assignments, id) ? manifest.assignments[id] : null, name: manifest.names && Object.hasOwn(manifest.names, id) ? manifest.names[id] : undefined, ...(tags?.length ? { tags } : {}), ...(status ? { status } : {}), ...(tags?.length || status ? { tagsVersion: 2 as const } : {}), origin: originOf(await readOrigins(root), id, await madeOf(source)), deletedAt: new Date().toISOString() };
     await atomicWrite(resolve(trash, 'receipt.json'), JSON.stringify(receipt, null, 2));
     await rename(source, resolve(trash, 'document'));
     delete manifest.assignments[id];
@@ -202,6 +204,7 @@ export async function deleteDocument(root: string, id: string, title?: string) {
     if (manifest.formats) delete manifest.formats[id];
     try { await save(); }
     catch (error) { await rename(resolve(trash, 'document'), source); await rm(trash, { recursive: true, force: true }); throw error; }
+    await noteOrigin(root, id, trash);
     // Neither the list of exports nor the tags file ever blocks a delete.
     await new ExportStore(root).setAside(id, restoreId).catch(() => {});
     await forgetDocumentTags(root, id).catch(() => {});
@@ -325,9 +328,11 @@ export async function restoreDocument(root: string, restoreId: string, options: 
       if (receipt.name !== undefined) (manifest.names ??= {})[id] = receipt.name;
       if (receipt.format !== undefined) (manifest.formats ??= {})[id] = receipt.format;
       await save();
-      if (staging) await noteOrigin(root, id, staging, { id: receipt.id, made: await madeOf(kept) });
-      try { await rename(staging ?? kept, destination); }
-      catch (error) { await unassign(); throw error; }
+      try {
+        // The folder in Trash keeps its time, so one made now says when the document came back.
+        await noteOrigin(root, id, staging ?? await mkdtemp(resolve(trash, 'back-')), { id: receipt.id, origin: receipt.origin, folder: trash });
+        await rename(staging ?? kept, destination);
+      } catch (error) { await unassign(); throw error; }
     } finally { if (staging) await rm(staging, { recursive: true, force: true }); }
     try {
       await restoreDocumentTags(root, id, { tags: receipt.tags, status: receipt.status, version: receipt.tagsVersion });

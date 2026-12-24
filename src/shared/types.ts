@@ -2,6 +2,7 @@ import type { MediaUse } from './media';
 import type { AssetUse, DocumentAssets, SelectedAsset } from './assets';
 import type { DocumentSelection, ManualEditSummary, TextAnchor, TextTarget } from './selection';
 import type { Language } from './language';
+import type { DocumentOrigin } from './origin';
 /** Optional descriptive label chosen by the author, not a document taxonomy. */
 export type DocumentKind = string;
 export type DocumentFormat = 'document' | 'presentation';
@@ -28,7 +29,7 @@ export function getBlock(artifact: RenderArtifact | null | undefined, id: string
   if (!artifact || typeof id !== 'string' || !Object.hasOwn(artifact.blocks, id)) return undefined;
   return artifact.blocks[id];
 }
-export interface DocumentState { format?: DocumentFormat; id: string; name?: string; /** What the saved files call it, until the first render has. */ title?: string; /** When the document's folder was made: tells it from an earlier one with the same ID. Absent where the file system does not know. */ made?: number; /** The same for the documents in Trash that had this ID. */ trashed?: number[]; /** When OpenDoc itself last made a folder for this ID: this one, or the one that git or a copy has made again since. It was for a new document, or for one from Trash that had another ID (`from`). */ origin?: { made: number; from?: { id: string; made: number } }; projectId?: string | null; status: 'rendering' | 'ready' | 'error'; error?: string; revision: number; artifact?: RenderArtifact; manualEdit?: ManualEditSummary }
+export interface DocumentState { format?: DocumentFormat; id: string; name?: string; /** What the saved files call it, until the first render has. */ title?: string; /** When the document's folder was made: tells it from an earlier one with the same ID. Absent where the file system does not know. */ made?: number; /** The same for the documents in Trash that had this ID. */ trashed?: number[]; /** What OpenDoc noted of where it comes from. */ origin?: DocumentOrigin; projectId?: string | null; status: 'rendering' | 'ready' | 'error'; error?: string; revision: number; artifact?: RenderArtifact; manualEdit?: ManualEditSummary }
 /** Browsing needs metadata and paper sizes, not text targets or layout fragments. */
 export type ArtifactSummary = Pick<RenderArtifact, 'meta' | 'hash' | 'renderedAt' | 'format'> & { pages: Pick<PageInfo, 'width' | 'height'>[] };
 /**

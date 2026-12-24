@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { documentKey, followKey, keptInMemory, noteDocument, takeOver } from '../src/app/documentKey';
 import { claimFillingIn, isFillingIn, startFillingIn } from '../src/app/fillIn';
 import { madeTime } from '../src/server/document-made';
+import { had } from '../src/shared/origin';
 import { createDocument } from '../src/server/create';
 import { deleteDocument, duplicateDocument, restoreDocument } from '../src/server/documents';
 import { Workspace } from '../src/server/workspace';
@@ -40,10 +41,10 @@ test('the service says when a document’s folder was made: the same through Tra
   } finally { await w.close(); await f.cleanup(); }
 });
 
-test('the service says which folders OpenDoc made itself: for a new document, and for one that came back from Trash under another ID', async () => {
+test('the service says since when the ID is a document’s, and which one in Trash it was before', async () => {
   const f = await fixture(); const w = new Workspace(f.root);
   const folder = resolve(f.root, 'documents/proof');
-  const state = async (id = 'proof') => { await w.discover(); return w.states.get(id); };
+  const state = async (id = 'proof') => { await w.discover(); return structuredClone(w.states.get(id)); };
   const create = () => createDocument(f.root, { id: 'proof', title: 'Another', projectId: 'test-project' });
   try {
     assert.equal((await state())?.origin, undefined, 'Written by hand.');
@@ -51,25 +52,40 @@ test('the service says which folders OpenDoc made itself: for a new document, an
     await rm(folder, { recursive: true });
     await create();
     const first = (await state())!.made!;
-    const itself = async (id?: string) => { const { origin, made } = (await state(id))!; assert.ok(made); assert.deepEqual(origin, { made }); };
+    const itself = async (id?: string) => { const { origin, made } = (await state(id))!; assert.ok(made); assert.deepEqual(origin, { since: made }); };
     await itself();
     const again = new Workspace(f.root);
-    try { await again.discover(); assert.deepEqual(again.states.get('proof')?.origin, { made: first }, 'Also after a restart.'); } finally { await again.close(); }
+    try { await again.discover(); assert.deepEqual(again.states.get('proof')?.origin, { since: first }, 'Also after a restart.'); } finally { await again.close(); }
     await itself((await duplicateDocument(f.root, 'proof', 'Another')).id);
 
-    // Git or a copy makes its folder again, or an agent writes the next one by hand: nothing older than what OpenDoc made is theirs.
+    // Git or a copy makes its folder again: the ID is its own since it was created.
     await cp(folder, resolve(f.root, 'aside'), { recursive: true }); await rm(folder, { recursive: true }); await rename(resolve(f.root, 'aside'), folder);
     const { origin, made } = (await state())!;
     assert.ok(made! > first);
-    assert.deepEqual(origin, { made: first });
+    assert.deepEqual(origin, { since: first });
 
     const { restoreId } = await deleteDocument(f.root, 'proof');
     await create();
     const back = await restoreDocument(f.root, restoreId, { newId: true });
     assert.equal(back.id, 'proof-2');
     const copy = (await state(back.id))!;
-    assert.deepEqual(copy.origin, { made: copy.made, from: { id: 'proof', made } });
+    const { until } = copy.origin!.from!;
+    assert.ok(made! <= until && until <= copy.made!);
+    assert.deepEqual(copy.origin, { since: copy.made, from: { id: 'proof', until, origin } });
     await itself();
+
+    // Whoever has the ID after a delete is another one, also when an agent writes it by hand. The one from Trash has it again since it is back.
+    const next = await state(), gone = await deleteDocument(f.root, 'proof');
+    await mkdir(folder); await writeFile(f.entry, source());
+    const byHand = (await state())!;
+    assert.ok(byHand.origin!.since > next!.made! && byHand.origin!.since <= byHand.made! && !byHand.origin!.from);
+    await deleteDocument(f.root, 'proof');
+    await restoreDocument(f.root, gone.restoreId);
+    const returned = (await state())!;
+    assert.equal(returned.made, next!.made);
+    assert.deepEqual(returned.origin!.from, { id: 'proof', until: byHand.origin!.since, origin: next!.origin });
+    assert.ok(returned.origin!.since > byHand.made!);
+    assert.ok(had(returned, returned as { id: string; made: number }) && !had(returned, byHand as { id: string; made: number }));
 
     // The folder from before is put back: the later note is not about it.
     await rename(folder, resolve(f.root, 'later'));
@@ -85,6 +101,49 @@ test('the service says which folders OpenDoc made itself: for a new document, an
     await itself();
     assert.deepEqual(Object.keys(JSON.parse(await readFile(resolve(f.root, '.opendoc/origins.json'), 'utf8'))), ['proof']);
   } finally { await w.close(); await f.cleanup(); }
+});
+
+test('what was typed stays with its document when another one had the ID while it was in Trash', async () => {
+  const name = (id: string, made?: number) => `opendoc:text-draft:${encodeURIComponent(`${id}@${made}`)}`;
+  // With the page open all the time, and with one that is opened again for each look.
+  for (const open of [true, false]) {
+    const f = await fixture(), w = new Workspace(f.root), kept = new Map<string, string>(), folder = resolve(f.root, 'documents/proof');
+    let page = await import(`../src/app/documentKey?open-${open}`), loads = 0;
+    /** What each document shows. */
+    const look = async () => {
+      if (!open) page = await import(`../src/app/documentKey?load-${++loads}`);
+      await w.discover();
+      for (const state of structuredClone(w.list())) page.noteDocument(state, storage(kept));
+      return Object.fromEntries(w.list().map(({ id, made }) => [id, kept.get(name(id, made))]));
+    };
+    const seen = async () => { if (open) await look(); };
+    const type = (words: string) => kept.set(name('proof', w.states.get('proof')!.made), words);
+    const again = async () => { await cp(folder, resolve(f.root, 'aside'), { recursive: true }); await rm(folder, { recursive: true }); await rename(resolve(f.root, 'aside'), folder); await seen(); };
+    const toTrash = async () => { const { restoreId } = await deleteDocument(f.root, 'proof'); await seen(); return restoreId; };
+    const back = async (restoreId: string, newId = false) => { const { id } = await restoreDocument(f.root, restoreId, { newId }); await seen(); return id; };
+    try {
+      await look(); type('of the first');
+      await again();
+      let first = await toTrash();
+      await mkdir(folder); await writeFile(f.entry, source());
+      assert.deepEqual(await look(), { proof: undefined }, 'The next one, written by hand, starts with nothing.');
+      type('of the second');
+      let second = await toTrash();
+      await back(first); await again();
+      assert.deepEqual(await look(), { proof: 'of the first' });
+      first = await toTrash();
+      await back(second); await again();
+      assert.equal(await back(first, true), 'proof-2');
+      assert.deepEqual(await look(), { proof: 'of the second', 'proof-2': 'of the first' });
+      // And the other way round, with a third one there.
+      second = await toTrash();
+      await createDocument(f.root, { id: 'proof', title: 'Third', projectId: 'test-project' }); await seen();
+      assert.equal(await back(second, true), 'proof-3');
+      await again();
+      assert.deepEqual(await look(), { proof: undefined, 'proof-2': 'of the first', 'proof-3': 'of the second' });
+      assert.equal(kept.size, 2);
+    } finally { await w.close(); await f.cleanup(); }
+  }
 });
 
 test('where the file system does not know the time, the key is the ID as before', () => {
@@ -158,22 +217,22 @@ test('a document that OpenDoc made gets nothing of one that was removed by hand,
   const removed = [['opendoc:text-draft:made%405', 'typed'], ['opendoc:comment-drafts:made@5', 'a remark']] as const;
   const kept = new Map<string, string>([...removed, ['opendoc:filling-in:made', 'yes']]);
   // Without the page open in between.
-  noteDocument({ id: 'made', made: 9, origin: { made: 9 } }, storage(kept));
+  noteDocument({ id: 'made', made: 9, origin: { since: 9 } }, storage(kept));
   assert.deepEqual([...kept], [...removed, ['opendoc:filling-in:made@9', 'yes']]);
   // While the page is open.
   kept.set('opendoc:comment-drafts:made@9', 'another remark');
-  noteDocument({ id: 'made', made: 12, origin: { made: 12 } }, storage(kept));
+  noteDocument({ id: 'made', made: 12, origin: { since: 12 } }, storage(kept));
   assert.equal(kept.get('opendoc:comment-drafts:made@12'), undefined);
   assert.equal(followKey('made@9'), 'made@9');
   // Its folder is made again by git, and the earlier one is put back: the same document each time.
   kept.set('opendoc:text-draft:made%4012', 'its own');
-  const again = { id: 'made', made: 15, origin: { made: 12 } };
+  const again = { id: 'made', made: 15, origin: { since: 12 } };
   noteDocument(again, storage(kept));
   assert.equal(kept.get('opendoc:text-draft:made%4015'), 'its own');
   // The reader asks again whenever it is opened.
   takeOver(again, storage(kept));
   assert.equal(kept.get('opendoc:comment-drafts:made@15'), undefined);
-  noteDocument({ id: 'made', made: 12, origin: { made: 12 } }, storage(kept));
+  noteDocument({ id: 'made', made: 12, origin: { since: 12 } }, storage(kept));
   assert.equal(kept.get('opendoc:text-draft:made%4012'), 'its own');
   // The one that was removed is put back, with what was typed for it and nothing else.
   noteDocument({ id: 'made', made: 5 }, storage(kept));
@@ -184,7 +243,7 @@ test('a document that OpenDoc made gets nothing of one that was removed by hand,
 
 test('nor does it when its folder was made again while the page was closed, and what was typed for itself goes along', () => {
   const kept = new Map([['opendoc:text-draft:later%405', 'typed for the removed one'], ['opendoc:comment-drafts:later@9', 'its own remark']]);
-  noteDocument({ id: 'later', made: 12, origin: { made: 9 } }, storage(kept));
+  noteDocument({ id: 'later', made: 12, origin: { since: 9 } }, storage(kept));
   assert.deepEqual([...kept], [['opendoc:text-draft:later%405', 'typed for the removed one'], ['opendoc:comment-drafts:later@12', 'its own remark']]);
 });
 
@@ -195,22 +254,29 @@ test('what was typed for a document goes with it when it comes back from Trash u
   noteDocument({ id: 'back', made: 9, trashed: [5] }, storage(kept));
   // It is no longer in Trash then.
   noteDocument({ id: 'back', made: 9 }, storage(kept));
-  noteDocument({ id: 'back-2', made: 12, origin: { made: 12, from: { id: 'back', made: 5 } } }, storage(kept));
+  noteDocument({ id: 'back-2', made: 12, origin: { since: 12, from: { id: 'back', until: 6 } } }, storage(kept));
   assert.deepEqual([...kept], [['opendoc:text-draft:back-2%4012', 'typed']]);
   assert.deepEqual([editors.get('back@5'), editors.get('back-2@12')], [undefined, 'half a word']);
   // What the copy has itself is never replaced.
   kept.set('opendoc:text-draft:back%405', 'long ago');
-  takeOver({ id: 'back-2', made: 12, origin: { made: 12, from: { id: 'back', made: 5 } } }, storage(kept));
+  takeOver({ id: 'back-2', made: 12, origin: { since: 12, from: { id: 'back', until: 6 } } }, storage(kept));
   assert.equal(kept.get('opendoc:text-draft:back-2%4012'), 'typed');
 });
 
 test('a copy from Trash whose folder was made again while the page was closed has its own words, else those it came with', () => {
-  const copy = (id: string) => ({ id: `${id}-2`, made: 15, origin: { made: 12, from: { id, made: 5 } } });
+  const copy = (id: string) => ({ id: `${id}-2`, made: 15, origin: { since: 12, from: { id, until: 6 } } });
   const kept = new Map([['opendoc:text-draft:shelf%405', 'typed before'], ['opendoc:text-draft:shelf-2%4012', 'typed since'], ['opendoc:text-draft:shelf-2%408', 'of an earlier copy'],
     ['opendoc:comment-drafts:shelf@5', 'a remark'], ['opendoc:comment-drafts:shelf-2', 'of an earlier version']]);
   noteDocument(copy('shelf'), storage(kept));
   assert.equal(kept.get('opendoc:text-draft:shelf-2%4015'), 'typed since');
   assert.equal(kept.get('opendoc:comment-drafts:shelf-2@15'), 'a remark');
+});
+
+test('where a sync program shares the workspace, a delete and Undo on the other computer hides nothing here', () => {
+  // The folder there was made at 5 and the copy of it here at 6. It was deleted at 8 and back at 10, and here at 12.
+  const kept = new Map([['opendoc:text-draft:shared%406', 'typed here']]);
+  noteDocument({ id: 'shared', made: 12, origin: { since: 10, from: { id: 'shared', until: 8, origin: { since: 5 } } } }, storage(kept));
+  assert.deepEqual([...kept], [['opendoc:text-draft:shared%4012', 'typed here']]);
 });
 
 test('“fill in”, noted by ID before the document is known, stays with the document that was opened', () => {

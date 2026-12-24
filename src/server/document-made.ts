@@ -1,6 +1,6 @@
 import { lstat, readFile, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import type { DocumentState } from '../shared/types';
+import { had, type DocumentOrigin } from '../shared/origin';
 import { listTrash } from './documents';
 import { atomicWrite } from './files';
 
@@ -10,7 +10,7 @@ import { atomicWrite } from './files';
  * each mount and ext4 gives a freed one to the next folder. A file system that does not know the time says 0: then nothing.
  *
  * Another time alone does not make it another document: git, a sync program and a copy put the same one into a new folder. The
- * earlier one is another document when it is in Trash, or when OpenDoc has made a folder for a new one since (`noteOrigin`).
+ * earlier one is another document when it is in Trash, or by what OpenDoc has noted (`noteOrigin`).
  */
 export const madeTime = (birthtimeMs: number) => birthtimeMs > 0 ? Math.round(birthtimeMs) : undefined;
 export const madeOf = (folder: string) => stat(folder).then(info => madeTime(info.birthtimeMs), () => undefined);
@@ -26,8 +26,8 @@ export async function trashMade(root: string) {
   return times;
 }
 
-/** By ID, the last folder that OpenDoc made itself. Without this record a folder is taken for one that git or a copy made. */
-type Origins = Record<string, { made?: unknown; from?: { id?: unknown; made?: unknown } } | undefined>;
+/** What is noted, by ID. Without a note, a folder is taken for one that git, a sync program or a copy made again. */
+type Origins = Record<string, unknown>;
 const originsFile = (root: string) => resolve(root, '.opendoc/origins.json');
 export async function readOrigins(root: string): Promise<Origins> {
   try {
@@ -37,20 +37,27 @@ export async function readOrigins(root: string): Promise<Origins> {
   } catch { return {}; }
 }
 
-/**
- * OpenDoc made this folder for a document that is new, whoever had the ID before, or for one that comes back from Trash under
- * another ID (`from`: what it was). Called under the lock of the projects, before the document can be listed; never in the way.
- */
-export async function noteOrigin(root: string, id: string, folder = resolve(root, 'documents', id), from?: { id: string; made?: number }) {
-  const made = await madeOf(folder);
-  if (!made) return;
-  await atomicWrite(originsFile(root), JSON.stringify({ ...await readOrigins(root), [id]: { made, ...(from?.made ? { from } : {}) } })).catch(() => {});
+/** The tenth time in Trash and what was before it are not told apart any more. */
+function valid(value: unknown, depth = 0): DocumentOrigin | undefined {
+  const { since, from } = value as Partial<DocumentOrigin> ?? {};
+  if (typeof since !== 'number' || depth > 9) return undefined;
+  return { since, ...(typeof from?.id === 'string' && typeof from.until === 'number' && { from: { id: from.id, until: from.until, origin: valid(from.origin, depth + 1) } }) };
 }
 
-/** For the document whose folder was made then. Git or a copy may have made it again, but a folder noted later was another one. */
-export function originOf(origins: Origins, id: string, made?: number): DocumentState['origin'] {
-  const noted = Object.hasOwn(origins, id) ? origins[id] : undefined;
-  if (!made || typeof noted?.made !== 'number' || noted.made > made) return undefined;
-  const { from } = noted;
-  return { made: noted.made, ...(typeof from?.id === 'string' && typeof from.made === 'number' ? { from: { id: from.id, made: from.made } } : {}) };
+/** What is noted of the document whose folder was made then. A later note is about another one. */
+export function originOf(origins: Origins, id: string, made?: number): DocumentOrigin | undefined {
+  const origin = Object.hasOwn(origins, id) ? valid(origins[id]) : undefined;
+  return made && had({ id, origin }, { id, made }) ? origin : undefined;
+}
+
+/**
+ * From when `folder` was made, the ID is another document's than before: of a new one, of one that comes back from Trash
+ * (`from`: its receipt, and the folder that was made when it was deleted), or of whoever gets it after a delete. Called under
+ * the lock of the projects, before the document can be listed; never in the way.
+ */
+export async function noteOrigin(root: string, id: string, folder = resolve(root, 'documents', id), from?: { id: string; origin?: unknown; folder: string }) {
+  const since = await madeOf(folder), until = from && await madeOf(from.folder);
+  if (!since) return;
+  const origin = valid({ since, from: until && { id: from.id, until, origin: from.origin } });
+  await atomicWrite(originsFile(root), JSON.stringify({ ...await readOrigins(root), [id]: origin })).catch(() => {});
 }

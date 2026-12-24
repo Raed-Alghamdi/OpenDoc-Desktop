@@ -3,6 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import test from 'node:test';
 import { coversMatch, currentMatch, findInUnits, findUnits, layoutBoxes, matchLabel, matchPages } from '../src/app/findInDocument';
 import { renderEntry } from '../src/server/render';
+import { searchDocuments } from '../src/server/search';
 import type { RenderArtifact } from '../src/shared/types';
 import { fixture, source } from './helpers';
 
@@ -82,5 +83,12 @@ test('in a real render, words in nested blocks are found once, as the author wro
     assert.equal(findInUnits(units, 'اللغه العربيه').length, 1);
     assert.equal(findInUnits(units, 'office efficiency').length, 1);
     assert.deepEqual(findInUnits(units, 'quokka').map(match => [match.unit.blockId, match.page]), [['shout', 1]], 'capitals set by a style');
+    // The search inside all documents opens the reader at these words, so it has to count what the bar will find.
+    for (const query of ['zanzibar', 'quokka', 'اللغه', 'office efficiency', 'outer', 'aside', 'source', 'proof', 'an', 'ed']) {
+      const [found] = searchDocuments([{ id: 'proof', status: 'ready', artifact }], query).results;
+      const matches = findInUnits(units, query);
+      assert.equal(found?.matches ?? 0, matches.length, query);
+      if (found) assert.equal(found.snippets[0].page, matches[0].page, query);
+    }
   } finally { await workspace.cleanup(); }
 });

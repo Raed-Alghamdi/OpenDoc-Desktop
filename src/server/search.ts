@@ -1,5 +1,5 @@
+import { documentTexts, pageOfRange, type DocumentText } from '../shared/documentText';
 import { findMatches, foldText, type TextMatch } from '../shared/textMatch';
-import type { TextTarget } from '../shared/selection';
 import { type DocumentState, type RenderArtifact } from '../shared/types';
 import { minimumQuery, type SearchAnswer, type SearchResult, type SearchSnippet } from '../shared/search';
 
@@ -9,17 +9,7 @@ const before = 36, after = 90;
 
 export type Searchable = Pick<DocumentState, 'id' | 'name' | 'format' | 'projectId' | 'status' | 'artifact'>;
 
-/** One run of text a match can stand in, as Find in a document takes them: a text field, or a block that has none. */
-interface Unit {
-  blockId: string;
-  text: string;
-  folded: string;
-  /** Where a text field was laid out. A block without fields is on the page it starts on. */
-  lines?: TextTarget['lines'];
-  page: number;
-  /** Every word was laid out, so every match counts. */
-  whole: boolean;
-}
+interface Unit extends DocumentText { folded: string }
 interface Indexed {
   /** Every unit's folded text, one per line, to pass over a document that cannot match. */
   all: string;
@@ -30,47 +20,19 @@ interface Indexed {
 // folded text: where each character came from is worked out again for the few units a line is quoted from.
 const indexes = new WeakMap<RenderArtifact, Indexed>();
 
-function laidOut(text: string, lines: TextTarget['lines']) {
-  let at = 0;
-  for (const line of [...lines].sort((a, b) => a.start - b.start)) {
-    if (text.slice(at, line.start).trim()) return false;
-    at = Math.max(at, line.end);
-  }
-  return !text.slice(at).trim();
-}
-
-/**
- * The units of Find in a document, so the bar finds what the search counted: each text field on its own, then the text of
- * blocks without fields. A nested block's words are its own, and words that were not laid out on a page are not matches.
- */
+/** The runs of text Find in a document reads too, so the bar finds what the search counted. */
 function indexOf(artifact: RenderArtifact) {
   let index = indexes.get(artifact);
   if (index) return index;
-  const units: Unit[] = [], written = new Set<string>();
-  for (const { blockId, text, lines } of artifact.textTargets ?? []) {
-    written.add(blockId);
-    if (lines.length) units.push({ blockId, text, folded: foldText(text).folded, lines, page: lines[0].page, whole: laidOut(text, lines) });
-  }
-  const pageOf = new Map<string, number>();
-  artifact.pages.forEach((page, number) => { for (const { id } of page.fragments) if (!pageOf.has(id)) pageOf.set(id, number + 1); });
-  for (const [id, { text }] of Object.entries(artifact.blocks)) {
-    const page = pageOf.get(id);
-    if (text && page && !written.has(id)) units.push({ blockId: id, text, folded: foldText(text).folded, page, whole: true });
-  }
   // By page, as the find bar steps through them; on one page the order they were written in stays.
-  units.sort((a, b) => a.page - b.page);
+  const units = documentTexts(artifact).map(unit => ({ ...unit, folded: foldText(unit.text).folded })).sort((a, b) => a.page - b.page);
   index = { all: units.map(unit => unit.folded).join('\n'), units };
   indexes.set(artifact, index);
   return index;
 }
 
-/** The matches in a unit that are on a page, each with the first page it is seen on. */
-function placed(unit: Unit, query: string) {
-  return findMatches(unit.text, query).flatMap(match => {
-    const page = unit.lines ? unit.lines.find(line => line.start < match.end && line.end > match.start)?.page : unit.page;
-    return page ? [{ unit, match, page }] : [];
-  });
-}
+/** The matches in a unit, each with the first page it is seen on. */
+const placed = (unit: Unit, query: string) => findMatches(unit.text, query).map(match => ({ unit, match, page: pageOfRange(unit, match.start, match.end) }));
 
 /** Where the line starts and ends: at a space where there is one, and never inside a surrogate pair. */
 function lineAround(text: string, match: TextMatch) {
@@ -106,18 +68,14 @@ function snippetParts(text: string, { start, end }: { start: number; end: number
   return parts;
 }
 
-/** As `findMatches` counts: in order and without overlaps. */
-function occurrences(text: string, wanted: string) {
+/**
+ * How often the words stand in a document, as `findMatches` counts: in order and without overlaps. Nothing is folded again for it.
+ * A line break separates the units in `all`, and no query holds one, so a match never spans two.
+ */
+function occurrences({ all: text }: Indexed, wanted: string) {
   let count = 0;
   for (let at = text.indexOf(wanted); at !== -1; at = text.indexOf(wanted, at + wanted.length)) count++;
   return count;
-}
-
-/** How often the words stand in a document, without folding it again where every match counts. */
-function countIn(index: Indexed, query: string, wanted: string) {
-  // A line break separates the units in `all`, and no query holds one, so a match never spans two.
-  if (!index.all.includes(wanted)) return 0;
-  return index.units.reduce((sum, unit) => sum + (!unit.folded.includes(wanted) ? 0 : unit.whole ? occurrences(unit.folded, wanted) : placed(unit, query).length), 0);
 }
 
 /** Up to three lines, in the order the find bar steps through the matches: by page. */
@@ -155,7 +113,7 @@ export function searchDocuments(states: Iterable<Searchable>, query: string, pro
     if (projectId && state.projectId !== projectId || only && !only.has(state.id)) continue;
     const { artifact } = state;
     if (!artifact) { unsearched[state.status === 'error' ? 'failed' : 'rendering']++; continue; }
-    const matches = countIn(indexOf(artifact), query, wanted);
+    const matches = occurrences(indexOf(artifact), wanted);
     if (!matches) continue;
     found.push({ id: state.id, name: state.name ?? artifact.meta.title, format: state.format ?? 'document', projectId: state.projectId ?? null, matches, artifact });
   }

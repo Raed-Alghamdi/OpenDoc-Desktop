@@ -35,7 +35,8 @@ import { addsToSelection, carryRange, isPhrase, phraseFromText, savedPhrase, typ
 import { missingGlyphs, pageList } from "./missingGlyphs";
 import { pageSlices, type PageSlice } from "./pageSlices";
 import { useMarquee, type MarqueeHit } from "./useMarquee";
-import { sessionForDocument, sourceIdentity } from './editSession';
+import { draftConflict, sessionForDocument, sourceIdentity } from './editSession';
+import { CopyWording } from './CopyWording';
 import { readOpenEditor, recoverEditor, type EditorBaseline, type OpenEditorRecord } from './editorRecovery';
 import "./selection.css";
 import "./reader-toolbar.css";
@@ -1083,6 +1084,7 @@ export function Reader({
           <p>{editing.error || (editStale ? 'The document changed. Refresh your draft to keep edits that still match.' : !connected ? 'Offline. Your draft is kept here until you reconnect.' : desktopBridge() ? 'OpenDoc has no room to keep this draft. Save it before closing the window.' : 'Browser storage is full. Save your draft before reloading or closing this tab.')}</p>
           {editing.error && !editStale && <IconButton label="Dismiss editing message" onClick={editing.dismissError}><Icon name="close" size={14} /></IconButton>}
           {editStale && <Button disabled={!ready || editPending} onClick={editing.refresh}>Refresh draft</Button>}
+          {editing.error === draftConflict && editing.session && <CopyWording edits={editing.session.pending} />}
         </div>}
         {showContextNotice && <div className="edit-session-notice" role="status"><p>Your agent may not see the current selection.</p></div>}
         <div className="reader-bars-row">

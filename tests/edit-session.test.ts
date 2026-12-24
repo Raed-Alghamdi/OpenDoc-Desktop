@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSession, createSessionStore, materializeTarget, pendingEdits, rebaseSession, redo, sessionForDocument, sourceIdentity, undo, updateComponent } from '../src/app/editSession';
+import { createSession, createSessionStore, draftConflict, materializeTarget, pendingEdits, rebaseSession, redo, sessionForDocument, sourceIdentity, undo, updateComponent } from '../src/app/editSession';
 import type { EditSession } from '../src/app/editSession';
 import { numberSourceError, type TextSourceValue, type TextTarget } from '../src/shared/selection';
 
@@ -220,7 +220,7 @@ test('refresh preserves the original draft when values changed, targets vanished
   ];
   for (const targets of variants) {
     const result = rebaseSession(session, { revision: 4, hash: 'changed', targets });
-    assert.ok(result.error);
+    assert.equal(result.error, draftConflict, 'it says what the person can do, and Reader offers to copy the wording');
     assert.equal(result.session, session);
   }
 });

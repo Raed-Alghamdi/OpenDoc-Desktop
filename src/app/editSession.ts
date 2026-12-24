@@ -109,12 +109,15 @@ export function redo(session: EditSession): EditSession {
   return { ...session, pending: session.future[session.future.length - 1], past: [...session.past, session.pending].slice(-HISTORY_LIMIT), future: session.future.slice(0, -1), group: undefined };
 }
 
+/** What a refresh says when the same text also changed in the document. It names the two ways on. */
+export const draftConflict = 'This text also changed in the document. Copy your wording, then choose Discard.';
+
 /** Rebase only after an explicit refresh; ambiguous or externally changed values stay untouched. */
 export function rebaseSession(session: EditSession, baseline: EditSessionBaseline): EditSessionUpdate {
   const next = createSession(baseline);
   const bindings = sourceBindings(next.targets);
   const pending = new Map<string, DraftTextEdit>();
-  const conflict = (): EditSessionUpdate => ({ session, error: 'Some edited text changed outside this draft. Keep the draft open and ask your agent to reconcile it.' });
+  const conflict = (): EditSessionUpdate => ({ session, error: draftConflict });
   for (const edit of session.pending) {
     let nextSourceId: string | undefined;
     for (const previousTarget of session.targets) {

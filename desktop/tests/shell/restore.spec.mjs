@@ -195,6 +195,7 @@ test.describe('Restore…', () => {
     const config = JSON.parse(await readFile(join(profile, 'config.json'), 'utf8'));
     expect(config.upgradeWithoutAsking).toBe(true);
     delete config.defaultWorkspace;
+    delete config.lastWorkspace;
     await writeFile(join(profile, 'config.json'), JSON.stringify(config));
     app = await launchApp({ profile, env: { HOME: home } });
     await stubNative(app, { messageChoice: { 'Upgrade this workspace?': 'Open read-only' } });

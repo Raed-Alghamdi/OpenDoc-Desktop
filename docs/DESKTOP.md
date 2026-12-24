@@ -539,9 +539,11 @@ While no OpenDoc window has the focus, the app can tell you that your agent's wo
 | --- | --- |
 | **Report is ready** | A document asked for from **Create with your agent** arrived and is marked **Final**, or rendered without errors and was not touched for two minutes (ten while it is marked **Draft**) |
 | **4 comments resolved in Report** | Every comment you copied or sent together is resolved |
+| **4 of 5 comments resolved in Report** | The agent resolved some of them and then left the document and its comments alone for ten minutes, as it does with a comment it cannot carry out |
+| **Report needs attention** | A document asked for from **Create with your agent**, or changed while you were away, has an error and was not touched for ten minutes |
 | **Report was updated** | A document's source changed while you were away, after two quiet minutes. Said once until you have been back; more than three at once are said as one |
 
-A newer notification about a document replaces the older one. Nothing is said about what happens while you are looking at the window, and nothing while the app is closed. The browser edition has none.
+A newer notification about a document replaces the older one. Nothing is said about what happens while you are looking at the window, and nothing while the app is closed. The browser edition has none. The waiting card in the library turns to **Ready** at the same moment, in both editions.
 
 To turn them off, set `"notifications": false` in the app's `config.json`. A system without a notification service shows none; the app notes that once in its log.
 

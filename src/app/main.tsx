@@ -322,16 +322,25 @@ function App() {
   }, [handoffs]);
   useEffect(() => {
     if (!loaded) return;
-    const { handoffs: next, resolved } = reconcileHandoffs(handoffs, handoffDocuments, Date.now());
-    if (next === handoffs) return;
-    savePendingHandoffs(next);
-    for (const handoff of resolved) {
-      const arrived = documents.find(document => document.id === handoff.documentId);
-      if (arrived) notify.current.success(`Your ${documentFormat(arrived)} is ready in ${handoff.projectName ?? (documentFormat(arrived) === 'presentation' ? 'Presentations' : 'Documents')}`, { label: 'Open', onClick: () => { dismissHandoff(handoff.id); go(`document/${arrived.id}`); } });
+    const { handoffs: next } = reconcileHandoffs(handoffs, handoffDocuments, Date.now());
+    if (next !== handoffs) savePendingHandoffs(next);
+  }, [handoffs, handoffDocuments, loaded, handoffClock]);
+  // A finished card has done its job once its document is open, however that was opened.
+  const openedId = current.view === 'document' ? current.id : undefined;
+  useEffect(() => {
+    for (const handoff of handoffs) if (handoff.settledAt && handoff.documentId === openedId) dismissHandoff(handoff.id);
+  }, [handoffs, openedId]);
+  // The cards turn when the agent is done, and the desktop app says so while its window is in the background.
+  useWorkNotices({ documents, tags: tagState.manifest, handoffs, loaded, generation, onOpen: id => go(`document/${id}`), onSettled: done => {
+    for (const { documentId, projectName } of done) {
+      const arrived = documents.find(document => document.id === documentId);
+      if (!arrived) continue;
+      const format = documentFormat(arrived);
+      const here = arrived.id === openedId;
+      if (arrived.status !== 'error') notifications.success(`Your ${format} is ready in ${projectName ?? (format === 'presentation' ? 'Presentations' : 'Documents')}`, here ? undefined : { label: 'Open', onClick: () => go(`document/${arrived.id}`) });
+      else if (!here) notifications.error(`Your ${format} needs attention. Its latest version has an error.`);
     }
-  }, [handoffs, handoffDocuments, documents, loaded, handoffClock]);
-  // While the window is in the background, the desktop app says when the agent's work is back.
-  useWorkNotices({ documents, tags: tagState.manifest, handoffs, loaded, generation, onOpen: id => go(`document/${id}`) });
+  } });
   // Each page passes its own format choice and filters, so the cards narrow with the documents.
   const pendingFor = (scope: { projectId: string } | { format: DocumentFormat }) => (filters: HandoffFilters) => <PendingHandoffs handoffs={filteredHandoffs(visibleHandoffs(handoffs, handoffDocuments, scope), handoffDocuments, filters)} documents={documents} now={handoffClock} showProject={!('projectId' in scope)} />;
   return <TagsProvider value={tagContext}><div className={`app ${current.view === "document" ? "reading" : ""}`}>

@@ -52,12 +52,16 @@ test('a handoff without a project accepts a new document in any project', () => 
   assert.equal(handoffs[0].documentId, 'fresh');
 });
 
-test('waiting handoffs expire after a day, ready ones soon after they arrive, and deleted results drop', () => {
+test('waiting handoffs expire after a day, finished ones soon after the agent is done, and deleted results drop', () => {
   const stale = reconcileHandoffs([handoff()], workspace, start + handoffLifetime);
   assert.deepEqual(stale.handoffs, []);
-  const ready = handoff({ documentId: 'q2-report', resolvedAt: start + 1000 });
+  const ready = handoff({ documentId: 'q2-report', resolvedAt: start, settledAt: start + 1000 });
   assert.equal(reconcileHandoffs([ready], workspace, start + readyLifetime).handoffs.length, 1);
   assert.deepEqual(reconcileHandoffs([ready], workspace, start + 1000 + readyLifetime).handoffs, []);
+  // An agent that writes for longer than a finished card stays keeps its card.
+  const writing = handoff({ documentId: 'q2-report', resolvedAt: start + 1000 });
+  assert.equal(reconcileHandoffs([writing], workspace, start + 10 * readyLifetime).handoffs.length, 1);
+  assert.deepEqual(reconcileHandoffs([writing], workspace, start + 1000 + handoffLifetime).handoffs, []);
   assert.deepEqual(reconcileHandoffs([ready], workspace.filter(item => item.id !== 'q2-report'), start + 2000).handoffs, []);
 });
 
@@ -111,10 +115,13 @@ test('a card says who it was sent to and keeps that through storage; cards from 
   assert.deepEqual(parseHandoffs(JSON.stringify([sent, handoff({ id: 'old' })])), [sent, handoff({ id: 'old' })]);
 });
 
-test('a settled document is marked on its card only, and stays marked through storage', () => {
-  savePendingHandoffs([handoff({ documentId: 'report' }), handoff({ id: 'other', documentId: 'deck' })]);
-  markSettled(['report']);
-  markSettled([]);
-  assert.deepEqual(parseHandoffs(JSON.stringify(pendingHandoffs())).map(item => [item.documentId, item.settled]).sort(), [['deck', undefined], ['report', true]]);
+test('a finished document turns its own card once, and the card keeps that through storage', () => {
+  const ids = new Set(['report', 'deck', ...workspace.map(item => item.id)]);
+  const elsewhere = handoff({ id: 'elsewhere', documentId: 'report', knownIds: ['someone-else'] });
+  savePendingHandoffs([handoff({ documentId: 'report' }), handoff({ id: 'other', documentId: 'deck' }), handoff({ id: 'waiting' }), elsewhere]);
+  assert.deepEqual(markSettled(['report'], ids, start + 5).map(item => [item.id, item.settledAt]), [['a', start + 5]]);
+  assert.deepEqual(markSettled(['report'], ids, start + 9), [], 'announced once');
+  assert.deepEqual(markSettled([], ids), []);
+  assert.deepEqual(parseHandoffs(JSON.stringify(pendingHandoffs())).map(item => [item.id, item.settledAt]).sort(), [['a', start + 5], ['elsewhere', undefined], ['other', undefined], ['waiting', undefined]]);
   savePendingHandoffs([]);
 });

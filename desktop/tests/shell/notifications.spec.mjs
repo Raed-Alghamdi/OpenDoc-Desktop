@@ -1,5 +1,5 @@
 // "Report is ready", "1 comment resolved in …", "… was updated": said by the system only while the window is not looked
-// at, clicked to open the document. The agent is played by the bundled command and by editing a source file. Electron's
+// at, clicked to open the document. The waiting card turns at the same moment. The agent is played by the bundled command and by editing a source file. Electron's
 // Notification is replaced by a recorder; the virtual display has no notification service.
 import { expect, test } from '@playwright/test';
 import { execFile } from 'node:child_process';
@@ -58,31 +58,48 @@ test.describe.serial('say when the work is back', () => {
     await page.locator('[data-create-trigger]').first().click();
     await page.getByRole('dialog').getByRole('button', { name: /^Copy prompt/ }).click();
     await page.keyboard.press('Escape');
-    await expect(page.locator('.handoff-card')).toContainText('Waiting for your agent');
+    const card = page.locator('.handoff-card');
+    await expect(card).toContainText('Waiting for your agent');
     await leave();
     await opendoc('create', 'quarter-report', '--project', 'getting-started', '--title', name);
     await opendoc('tags', 'status', 'quarter-report', 'draft');
-    await expect(page.locator('.handoff-card')).toContainText('Ready:', slow);
+    await expect(card).toContainText(`Your agent is writing ${name}`, slow);
+    await expect(card).toContainText('Started');
     await page.waitForTimeout(3000);
     expect(await notes()).toEqual([]);
+    const announced = page.getByText('Your document is ready in Getting started');
+    await expect(announced).toHaveCount(0);
+    if (shots) await page.screenshot({ path: join(shots, 'card-writing.png') });
+    // Looking at the draft leaves the card where it is.
+    await page.evaluate(() => { location.hash = '#document/quarter-report'; });
+    await expect(page.locator('button[data-text-target]').first()).toBeAttached(slow);
+    await page.evaluate(() => { location.hash = '#library'; });
+    await expect(card).toContainText('Your agent is writing');
     await opendoc('tags', 'status', 'quarter-report', 'final');
     await expect.poll(notes, slow).toEqual([{ title: `${shown} is ready`, body: 'Click to open it.' }]);
+    await expect(card).toContainText(`Ready: ${name}`);
+    await expect(card).toContainText('Finished now');
+    await expect(announced.first()).toBeVisible();
+    if (shots) await page.screenshot({ path: join(shots, 'card-ready.png') });
+    // The page is loaded again while nobody looks, with the card still there: it has been said already.
+    // With no window manager the new page would think it has the focus; on a desktop a window left behind does not.
+    await page.addInitScript(() => { if (sessionStorage.getItem('away')) document.hasFocus = () => false; });
+    await page.evaluate(() => sessionStorage.setItem('away', '1'));
+    await page.reload();
+    await expect(card).toContainText(`Ready: ${name}`, slow);
+    await page.waitForTimeout(4000);
+    expect(await notes()).toHaveLength(1);
+    await expect(announced).toHaveCount(0);
+    await page.evaluate(() => sessionStorage.removeItem('away'));
     await clickNote(`${shown} is ready`);
     await expect.poll(() => page.evaluate(() => location.hash)).toBe('#document/quarter-report');
     await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible())).toBe(true);
     await comeBack();
     if (shots) await page.screenshot({ path: join(shots, 'notification-opened.png') });
-    // The card is still stored, and the page is loaded again while nobody looks: it has been said already.
-    await leave();
-    // With no window manager the new page would think it has the focus; on a desktop a window left behind does not.
-    await page.addInitScript(() => { if (sessionStorage.getItem('away')) document.hasFocus = () => false; });
-    await page.evaluate(() => sessionStorage.setItem('away', '1'));
-    await page.reload();
-    await expect(page.locator('button[data-text-target]').first()).toBeAttached(slow);
-    await page.waitForTimeout(4000);
-    expect(await notes()).toHaveLength(1);
-    await page.evaluate(() => sessionStorage.removeItem('away'));
-    await comeBack();
+    // Its document has been opened, so the card has done its job.
+    await page.evaluate(() => { location.hash = '#library'; });
+    await expect(page.locator('.document-card-link', { hasText: name })).toBeVisible(slow);
+    await expect(card).toHaveCount(0);
   });
 
   test('a round of comments is said when all of them are resolved', async () => {
@@ -109,6 +126,34 @@ test.describe.serial('say when the work is back', () => {
     await opendoc('comments', 'resolve', 'welcome', open[1]);
     await expect.poll(async () => (await notes()).slice(before), slow).toEqual([{ title: '2 comments resolved in Welcome to OpenDoc', body: 'Click to see the changes.' }]);
     await comeBack();
+  });
+
+  test('a document the agent left with an error needs attention on its card, until it is opened', async () => {
+    // The ten quiet minutes before this are in tests/work-watch.test.ts; the card starts at their end here.
+    const file = join(workspace, 'documents', 'quarter-report', 'index.tsx');
+    const source = await readFile(file, 'utf8');
+    await writeFile(file, `${source}\n<`);
+    await page.evaluate(() => {
+      const now = Date.now();
+      localStorage.setItem('opendoc:pending-handoffs', JSON.stringify([{ id: 'left', copiedAt: now - 700_000, format: 'document', projectId: 'getting-started', projectName: 'Getting started', themeName: 'Neutral', brief: '', prompt: 'Create a document', knownIds: ['welcome'], documentId: 'quarter-report', resolvedAt: now - 690_000, settledAt: now, sentTo: 'claude', sentAt: now - 700_000 }]));
+      location.hash = '#library';
+    });
+    await page.reload();
+    const card = page.locator('.handoff-card');
+    await expect(card).toContainText(`${name} needs attention`, slow);
+    await expect(card).toContainText('Its latest version has an error. Ask your agent to fix it.');
+    for (const look of shots ? ['light', 'dark'] : []) {
+      await page.emulateMedia({ colorScheme: look });
+      await page.screenshot({ path: join(shots, `card-attention-${look}.png`) });
+    }
+    await page.emulateMedia({ colorScheme: null });
+    await card.getByRole('button', { name: 'Open' }).or(card.getByRole('link', { name: 'Open' })).click();
+    await expect(page.getByText('This draft needs attention.')).toBeVisible(slow);
+    await page.evaluate(() => { location.hash = '#library'; });
+    await expect(page.locator('.document-card-link', { hasText: name })).toBeVisible(slow);
+    await expect(card).toHaveCount(0);
+    await writeFile(file, source);
+    await expect(page.locator('.document-card', { hasText: name })).not.toContainText('Needs attention', slow);
   });
 
   test('a change made while the window is hidden is said once, two quiet minutes later, on time', async () => {

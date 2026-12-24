@@ -14,7 +14,8 @@ import { copyFileToClipboard } from './clipboard';
 import type { AssetUse, DocumentAssets } from '../shared/assets';
 import { parseDocumentAssets, validAssetId, validRevision } from '../assets/files';
 
-type Receipt = SavedExport & { digest: string; requestedName: string; deletedAt?: string; deletedFile?: boolean };
+/** `trash` is the Trash entry of the document it was made from, while that document is deleted. */
+type Receipt = SavedExport & { digest: string; requestedName: string; deletedAt?: string; deletedFile?: boolean; trash?: string };
 type ExportPreparation = { bytes: Uint8Array; isCurrent: () => boolean; assetBindings?: DocumentAssets; assets?: AssetUse[] };
 export class ExportError extends Error {
   constructor(message: string, public status = 400) { super(message); }
@@ -66,7 +67,7 @@ export class ExportStore {
     try { return await next; } finally { if (this.changes.get(id) === next) this.changes.delete(id); }
   }
   private result(value: Receipt): SavedExport {
-    const { digest: _, requestedName: __, deletedAt: ___, deletedFile: ____, ...result } = value;
+    const { digest: _, requestedName: __, deletedAt: ___, deletedFile: ____, trash: _____, ...result } = value;
     return result;
   }
   private async records() {
@@ -106,15 +107,35 @@ export class ExportStore {
       await atomicWrite(resolve(folder, `${id}.json`), JSON.stringify(receipt));
     } catch (error) { if (!['ENOENT', 'EEXIST'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error; }
   }
+  private adoptCliExports(documentId: string) {
+    return this.change(`cli:${documentId}`, async () => { await this.adoptCliExport(documentId); await this.adoptCliExport(documentId, 'pptx'); });
+  }
   async list(documentId: string): Promise<ExportHistoryEntry[]> {
     if (!validId(documentId)) throw new ExportError('Invalid document.');
-    await this.change(`cli:${documentId}`, async () => { await this.adoptCliExport(documentId); await this.adoptCliExport(documentId, 'pptx'); });
-    const records = (await this.records()).filter(value => value.documentId === documentId && !value.deletedAt);
+    await this.adoptCliExports(documentId);
+    const records = (await this.records()).filter(value => value.documentId === documentId && !value.deletedAt && !value.trash);
     return Promise.all(records.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)).map(async value => {
       let available = false;
       try { available = !!await this.get(value.id); } catch { /* Retain history for changed files. */ }
       return { ...this.result(value), available };
     }));
+  }
+  /** A document goes to Trash: its exports are listed nowhere until it is back, and never for the next document with its ID. */
+  async setAside(documentId: string, restoreId: string) {
+    const folders = await Promise.all(['output', '.opendoc/exports'].map(folder => lstat(resolve(this.root, folder)).catch(() => undefined)));
+    if (!folders.some(Boolean)) return; // Nothing was ever exported here.
+    await this.adoptCliExports(documentId);
+    await this.assign(value => value.documentId === documentId && !value.trash, { trash: restoreId });
+  }
+  /** The document is back from Trash, perhaps under another ID. */
+  async bringBack(restoreId: string, documentId: string) {
+    if (await lstat(resolve(this.root, '.opendoc/exports')).catch(() => undefined)) await this.assign(value => value.trash === restoreId, { documentId, trash: undefined });
+  }
+  private async assign(which: (value: Receipt) => boolean, next: Partial<Receipt>) {
+    for (const { id } of (await this.records()).filter(which)) await this.change(id, async () => {
+      const value = await this.receipt(id);
+      if (value) await atomicWrite(resolve(this.root, '.opendoc/exports', `${id}.json`), JSON.stringify({ ...value, ...next }));
+    });
   }
   async remove(id: string) {
     return this.change(id, async () => {

@@ -8,6 +8,7 @@ import { atomicWrite } from './files';
 import { validId } from './render';
 import { documentDisplayName, ProjectError, requireProject, withProjects } from './projects';
 import { staticMeta } from './document-listing';
+import { ExportStore } from './exports';
 import { historyFolder } from './history-paths';
 import { readTagsFile, restoreDocumentTags } from './tags';
 import type { DocumentStatus } from '../shared/tags';
@@ -197,6 +198,7 @@ export async function deleteDocument(root: string, id: string, title?: string) {
     if (manifest.formats) delete manifest.formats[id];
     try { await save(); }
     catch (error) { await rename(resolve(trash, 'document'), source); await rm(trash, { recursive: true, force: true }); throw error; }
+    await new ExportStore(root).setAside(id, restoreId).catch(() => {}); // The list of exports never blocks a delete.
     return { id, restoreId };
   });
 }
@@ -329,6 +331,7 @@ export async function restoreDocument(root: string, restoreId: string, options: 
       throw error;
     }
     await rm(trash, { recursive: true, force: true });
+    await new ExportStore(root).bringBack(restoreId, id).catch(() => {});
     return { id, projectId, name: receipt.name };
   });
 }

@@ -552,7 +552,7 @@ A design pack is a `.opendoc.zip` file with themes and templates that one worksp
 ### Ways to open a pack
 
 - **File > Import Design Pack…** asks for a file (filtered to `.opendoc.zip`; macOS can only filter on `.zip`). It is available while a workspace is open.
-- **Drop** the file on the window.
+- **Drop** the file on the window. (Pictures dropped on a document or the Media tab are [added to a document](MEDIA.md#add-pictures-by-hand) instead.)
 - **Open With**, choosing OpenDoc Desktop (for an AppImage, choosing the AppImage). Open With works with every install.
 - **Double-click** it in the file manager. See below for Linux and macOS.
 

@@ -133,7 +133,7 @@ The address keeps the search and filters, for example `#project/client-work?stat
 
 **Media & Assets** separates document-owned visuals from reusable families:
 
-- **Media:** photographs, illustrations, charts, and diagrams, with each visual's metadata and optional prepared data and recipe beside it. Add or regenerate these with your agent. Original reference material stays in its existing project location. See [Media](MEDIA.md).
+- **Media:** photographs, illustrations, charts, and diagrams, with each visual's metadata and optional prepared data and recipe beside it. Add your own pictures with [**Add pictures…**](MEDIA.md#add-pictures-by-hand); generating, placing and regenerating them is your agent's work. Original reference material stays in its existing project location. See [Media](MEDIA.md).
 - **Logos:** import SVG or PNG, add named variations, and describe when to use each. A saved document binding pins the chosen version. Place it explicitly with `Logo`; the app's appearance does not select artwork.
 - **Fonts:** import original static TTF/OTF faces and inspect their real PDF specimens. Inter, Roboto, Open Sans, Lato, and Merriweather are bundled with six styles each; Geist includes regular, medium, and bold; Noto Naskh Arabic, the automatic fallback for Arabic text, includes regular, medium, semibold, and bold. Each family retains its license. Fonts must pass compatibility checks before becoming body or heading defaults.
 

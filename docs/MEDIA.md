@@ -101,6 +101,14 @@ The installed renderer prepares cropped/rounded frames as bounded PNGs, leaving 
 
 For starting compositions, read workspace-root `templates/image-story/AGENTS.md` and view its real PDF in **Templates**. It demonstrates full bleed, vertical/horizontal halves, panoramas with insets, diptychs, collage, and floating text panels. You can use the primitives without using that template. Generate or choose images for their intended aspect ratio and quiet text areas; never crop away a face, important object, label, or evidence merely to match a frame. Always inspect the rendered PDF for image visibility, crop, contrast, caption placement, and text extraction. A successful export is not a visual review.
 
+## Add pictures by hand
+
+**Add pictures…** is on the **Media** tab of **Media & Assets** and in a document's **⋯** menu; dropping files on either page does the same. It takes PNG and JPEG up to 50 MB each. A picture belongs to one document: the reader uses the one that is open, and the Media tab asks, starting from the document it is filtered to or the card the files were dropped on.
+
+Each file has its own row with a title (from the file name), a short description, and optional alternative text, and one **Add** button adds them all. A file that cannot be used is refused by name with what to do, and one that fails does not stop the others. Folders are not opened. A design pack dropped on the window opens **Import** as it does elsewhere.
+
+An added picture is in the document's media library, **not on a page**. The dialog then offers **Send** and **Copy prompt**, with a request that names the document, each picture's ID and, if you wrote it, where the picture should go. A read-only workspace offers none of this; the browser edition does, without **Send**. From a terminal, `npx opendoc media import` adds one picture.
+
 ## Browse and continue with your agent
 
 The **Media** tab in **Media & Assets** lists visuals across documents, searchable by title, description, kind, and document. Existing Media links keep working. `npx opendoc media list [<document>]` prints these items as JSON; it does not render documents, so it reports PDF usage as unknown (`usageKnown: false`). Byte-identical images share one browser card; ownership, metadata, and source relationships stay separate. A filename match alone never merges images. The detail view shows their document, current PDF usage, prepared files, and optional source notes.

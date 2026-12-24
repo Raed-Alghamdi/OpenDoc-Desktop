@@ -1,0 +1,33 @@
+/* "Add pictures": the dialog with a row for each file, and what is added. */
+.help-dialog.add-pictures-dialog { width: min(600px, calc(100vw - 32px)); max-width: 600px; max-height: calc(100dvh - 48px); overflow-y: auto; padding: 30px; scroll-padding-bottom: 90px; }
+.add-pictures-rows, .add-pictures-added { margin: 20px 0 0; padding: 0; list-style: none; }
+.add-pictures-rows > li { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 14px; padding: 14px 0; border-top: 1px solid var(--line); }
+.add-pictures-thumb { display: grid; place-items: center; width: 72px; height: 72px; flex: none; border-radius: var(--control-radius); background: var(--surface); color: var(--muted); overflow: hidden; }
+.add-pictures-thumb img { width: 100%; height: 100%; object-fit: contain; }
+.add-pictures-row { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.add-pictures-name { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--label-size); font-weight: 500; }
+.add-pictures-name bdi { min-width: 0; overflow-wrap: anywhere; }
+.add-pictures-row fieldset { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.add-pictures-row label { margin-top: 4px; font-size: var(--caption-size); color: var(--muted); }
+.add-pictures-row input { width: 100%; min-width: 0; min-height: var(--control-hit-size); padding: 5px 10px; border: 1px solid var(--control-line); border-radius: var(--control-radius); background: var(--surface-raised); color: var(--ink); font: inherit; font-size: var(--body-size); }
+.help-dialog .add-pictures-state, .help-dialog .add-pictures-problem { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--body-size); line-height: var(--body-leading); }
+.help-dialog .add-pictures-problem { padding: 8px 10px; border: 1px solid var(--error-line); border-radius: var(--control-radius); background: var(--error-surface); color: var(--error-ink); overflow-wrap: anywhere; }
+.add-pictures-state progress { width: 120px; height: 4px; accent-color: var(--accent); }
+.add-pictures-choose { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 16px; font-size: var(--body-size); }
+/* The buttons stay in view while the rows scroll under them. */
+.add-pictures-dialog .dialog-actions { position: sticky; bottom: -30px; z-index: 1; flex-wrap: wrap; margin: 20px -30px -30px; padding: 14px 30px 20px; background: var(--popup-surface); border-top: 1px solid var(--line); }
+.add-pictures-added { max-height: 180px; overflow-y: auto; }
+.add-pictures-added li { display: flex; align-items: center; gap: 12px; padding: 6px 0; font-size: var(--body-size); min-width: 0; }
+.add-pictures-added .add-pictures-thumb { width: 44px; height: 44px; }
+.add-pictures-added bdi { min-width: 0; overflow-wrap: anywhere; }
+.add-pictures-prompt { width: 100%; }
+.add-pictures-dialog .agent-setup { justify-content: flex-end; margin-top: 14px; }
+:root[data-read-only] .add-pictures-open { display: none; }
+@media (max-width: 520px) {
+  .help-dialog.add-pictures-dialog { padding: 26px 18px; max-height: calc(100dvh - 24px); }
+  .add-pictures-dialog .dialog-actions { bottom: -26px; margin: 20px -18px -26px; padding: 12px 18px 16px; }
+  .add-pictures-rows > li { grid-template-columns: minmax(0, 1fr); }
+  .add-pictures-thumb { width: 56px; height: 56px; }
+}
+.help-dialog h3.add-pictures-next { margin: 22px 0 0; padding-top: 16px; border-top: 1px solid var(--line); font-size: var(--body-size); font-weight: 600; }
+@media (max-height: 560px) { .add-pictures-added { max-height: 96px; } .help-dialog h3.add-pictures-next { margin-top: 12px; padding-top: 12px; } }

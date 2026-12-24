@@ -92,18 +92,22 @@ export function newerRelease(tag, published) {
 
 export const titlePrefix = (rehearsal) => `[upstream-watch]${rehearsal ? '[rehearsal]' : ''} OpenDoc`;
 
+// Anyone can open an issue under any title in a public repository, so only this repository's own bot, or its owner, is listened
+// to. An issue that names no author counts.
+export const isStranger = (issue, owner) => issue.author?.is_bot === false && issue.author.login !== owner;
+
 // An open issue for this upstream version that is still waiting for the repository owner (every title except the "published" notice has a colon
 // after the version). While one is open, the daily run does not build the same thing again.
-export function findWaitingIssue(issues, version, rehearsal = false) {
+export function findWaitingIssue(issues, version, rehearsal = false, owner = '') {
   const start = `${titlePrefix(rehearsal)} ${version}:`;
-  return issues.find((issue) => String(issue.title).startsWith(start))?.number ?? null;
+  return issues.find((issue) => String(issue.title).startsWith(start) && !isStranger(issue, owner))?.number ?? null;
 }
 
 // What to do with upstream's current state.
 //   mode auto         compare versions; a patch or a minor means "merge and build"
 //   mode rebuild      build the target branch again as the next build of its version (a fix of the app itself)
 //   mode hand-merged  a maintainer resolved a conflict on the target branch; build it as it stands
-export function planWatch({ mode = 'auto', targetVersion, upstreamVersion, issues = [], retry = false, rehearsal = false }) {
+export function planWatch({ mode = 'auto', targetVersion, upstreamVersion, issues = [], retry = false, rehearsal = false, owner = '' }) {
   if (mode === 'rebuild') return { action: 'build', kind: 'rebuild', version: targetVersion };
   if (mode === 'hand-merged') return { action: 'build', kind: 'hand-merged', version: targetVersion };
   if (mode !== 'auto') throw new Error(`Unknown mode "${mode}".`);
@@ -113,7 +117,7 @@ export function planWatch({ mode = 'auto', targetVersion, upstreamVersion, issue
   if (bump === 'older') {
     return { action: 'stopped', kind: 'none', stop: 'older', reason: `upstream's ${upstreamVersion} is older than this branch's ${targetVersion}` };
   }
-  const waiting = rehearsal || retry ? null : findWaitingIssue(issues, upstreamVersion);
+  const waiting = rehearsal || retry ? null : findWaitingIssue(issues, upstreamVersion, false, owner);
   if (waiting) return { action: 'waiting', kind: bump, version: upstreamVersion, reason: `issue #${waiting} for ${upstreamVersion} is still open` };
   return { action: 'merge', kind: bump, version: upstreamVersion };
 }
@@ -126,12 +130,11 @@ const green = (result) => result === 'success';
 export const noticeTitle = (version, { rehearsal = false, mac = true } = {}) => `${titlePrefix(rehearsal)} ${version} is waiting for a ${mac ? 'Mac' : 'machine'}`;
 const NOTICE = /^\[upstream-watch\](\[rehearsal\])? OpenDoc (\d+\.\d+\.\d+) is waiting for a (?:Mac|machine)$/;
 
-// The notices this repository's own runs or its owner opened (anyone can open an issue under such a title), of this kind of run.
+// The notices this repository's own runs or its owner opened, of this kind of run.
 function notices(issues, { rehearsal, owner }) {
   return issues.flatMap((issue) => {
     const found = NOTICE.exec(String(issue.title));
-    const stranger = issue.author?.is_bot === false && issue.author.login !== owner;
-    return found && !stranger && Boolean(found[1]) === rehearsal ? [{ ...issue, version: found[2], open: String(issue.state).toUpperCase() === 'OPEN' }] : [];
+    return found && !isStranger(issue, owner) && Boolean(found[1]) === rehearsal ? [{ ...issue, version: found[2], open: String(issue.state).toUpperCase() === 'OPEN' }] : [];
   });
 }
 

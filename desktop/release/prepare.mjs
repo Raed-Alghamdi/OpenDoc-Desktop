@@ -6,10 +6,10 @@
 //
 // Run from a checkout of the target branch with its tags, with `origin` pointing at the fork:
 //   node desktop/release/prepare.mjs --target roadmap --upstream-url <url> [--upstream-branch main] [--upstream-ref <fork branch>]
-//        [--mode auto|rebuild|hand-merged] [--run-id <n>] [--tags <file>] [--issues <file>] [--retry true] [--assume-minor-published true]
+//        [--mode auto|rebuild|hand-merged] [--run-id <n>] [--tags <file>] [--issues <file>] [--owner <login>] [--retry true] [--assume-minor-published true]
 //        [--no-push]
 // --tags is a text file with one release or git tag per line (published ones; drafts are replaced, not counted), --issues the JSON of
-// `gh issue list --json number,title`. A run is a rehearsal when the target is not `roadmap` or an --upstream-ref stands in for
+// `gh issue list --json number,title,author` (only the bot's and the --owner's count). A run is a rehearsal when the target is not `roadmap` or an --upstream-ref stands in for
 // upstream: its mirror goes to its own rehearsal branch (never `main`, and a new name each run, so no push is ever forced), and its
 // release tag gets a `dryrun-` prefix.
 import { spawnSync } from 'node:child_process';
@@ -32,7 +32,7 @@ function checkBranch(name, label) {
 
 export function prepare({
   repo, target = DEFAULT_TARGET, mode = 'auto', upstreamUrl, upstreamBranch = 'main', upstreamRef = '', runId = '0',
-  tags = [], issues = [], retry = false, assumeMinorPublished = false, push = true,
+  tags = [], issues = [], owner = '', retry = false, assumeMinorPublished = false, push = true,
 }) {
   const git = (args, { allowFail = false } = {}) => {
     const result = spawnSync('git', args, { cwd: repo, encoding: 'utf8', env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
@@ -77,7 +77,7 @@ export function prepare({
     if (pushed.status !== 0) return finish({ action: 'stopped', kind: 'stopped', version: upstreamVersion, stop: 'mirror', reason: `the mirror branch ${result.mirrorBranch} could not be updated`, detail: pushed.err });
   }
 
-  const plan = planWatch({ mode, targetVersion, upstreamVersion, issues, retry, rehearsal });
+  const plan = planWatch({ mode, targetVersion, upstreamVersion, issues, retry, rehearsal, owner });
   if (plan.action === 'stopped') return finish({ action: 'stopped', kind: 'stopped', version: upstreamVersion, stop: plan.stop, reason: plan.reason });
   if (plan.action !== 'merge') return finish({ action: plan.action, kind: plan.kind, reason: plan.reason, version: plan.version ?? '' });
 
@@ -123,7 +123,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     options: {
       target: { type: 'string', default: DEFAULT_TARGET }, 'upstream-url': { type: 'string' }, 'upstream-branch': { type: 'string', default: 'main' },
       'upstream-ref': { type: 'string', default: '' }, mode: { type: 'string', default: 'auto' }, 'run-id': { type: 'string', default: '0' },
-      tags: { type: 'string' }, issues: { type: 'string' }, retry: { type: 'string', default: 'false' }, 'assume-minor-published': { type: 'string', default: 'false' },
+      tags: { type: 'string' }, issues: { type: 'string' }, owner: { type: 'string', default: '' }, retry: { type: 'string', default: 'false' }, 'assume-minor-published': { type: 'string', default: 'false' },
       'no-push': { type: 'boolean', default: false }, repo: { type: 'string', default: '.' },
     },
     strict: true,
@@ -134,7 +134,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }
   const result = prepare({
     repo: path.resolve(values.repo), target: values.target, mode: values.mode, upstreamUrl: values['upstream-url'], upstreamBranch: values['upstream-branch'],
-    upstreamRef: values['upstream-ref'], runId: values['run-id'], tags: lines(values.tags),
+    upstreamRef: values['upstream-ref'], runId: values['run-id'], tags: lines(values.tags), owner: values.owner,
     issues: values.issues && existsSync(values.issues) ? JSON.parse(readFileSync(values.issues, 'utf8') || '[]') : [],
     retry: values.retry === 'true', assumeMinorPublished: values['assume-minor-published'] === 'true', push: !values['no-push'],
   });

@@ -110,7 +110,7 @@ jobs:
         run: |
           set -euo pipefail
           { gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName,isDraft --jq '.[] | select(.isDraft | not) | .tagName'; git tag --list 'desktop-v*'; } | sort -u > "$RUNNER_TEMP/tags.txt"
-          gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --json number,title > "$RUNNER_TEMP/issues.json"
+          gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --json number,title,author > "$RUNNER_TEMP/issues.json"
           echo "Published releases and tags:"
           cat "$RUNNER_TEMP/tags.txt"
       - name: Fetch upstream, mirror it and prepare the merge
@@ -121,10 +121,11 @@ jobs:
           MODE: ${{ inputs.mode || 'auto' }}
           RETRY: ${{ inputs.retry }}
           ASSUME_MINOR_PUBLISHED: ${{ inputs.assume_minor_published }}
+          OWNER: ${{ github.repository_owner }}
         run: |
           node desktop/release/prepare.mjs --target "$TARGET_BRANCH" --upstream-url "$UPSTREAM_URL" --upstream-branch "$UPSTREAM_BRANCH" \
             --upstream-ref "$UPSTREAM_REF" --mode "$MODE" --run-id "$GITHUB_RUN_ID" \
-            --tags "$RUNNER_TEMP/tags.txt" --issues "$RUNNER_TEMP/issues.json" \
+            --tags "$RUNNER_TEMP/tags.txt" --issues "$RUNNER_TEMP/issues.json" --owner "$OWNER" \
             --retry "${RETRY:-false}" --assume-minor-published "${ASSUME_MINOR_PUBLISHED:-false}"
       # Upstream's tags are mirrored as they are. Never forced, and never allowed to fail the run.
       - name: Mirror upstream's tags
@@ -295,8 +296,8 @@ jobs:
           node desktop/release/decide.mjs leftovers --branches "$RUNNER_TEMP/branches.txt" --version "$VERSION" --rehearsal "$REHEARSAL" \
             --own "$CANDIDATE_BRANCH" | while read -r branch; do git push --quiet origin --delete "$branch"; done
       # One issue per outcome that needs the repository owner: a draft waiting, a stop, a red check, and a notice of what published itself. A second
-      # run with the same title adds a comment instead of a second issue. The notice that a version waits for a machine never gets one,
-      # and anyone can open an issue under its title, so only this repository's own, or its owner's, counts as that notice.
+      # run with the same title adds a comment instead of a second issue. The notice that a version waits for a machine never gets one.
+      # Anyone can open an issue under these titles, so only this repository's own, or its owner's, counts.
       - name: Open the issue
         if: steps.report.outputs.issue != 'none'
         env:
@@ -305,7 +306,7 @@ jobs:
           OWNER: ${{ github.repository_owner }}
         run: |
           set -euo pipefail
-          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --json number,title,author --jq 'map(select(.title == env.TITLE and (env.ISSUE != "notice" or .author.is_bot or .author.login == env.OWNER))) | .[0].number // empty')
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --json number,title,author --jq 'map(select(.title == env.TITLE and (.author.is_bot != false or .author.login == env.OWNER))) | .[0].number // empty')
           if [ -z "$existing" ]; then
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file "$RUNNER_TEMP/report/issue.md"
           elif [ "$ISSUE" != notice ]; then
@@ -376,15 +377,17 @@ jobs:
           node desktop/release/electron-check.mjs --package desktop/package.json --registry "$RUNNER_TEMP/electron.json" \
             --out "$RUNNER_TEMP/electron-issue.md" --owner "$OWNER"
           cat "$RUNNER_TEMP/electron-issue.md" >> "$GITHUB_STEP_SUMMARY"
-      # One issue per title, ever: a closed issue of the same title means the owner has answered for that version.
+      # One issue per title, ever: a closed issue of the same title means the owner has answered for that version. Another person's
+      # issue under it answers nothing.
       - name: Open the issue
         if: steps.check.outputs.behind == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TITLE: ${{ steps.check.outputs.title }}
+          OWNER: ${{ github.repository_owner }}
         run: |
           set -euo pipefail
-          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --limit 1000 --json number,title --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --limit 1000 --json number,title,author --jq 'map(select(.title == env.TITLE and (.author.is_bot != false or .author.login == env.OWNER))) | .[0].number // empty')
           if [ -z "$existing" ]; then
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file "$RUNNER_TEMP/electron-issue.md"
           fi

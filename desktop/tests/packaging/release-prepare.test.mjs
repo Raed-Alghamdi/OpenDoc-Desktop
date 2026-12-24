@@ -163,6 +163,19 @@ test('an open issue for that version holds the run back; a retry goes on', () =>
   assert.equal(prepare(options(w, { issues, retry: true })).action, 'check');
 });
 
+test('a stranger’s issue under the waiting title holds nothing back, from the command line either', () => {
+  const w = world();
+  upstreamRelease(w, '0.6.2');
+  const issue = { number: 5, title: '[upstream-watch] OpenDoc 0.6.2: hello', author: { is_bot: false, login: 'stranger' } };
+  writeFileSync(path.join(w.dir, 'issues.json'), JSON.stringify([issue]));
+  const cli = path.join(desktop, 'release', 'prepare.mjs');
+  const run = (owner) => spawnSync(process.execPath, [cli, '--repo', w.work, '--target', 'roadmap', '--upstream-url', w.upstream, '--run-id', '77', '--issues', path.join(w.dir, 'issues.json'), '--owner', owner, '--no-push'], { encoding: 'utf8' });
+  assert.match(run('stranger').stdout, /"action":"waiting"/, 'the owner’s own issue counts');
+  const other = run('owner');
+  assert.equal(other.status, 0, other.stderr);
+  assert.match(other.stdout, /"action":"check"/);
+});
+
 test('a mirror that someone committed to is not overwritten: the run stops', () => {
   const w = world();
   write(w.work, 'stray.txt', 'x\n');

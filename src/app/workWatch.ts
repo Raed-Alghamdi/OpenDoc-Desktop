@@ -132,7 +132,7 @@ export class WorkWatch {
       const title = `${noticeName(document.name)} ${expected ? 'is ready' : 'was updated'}`;
       (expected ? ready : updated).push({ title, body: 'Click to open it.', documentId: document.id });
     }
-    return [...ready, ...(updated.length > updatesAtOnce ? [{ title: `${updated.length} documents were updated`, body: 'Click to see them.' }] : updated)];
+    return [...ready, ...(updated.length > updatesAtOnce ? [{ title: `${updated.length} documents were updated`, body: 'Click to open OpenDoc.' }] : updated)];
   }
 
   /** The asked-for documents that have settled since the last call, said or not: the caller keeps that beyond a reload. */

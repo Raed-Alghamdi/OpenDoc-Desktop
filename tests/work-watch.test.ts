@@ -98,7 +98,7 @@ test('many updates at once are said as one', () => {
   const ids = ['a', 'b', 'c', 'd'];
   const watch = away(...ids.map(id => doc(id)));
   watch.update(ids.map(id => doc(id, edit('b'))), start);
-  assert.deepEqual(watch.due(start + quietMs), [{ title: '4 documents were updated', body: 'Click to see them.' }]);
+  assert.deepEqual(watch.due(start + quietMs), [{ title: '4 documents were updated', body: 'Click to open OpenDoc.' }]);
 });
 
 test('a round is said when every one of its comments is resolved, and nothing else is said about that document', () => {

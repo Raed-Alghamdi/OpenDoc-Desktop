@@ -17,7 +17,7 @@
 .reader-identity { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 auto; }
 .reader-identity > .reader-back { flex: 0 0 auto; }
 .reader-document { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: var(--label-size); line-height: var(--label-leading); font-weight: 500; }
-.reader-document a { color: var(--muted); text-decoration: none; padding-block: 10px; max-width: 150px; }
+.reader-document a { flex-shrink: 0; color: var(--muted); text-decoration: none; padding-block: 10px; max-width: 150px; }
 .reader-document a:hover { color: var(--ink); }
 .reader-context-separator { color: var(--muted); opacity: 0.55; }
 /* The document title is the reader's h1: one step above the toolbar's labels, within the compact bar. */

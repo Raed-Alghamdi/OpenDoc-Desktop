@@ -582,7 +582,7 @@ This is what the app puts on your disk. Linux paths follow the XDG variables whe
 
 What the files hold:
 
-- `config.json`: `defaultWorkspace`, `recentWorkspaces` (at most 10, newest first), the update switches (`checkForUpdates` and `updateFeed`, see [Updates](#updates)) and the keys of other parts of the app. Opening a workspace makes it the default, because the router skill and the agents use the default.
+- `config.json`: `defaultWorkspace`, `recentWorkspaces` (at most 10, newest first), the update switches (`checkForUpdates` and `updateFeed`, see [Updates](#updates)), `appearance` (`system`, `light` or `dark` for every window; see [App appearance](APPEARANCE.md#one-choice-in-the-desktop-app)) and the keys of other parts of the app. Opening a workspace makes it the default, because the router skill and the agents use the default.
 - `window-state.json`: size, position and maximised state of the workspace window. A saved position off every connected display is dropped.
 - `logs/workspace-<id>.log`: what the service printed, and when the app started and restarted it. The crash screen and the Help menu link to it.
 - `backups/`: one folder per upgrade or restore (see [Backups](#backups)).

@@ -7,8 +7,12 @@ import { extname, join } from 'node:path';
 import { shellHost, shellScheme } from './identity.mjs';
 import { shellContentSecurityPolicy } from './policy.mjs';
 
-const pages = new Set(['picker.html', 'picker.js', 'crash.html', 'crash.js', 'status.html', 'status.js', 'result.html', 'result.js', 'backups.html', 'backups.js', 'ai-apps.html', 'ai-apps.js', 'shell.css']);
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
+const pages = new Set(['picker.html', 'picker.js', 'crash.html', 'crash.js', 'status.html', 'status.js', 'result.html', 'result.js', 'backups.html', 'backups.js', 'ai-apps.html', 'ai-apps.js', 'text.js', 'shell.css', 'tokens.css', 'fonts.css',
+  // The interface faces (desktop/scripts/shell-look.mjs copies them; each folder has its OFL.txt).
+  ...['latin', 'latin-ext'].flatMap(range => ['normal', 'italic'].map(style => `fonts/geist/geist-${range}-wght-${style}.woff2`)),
+  ...[400, 500, 600, 700].map(weight => `fonts/noto-naskh-arabic/noto-naskh-arabic-${weight}.woff2`),
+]);
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2' };
 const rendererFolder = new URL('../renderer/', import.meta.url);
 
 /** Must run before the app is ready. The same scheme carries the shell's pages (app://shell) and the service (app://opendoc). */

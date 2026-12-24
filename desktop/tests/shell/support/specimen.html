@@ -1,0 +1,48 @@
+<header class="page-header">
+  <h1>Page header</h1>
+  <p class="lede">One sentence that says what the window is for.</p>
+</header>
+<section class="section" aria-labelledby="s-rows">
+  <h2 id="s-rows">Section with rows</h2>
+  <div class="rows">
+    <div class="row">
+      <div class="row-text"><label class="row-label" for="s-switch">Notifications</label><span class="row-description" id="s-switch-d">Tell me when a new document arrives.</span></div>
+      <div class="row-control"><input type="checkbox" role="switch" class="switch" id="s-switch" aria-describedby="s-switch-d" checked></div>
+    </div>
+    <div class="row">
+      <div class="row-text"><label class="row-label" for="s-off">Off and unavailable</label><span class="row-description">A disabled control says why here.</span></div>
+      <div class="row-control"><input type="checkbox" role="switch" class="switch" id="s-off"><input type="checkbox" role="switch" class="switch" aria-label="Unavailable" disabled></div>
+    </div>
+    <div class="row">
+      <div class="row-text"><span class="row-label">Appearance</span><span class="row-description">For every window of the app.</span></div>
+      <div class="row-control"><fieldset class="segmented"><legend class="sr-only">Appearance</legend>
+        <label><input type="radio" name="s-look" value="system" checked><span>System</span></label>
+        <label><input type="radio" name="s-look" value="light"><span>Light</span></label>
+        <label><input type="radio" name="s-look" value="dark"><span>Dark</span></label>
+      </fieldset></div>
+    </div>
+    <div class="row">
+      <div class="row-text"><label class="row-label" for="s-select">Workspace for agents</label><span class="row-description">A select.</span></div>
+      <div class="row-control"><select id="s-select"><option dir="auto" lang="ar">مساحة العمل</option><option>Reports</option></select></div>
+    </div>
+  </div>
+</section>
+<section class="section" aria-labelledby="s-list">
+  <h2 id="s-list">List with row actions</h2>
+  <ul class="list">
+    <li><span class="list-text"><span class="list-title"><bdi dir="auto" lang="ar">التقرير السنوي للمركز</bdi></span><span class="list-detail">Deleted today</span></span><span class="row-actions"><button type="button">Restore</button><button type="button" class="danger">Delete for good</button></span></li>
+    <li><span class="list-text"><span class="list-title">Quarterly review</span><span class="list-detail">Deleted last week <span class="badge connected">Connected</span> <span class="badge broken">Needs attention</span></span></span><span class="row-actions"><button type="button">Restore</button></span></li>
+  </ul>
+</section>
+<section class="section">
+  <h2>Empty state</h2>
+  <div class="empty"><strong>Nothing here yet</strong><p>What will be listed, and how to add the first one.</p><button type="button">Add one…</button></div>
+</section>
+<section class="section">
+  <h2>Notices, buttons and link</h2>
+  <div class="notice"><p>Information: a fact worth knowing.</p></div>
+  <div class="notice" data-kind="warning"><p>Warning: something needs care before you go on.</p></div>
+  <div class="notice" data-kind="error"><p>Error: what happened, and what to do next.</p></div>
+  <p class="actions"><button type="button" class="primary">Primary</button><button type="button">Plain</button><button type="button" class="danger">Danger</button><button type="button" class="primary" disabled>Disabled</button><button type="button" class="link">Text link button</button><a href="#top">A link</a></p>
+</section>
+<footer class="footer"><button type="button">Cancel</button><button type="button" class="primary">Save</button></footer>

@@ -1,7 +1,8 @@
 // Windows: their security settings, the rules every page in them obeys, the guard for unsaved text edits and the
 // remembered size and position of the workspace window.
-import { BrowserWindow, app, dialog, screen } from 'electron';
+import { BrowserWindow, app, dialog, nativeTheme, screen } from 'electron';
 import { fileURLToPath } from 'node:url';
+import { backgroundFor } from './appearance.mjs';
 import { displayName } from './identity.mjs';
 import { classifyNavigation, classifyWindowOpen, originOf } from './policy.mjs';
 import { openExternal } from './session-policy.mjs';
@@ -28,6 +29,11 @@ export function whenShown(window, limitMs = 2000) {
     const timer = setTimeout(accept, limitMs);
     void shown.then(() => { clearTimeout(timer); accept(); });
   });
+}
+
+/** Open windows take the new background when the theme changes, whether the app's choice or the system's changed. */
+export function followTheme() {
+  nativeTheme.on('updated', () => { for (const window of BrowserWindow.getAllWindows()) window.setBackgroundColor(backgroundFor(nativeTheme)); });
 }
 
 export function secureWebPreferences(extra = {}) {
@@ -72,7 +78,7 @@ export function guardAllContents(allowedOrigins) {
       // A file the service serves (an exported PDF, a specimen) opens in a small window with Chromium's viewer.
       return {
         action: 'allow',
-        overrideBrowserWindowOptions: { width: 1000, height: 900, parent: BrowserWindow.fromWebContents(contents) ?? undefined, autoHideMenuBar: true, webPreferences: secureWebPreferences({ preload: undefined }) },
+        overrideBrowserWindowOptions: { width: 1000, height: 900, parent: BrowserWindow.fromWebContents(contents) ?? undefined, autoHideMenuBar: true, backgroundColor: backgroundFor(nativeTheme), webPreferences: secureWebPreferences({ preload: undefined }) },
       };
     });
   });
@@ -110,7 +116,7 @@ export class WorkspaceWindow {
   async #create(session) {
     const saved = restoreBounds(await loadWindowState(this.stateFile), screen.getAllDisplays().map(display => display.workArea));
     const { maximized, ...bounds } = saved;
-    const window = new BrowserWindow({ ...defaultSize, ...bounds, minWidth: minimumSize.width, minHeight: minimumSize.height, show: false, title: displayName, backgroundColor: '#ffffff', webPreferences: secureWebPreferences({ session }) });
+    const window = new BrowserWindow({ ...defaultSize, ...bounds, minWidth: minimumSize.width, minHeight: minimumSize.height, show: false, title: displayName, backgroundColor: backgroundFor(nativeTheme), webPreferences: secureWebPreferences({ session }) });
     this.window = window;
     if (maximized) window.maximize();
     showHidden(window);
@@ -172,7 +178,7 @@ export class WorkspaceWindow {
 
 /** The small window for choosing a workspace (also shown when nothing is open). */
 export function createPickerWindow(session) {
-  const window = new BrowserWindow({ width: 760, height: 660, minWidth: 480, minHeight: 420, show: false, title: displayName, backgroundColor: '#ffffff', webPreferences: secureWebPreferences({ session }) });
+  const window = new BrowserWindow({ width: 760, height: 660, minWidth: 480, minHeight: 420, show: false, title: displayName, backgroundColor: backgroundFor(nativeTheme), webPreferences: secureWebPreferences({ session }) });
   showHidden(window);
   return window;
 }
@@ -182,7 +188,7 @@ export function createPickerWindow(session) {
  * It belongs to `parent` when there is one, so it stays in front of it.
  */
 export function createShellWindow(session, { width = 640, height = 560, title = displayName, parent } = {}) {
-  const window = new BrowserWindow({ width, height, minWidth: 420, minHeight: 300, show: false, title, backgroundColor: '#ffffff', parent: parent && !parent.isDestroyed() ? parent : undefined, webPreferences: secureWebPreferences({ session }) });
+  const window = new BrowserWindow({ width, height, minWidth: 420, minHeight: 300, show: false, title, backgroundColor: backgroundFor(nativeTheme), parent: parent && !parent.isDestroyed() ? parent : undefined, webPreferences: secureWebPreferences({ session }) });
   window.setMenuBarVisibility(false);
   showHidden(window);
   return window;

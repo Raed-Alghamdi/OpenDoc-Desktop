@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
+import { tellDesktop, useDesktopAppearance } from './desktopAppearance';
 
 export type Appearance = 'system' | 'light' | 'dark';
-const storageKey = 'opendoc-appearance';
+export const storageKey = 'opendoc-appearance';
 
 export function readAppearance(): Appearance {
   try {
@@ -29,9 +30,11 @@ export function useAppearance() {
     window.addEventListener('storage', sync);
     return () => { system.removeEventListener('change', apply); window.removeEventListener('storage', sync); };
   }, [appearance]);
-  const changeAppearance = (next: Appearance) => {
+  const keep = (next: Appearance) => {
     setAppearance(next);
     try { localStorage.setItem(storageKey, next); } catch { /* Keep the selection for this session. */ }
   };
+  useDesktopAppearance(keep);
+  const changeAppearance = (next: Appearance) => { keep(next); tellDesktop(next); };
   return { appearance, changeAppearance };
 }

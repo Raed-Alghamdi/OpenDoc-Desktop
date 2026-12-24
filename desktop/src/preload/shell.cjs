@@ -1,7 +1,7 @@
 // Preload for every app window. It gives the app's own pages (app://shell) a small set of calls to the main
 // process, and gives the OpenDoc workspace page (app://opendoc, its top frame only) ways to hear from the shell (the
 // service's changes, the service host's state, a design pack the user opened outside the page, a command from the menu)
-// and a few calls: the commands the page offers, and showInFolder for a pack it saved. The main process checks the
+// and a few calls: the commands the page offers, the light or dark choice, and showInFolder for a pack it saved. The main process checks the
 // caller's address again on every call, and sends the events to that frame only while it is at app://opendoc.
 const { contextBridge, ipcRenderer } = require('electron');
 
@@ -38,6 +38,13 @@ if (location.protocol === 'app:' && location.host === 'shell') {
 }
 
 if (location.protocol === 'app:' && location.host === 'opendoc' && window.top === window) {
+  // The app-wide light or dark choice goes into the page's own storage before its first script reads it, so it never paints
+  // in another one. Without an answer (null), the stored choice stays as it is.
+  try {
+    const chosen = ipcRenderer.sendSync('opendoc:appearance-start', localStorage.getItem('opendoc-appearance'));
+    if (chosen) localStorage.setItem('opendoc-appearance', chosen);
+  } catch { /* Without storage the page follows the system, which the app's choice sets. */ }
+
   // Each returns the function that stops listening. The listener is called with no arguments (change) or { state }.
   const subscribe = (channel, deliver) => listener => {
     if (typeof listener !== 'function') throw new TypeError('A listener must be a function.');
@@ -72,7 +79,11 @@ if (location.protocol === 'app:' && location.host === 'opendoc' && window.top ==
   // The menu shows a command as available while the page offers it (src/app/pageCommands.ts).
   const setCommands = names => ipcRenderer.invoke('opendoc:commands', Array.isArray(names) ? names.map(String) : []).then(() => undefined, () => undefined);
 
+  const setAppearance = value => ipcRenderer.invoke('opendoc:appearance', String(value)).then(() => undefined, () => undefined);
+
   contextBridge.exposeInMainWorld('opendocDesktop', {
+    setAppearance,
+    onAppearance: subscribe('opendoc:appearance', (listener, value) => listener({ value: String(value) })),
     onChange: subscribe('opendoc:changed', listener => listener()),
     onCommand: subscribe('opendoc:command', (listener, command) => listener({ command: String(command) })),
     onHostState: subscribe('opendoc:host-state', (listener, state) => listener({ state: String(state) })),

@@ -38,9 +38,11 @@ test.describe.serial('hardening', () => {
       onImportPack: 'function',
       setCommands: 'function',
       showInFolder: 'function',
+      setAppearance: 'function',
+      onAppearance: 'function',
     });
     // Each subscription returns the function that stops it.
-    expect(await page.evaluate(() => ['onChange', 'onCommand', 'onHostState', 'onImportPack'].map(name => typeof window.opendocDesktop[name](() => {})))).toEqual(['function', 'function', 'function', 'function']);
+    expect(await page.evaluate(() => ['onChange', 'onCommand', 'onHostState', 'onImportPack', 'onAppearance'].map(name => typeof window.opendocDesktop[name](() => {})))).toEqual(['function', 'function', 'function', 'function', 'function']);
     // A page that is not the workspace (a window the page opens, an iframe, the app's own pages) has no bridge.
     const frame = await page.evaluate(async () => {
       const element = document.createElement('iframe');

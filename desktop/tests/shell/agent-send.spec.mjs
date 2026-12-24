@@ -247,7 +247,8 @@ test.describe.serial('send to an agent', () => {
     const dialog = dialogOf(page);
     await expect(dialog.getByRole('button', { name: /Copy prompt/ })).toHaveClass(/primary/);
     await expect(dialog.getByRole('button', { name: /^Send to/ })).toHaveCount(0);
-    expect(await dialog.getByLabel('Prompt').inputValue()).not.toContain(appCommandLine);
+    // The command is still the app's own: what is copied may be pasted anywhere on this computer.
+    expect(await dialog.getByLabel('Prompt').inputValue()).toContain(appCommandLine);
     await page.keyboard.press('Escape');
   });
 });

@@ -553,7 +553,7 @@ Claude Code's `marketplace remove` also uninstalls its plugins, so the second li
 
 **Create with your agent** and the **Comments** tab can start your agent for you. When the `claude` or `codex` command is on your PATH and a terminal is found, their main button is **Send to Claude Code** or **Send to Codex**. With both agents, the button names the one you used last and the small button beside it offers the other. **Copy prompt** stays beside them. A read-only workspace offers no Send, and the browser edition has none.
 
-Sending opens the agent in your terminal, in the workspace folder, with the request already sent: it starts working at once. The app passes no permission or sandbox option, so the agent asks you what its own settings tell it to ask. The request is the prompt the dialog shows, which tells the agent to run `opendoc` where the workspace's guides say `npx opendoc`; you need no Node or npm.
+Sending opens the agent in your terminal, in the workspace folder, with the request already sent: it starts working at once. The app passes no permission or sandbox option, so the agent asks you what its own settings tell it to ask. The request is the prompt the dialog shows, which tells the agent to run `opendoc` where the workspace's guides say `npx opendoc`; you need no Node or npm. In the app every prompt for creating or for applying comments says so, also the one you copy with no agent installed.
 
 - **Which program.** The first `claude` or `codex` on your login shell's PATH, run as it is. A mise shim is never run; the program mise installed is.
 - **Which terminal (Linux).** `xdg-terminal-exec` when you have it, then `$TERMINAL`, then the first of ghostty, kitty, alacritty, foot, wezterm, gnome-terminal, kgx, konsole, xfce4-terminal and xterm.

@@ -47,12 +47,12 @@ Without an agent you can still read documents, correct their text and fill in a 
 
 ## The first five minutes
 
-1. **Create a workspace.** Open OpenDoc Desktop and choose to create one. A workspace is an ordinary folder that holds your documents and designs. A new one comes with a sample document and a sample presentation.
-2. **Connect your agent.** OpenDoc offers to set itself up in the AI apps it finds. You can also do it later with **Connect AI Apps…** in the Help menu (the app menu on a Mac).
-3. **Describe a document.** Click **Create document** and say who it is for and what it should say. With Claude Code or Codex installed as a command, **Send to Claude Code** or **Send to Codex** opens the agent in your terminal and it starts working. With any other agent, start it in your workspace folder, click **Copy prompt** and paste it there.
+1. **Create a workspace.** Open OpenDoc Desktop and click **Create workspace**. It is made in a new folder, `My OpenDoc` in your Documents, and **Change…** picks another place. A workspace is an ordinary folder that holds your documents and designs. A new one comes with a sample document and a sample presentation.
+2. **Connect your agent.** The next window lists the AI apps on your computer. Click **Connect** beside yours, then **Continue**. You can do it later with **Connect AI Apps…** in the Help menu (the app menu on a Mac).
+3. **Describe a document.** Click **Describe a document…** and say who it is for and what it should say. With Claude Code or Codex installed as a command, **Send to Claude Code** or **Send to Codex** opens the agent in your terminal and it starts working. With any other agent, start it in your workspace folder, click **Copy prompt** and paste it there.
 4. **Read and finish it.** The document appears in the window as the agent writes it. Click a paragraph to edit or comment on it, then choose **Export**.
 
-No agent yet? Open **Templates**, pick one and choose **Fill it in yourself…**.
+No agent yet? Click **Continue without one** in step 2, then **Fill in a template**, and write the document yourself.
 
 <img src="../docs/showcase/desktop/create.png" alt="The Create with your agent window: a short description on the left, the prompt made from it on the right, and the buttons Copy prompt and Send to Claude Code.">
 

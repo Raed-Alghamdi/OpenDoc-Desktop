@@ -1,0 +1,56 @@
+// The open workspace's folder is renamed or moved away while the app has it (a removed drive, a sync client): the picker says
+// so, nothing is made at the old path, and the workspace opens again, with its unsaved edit, when the folder is back.
+import { expect, test } from '@playwright/test';
+import { access, readdir, rename } from 'node:fs/promises';
+import { launchApp, newProfile, newWorkspace, stubNative, nativeCalls } from './support/app.mjs';
+import { isWorkspaceUrl, libraryReady, waitFor, waitForOpen } from './support/helpers.mjs';
+import { waitForNoElectron } from './support/processes.mjs';
+
+const workspacePage = async app => {
+  const page = await waitFor(() => app.windows().find(window => isWorkspaceUrl(window.url())), { timeout: 120_000, what: 'the workspace window' });
+  await libraryReady(page);
+  return page;
+};
+const picker = app => waitFor(() => app.windows().find(window => window.url().startsWith('app://shell/picker.html')), { timeout: 60_000, what: 'the picker' });
+const exists = path => access(path).then(() => true, () => false);
+
+async function editText(page) {
+  await page.getByText('Welcome to OpenDoc').first().click();
+  await page.waitForSelector('canvas', { state: 'attached' });
+  await page.locator('button[data-text-target][aria-label^="Paragraph: A local place"]').first().click({ timeout: 180_000 });
+  await page.getByRole('button', { name: 'Edit selected text' }).click();
+  const field = page.getByLabel('Text correction');
+  await field.fill((await field.inputValue()).replace('A local place', 'A tiny local place'));
+  await page.keyboard.press('Control+Enter');
+  await expect.poll(() => page.evaluate(() => Object.keys(sessionStorage).some(key => key.startsWith('opendoc:text-draft:')))).toBe(true);
+}
+
+test('a folder that moves away is said, gets no stand-in, and opens again when it is back', async () => {
+  const workspace = await newWorkspace('gone');
+  const moved = `${workspace}-moved`;
+  const profile = await newProfile('gone-profile', { defaultWorkspace: workspace });
+  const app = await launchApp({ profile });
+  try {
+    const page = await workspacePage(app);
+    await waitForOpen(workspace);
+    await editText(page);
+    await stubNative(app);
+    await rename(workspace, moved);
+    const chooser = await picker(app);
+    await expect(chooser.getByText('The workspace folder is no longer there')).toBeVisible();
+    await expect(chooser.getByRole('button', { name: 'Try again' })).toBeFocused();
+    await expect(chooser.getByRole('button', { name: 'Open existing workspace…' })).toBeVisible();
+    expect((await nativeCalls(app)).messages).toEqual([]);
+    // Nothing is made where the folder was, also after a try that finds nothing.
+    await chooser.getByRole('button', { name: 'Try again' }).click();
+    await expect(chooser.getByText('was not found.')).toBeVisible();
+    await new Promise(done => setTimeout(done, 3000));
+    expect(await exists(workspace)).toBe(false);
+    expect(await readdir(moved)).toContain('documents');
+
+    await rename(moved, workspace);
+    const back = await workspacePage(app);
+    await expect.poll(() => back.evaluate(() => Object.keys(sessionStorage).some(key => key.startsWith('opendoc:text-draft:'))), { timeout: 60_000 }).toBe(true);
+  } finally { await app.close(); }
+  expect(await waitForNoElectron(5000)).toEqual([]);
+});

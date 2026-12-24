@@ -40,6 +40,7 @@ import { prepareAppImageRuntime } from './workspace/appimage-runtime.mjs';
 import { cleanPartials, deleteBackup, inspectBackup, journalName, listBackups, recoverRestore } from './workspace/backup.mjs';
 import { inUseProblem } from './workspace/in-use.mjs';
 import { initFailure, newFolderProblem } from './workspace/new-folder.mjs';
+import { folderGoneMessage, whenWorkspaceFile, workspaceFile } from './workspace/presence.mjs';
 import { prepareWorkspace } from './workspace/prepare.mjs';
 import { removeCreatedOpendocFolders, snapshotOpendocFolders } from './workspace/created-folders.mjs';
 import { readOnlySupported, readRuntimeInfo } from './workspace/runtime-info.mjs';
@@ -235,6 +236,7 @@ export class DesktopShell {
     await this.#teardown(this.current).catch(error => console.error('Shutdown problem:', error.message));
     this.current = null;
     if (opening?.created) await removeCreatedOpendocFolders(opening.created.root, opening.created.folders).catch(() => {});
+    this.returning?.();
     this.updates.stop();
     // An AppImage update that was downloaded replaces the file now, with the service stopped (a no-op for everything else).
     await this.updates.installOnQuit();
@@ -242,6 +244,7 @@ export class DesktopShell {
 
   async #teardown(current) {
     if (!current) return;
+    current.unwatch?.();
     current.unfollow?.();
     await current.supervisor?.stop();
     await removeDesktopRecord(current.root);
@@ -373,6 +376,7 @@ export class DesktopShell {
       const { partition, session: ses } = this.#sessionFor(root);
       const current = { root, partition, session: ses, log, crashed: null, readOnly: prepared.readOnly ?? null, folders, commands: new Set() };
       this.current = current;
+      this.returning?.(); // another one is open: an old folder that comes back stays closed
       current.supervisor = superviseTransport({
         start,
         transport,
@@ -397,6 +401,7 @@ export class DesktopShell {
       // The page that comes (a reload, the crash screen) offers its own commands, or none.
       current.window.window.webContents.on('did-start-navigation', details => { if (details.isMainFrame && !details.isSameDocument) this.#setCommands(current, []); });
       await this.#load(current);
+      this.#watchFolder(current, await workspaceFile(root));
       // The offer of the AI apps, the notes and the updater's dialogs below belong to this window: it is on screen first.
       await whenShown(current.window.window);
       this.#deliverPack();
@@ -500,6 +505,27 @@ export class DesktopShell {
     this.leaving = (async () => { await left?.(); await this.#teardown(current); })(); // a quit and an open wait for this
     await this.leaving;
     return true;
+  }
+
+  #watchFolder(current, file) {
+    current.unwatch = whenWorkspaceFile(file, 'gone', () => void this.#folderGone(current, file));
+  }
+
+  /**
+   * The open workspace's folder was moved or deleted, or its drive was taken out. The picker says so, and the workspace opens
+   * again when the folder is back. No Leave or Stay is asked: the unsaved drafts are in the data folder, and come back with it.
+   */
+  async #folderGone(current, file) {
+    if (this.current !== current || this.stopped) return;
+    if (this.switching || this.opening || this.closingWorkspace) return this.#watchFolder(current, file); // the user is leaving: look again later
+    this.switching = true;
+    this.current = null;
+    this.leaving = this.#teardown(current).catch(error => console.error('Could not let go of the workspace:', error.message));
+    await this.leaving;
+    await this.showPicker({ ok: false, code: 'gone', path: current.root, message: folderGoneMessage(current.root) });
+    const { window } = current.window;
+    if (!window.isDestroyed()) window.destroy();
+    this.returning = whenWorkspaceFile(file, 'there', () => { if (!this.current && !this.opening && this.picker) void this.#report(this.openWorkspace(current.root)); });
   }
 
   createWorkspace(path) {

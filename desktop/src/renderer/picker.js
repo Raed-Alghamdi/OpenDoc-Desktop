@@ -107,7 +107,9 @@ async function show(result, path) {
   const actions = [];
   if (result.code === 'stale-lock') actions.push({ label: 'Clear stale lock', run: () => act(() => window.opendocShell.clearLock(path ?? result.path)) });
   if (result.code === 'service-running') actions.push({ label: 'Stop it with opendoc stop', run: () => act(() => window.opendocShell.stopService(path ?? result.path)) });
+  if (result.code === 'gone' || result.code === 'missing') actions.push({ label: 'Try again', run: () => { wait(opening); void act(() => window.opendocShell.open(path ?? result.path), path ?? result.path); } });
   say(result.message, { error: true, actions });
+  if (result.code === 'gone') message.querySelector('button').focus();
 }
 
 async function act(run, path) {

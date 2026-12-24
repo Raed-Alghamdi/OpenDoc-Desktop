@@ -295,6 +295,30 @@
     {
       "path": [
         "documents",
+        "search"
+      ],
+      "summary": "Find the documents and presentations whose words contain a text. Renders each one.",
+      "args": [
+        {
+          "name": "text",
+          "required": true,
+          "repeatable": true
+        }
+      ],
+      "options": [
+        {
+          "name": "project",
+          "type": "string",
+          "repeatable": false,
+          "required": false,
+          "description": "Only documents in this project."
+        }
+      ],
+      "json": true
+    },
+    {
+      "path": [
+        "documents",
         "rename"
       ],
       "summary": "Change the name OpenDoc shows for a document.",

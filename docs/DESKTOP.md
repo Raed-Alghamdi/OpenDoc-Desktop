@@ -596,6 +596,8 @@ The app opens the PDF in its own window and brings up your system's print dialog
 
 The menu bar also has a Window menu.
 
+**Edit → Search All Documents…** goes to the library's search field, which also looks inside documents (see [Projects](PROJECTS.md#search)).
+
 **View → Trash** lists deleted documents and restores them (see [Projects](PROJECTS.md#in-the-app)).
 
 Where the install updates itself, the Help menu (the app menu on macOS) also has:

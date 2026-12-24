@@ -11,7 +11,7 @@ import { readOnlyCode, type ReadOnlyState } from '../shared/read-only';
  */
 export const readOnlyCommands = [
   'help', 'check', 'review', 'export', 'context', 'status', 'stop', 'start', 'init', 'update',
-  'projects list', 'documents trash', 'documents list', 'documents show', 'templates list', 'templates inspect', 'templates check', 'templates preview',
+  'projects list', 'documents trash', 'documents list', 'documents show', 'documents search', 'templates list', 'templates inspect', 'templates check', 'templates preview',
   'themes list', 'themes inspect', 'themes check', 'themes preview', 'themes folders list',
   'tags list', 'tags show', 'tags find', 'assets list', 'assets inspect', 'media list', 'media check',
   'comments list', 'history list', 'history show', 'history block', 'packs export', 'packs inspect',

@@ -700,9 +700,9 @@ A right click in a text field offers Cut, Copy, Paste and Select All, and on sel
 
 ## Report a problem
 
-**Help > Report a Problem…**, and **Report this problem…** on the screen that shows when OpenDoc stopped, ask first, then open a new report on this project's GitHub page in your browser. Nothing is sent until you submit it there, and you need a GitHub account.
+**Help > Report a Problem…**, and **Report this problem…** on the screen that shows when OpenDoc stopped, ask first, then open a new report on this project's GitHub page in your browser.
 
-The report has headings for what happened, what you expected and the steps, and a folded block with the app's version, build and commit, how it was installed, your system and desktop, the Electron and Chrome versions and the processor type. After a stop it also says which kind of stop it was. It never holds a folder, document, user or computer name, or any log text.
+The report has headings for what happened, what you expected and the steps, and a folded block with the app's version, build and commit, how it was installed, your system and desktop, the Electron and Chrome versions and the processor type. After a stop it also says which kind of stop it was. It never holds a folder, document, user or computer name, or any log text. The page opens with these details already filled in, so GitHub receives them when it opens. Nothing is published until you submit the report, and you need a GitHub account.
 
 Reports are public. Leave out private text from your documents. The question also offers **Show Log**: a log can name your folders and files, so read it before you attach it.
 
@@ -766,7 +766,7 @@ Do this first, while the app and the `opendoc` command still exist. Open **Conne
 
 ### 2. Quit the app
 
-Choose File > Quit. A quit removes `.opendoc/desktop.json` from the open workspace; no process of the app is left running.
+Choose File > Quit (on a Mac, **Quit OpenDoc Desktop** in the app menu). A quit removes `.opendoc/desktop.json` from the open workspace; no process of the app is left running.
 
 ### 3. Remove the app itself
 

@@ -20,7 +20,8 @@ test('Report a Problem asks first, then opens the report, the log or nothing', a
     await waitFor(async () => (await asked()).length === 1, { what: 'the question' });
     const [question] = await asked();
     expect(question.buttons).toEqual(['Open Report', 'Show Log', 'Cancel']);
-    expect(question.detail).toContain('Nothing is sent until you submit it there.');
+    // The details are in the address that the browser opens, so this must not say that nothing is sent before.
+    expect(question.detail).toContain('GitHub receives these when the page opens, but nothing is published until you submit the report.');
     expect(await nativeCalls(app)).toMatchObject({ external: [], folders: [] });
 
     await setNative(app, { messageChoice: 'Show Log' });

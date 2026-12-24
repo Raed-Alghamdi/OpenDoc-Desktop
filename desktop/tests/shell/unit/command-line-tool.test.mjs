@@ -176,3 +176,10 @@ test('the application menu offers Install Command-Line Tool on macOS only, and i
   mac[0].submenu.find(item => item.label === 'Install Command-Line Tool…').click();
   assert.equal(ran, 1);
 });
+
+test('the Mac app menu names the app OpenDoc Desktop, not the process name Electron would fill in', () => {
+  const [appMenu] = menuTemplate({ platform: 'darwin', actions: {}, state: { workspaceOpen: false, recent: [] } });
+  const labels = Object.fromEntries(appMenu.submenu.filter(item => item.role).map(item => [item.role, item.label]));
+  assert.equal(labels.hide, 'Hide OpenDoc Desktop');
+  assert.equal(labels.quit, 'Quit OpenDoc Desktop');
+});

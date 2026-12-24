@@ -20,7 +20,7 @@ export function menuTemplate({ platform = process.platform, actions, state }) {
   // An item the workspace page carries out (src/app/pageCommands.ts). It is enabled while the page offers the command.
   const page = (command, label, accelerator) => ({ id: menuCommandId(command), label: plain(label), ...(accelerator ? { accelerator } : {}), enabled: state.commands?.has(command) ?? false, click: (_item, window, event) => actions.command(command, window, event) });
   return [
-    ...(mac ? [{ label: displayName, submenu: [about, ...updates, { type: 'separator' }, { label: 'Install Command-Line Tool…', click: () => actions.installCommand() }, aiApps, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] }] : []),
+    ...(mac ? [{ label: displayName, submenu: [about, ...updates, { type: 'separator' }, { label: 'Install Command-Line Tool…', click: () => actions.installCommand() }, aiApps, { type: 'separator' }, { role: 'hide', label: `Hide ${displayName}` }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit', label: `Quit ${displayName}` }] }] : []),
     {
       label: 'File',
       submenu: [

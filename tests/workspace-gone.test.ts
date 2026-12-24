@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { rename, rm, stat } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
+import { resolve } from 'node:path';
 import { createOpenDocService } from '../src/server/service';
 import { withLocalLock } from '../src/server/files';
 import { Workspace } from '../src/server/workspace';
@@ -37,4 +38,18 @@ test('the service refuses a change once the workspace folder is gone, and says w
     assert.match((await answer.json()).error, /no longer there/);
     assert.equal(await exists(f.root), false);
   } finally { server.close(); await service.close(); await rm(moved, { recursive: true, force: true }); }
+});
+
+test('a folder that stays behind empty, as a mount point does, gets nothing written in it', async () => {
+  const f = await fixture(), moved = `${f.root}-moved`;
+  await writeFile(resolve(f.root, 'package.json'), '{}');
+  const workspace = new Workspace(f.root);
+  try {
+    await workspace.discover();
+    await rename(f.root, moved);
+    await mkdir(f.root);
+    await workspace.writeContext();
+    assert.equal(workspace.present(), false);
+    assert.deepEqual(await readdir(f.root), []);
+  } finally { await workspace.close(); await rm(f.root, { recursive: true, force: true }); await rm(moved, { recursive: true, force: true }); }
 });

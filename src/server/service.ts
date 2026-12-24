@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { resolve, relative } from 'node:path';
-import { createReadStream, existsSync } from 'node:fs';
+import { createReadStream } from 'node:fs';
 import { scanMaterials } from './materials';
 import { AssetStore, AssetError } from '../assets/store';
 import { handleAssetRequest } from './assets-http';
@@ -164,7 +164,7 @@ export async function prepareOpenDocService(options: { root: string; production:
         json(res, { error: readOnly.message, code: readOnlyCode, readOnly }, 403); return;
       }
       // A workspace that was moved, or whose drive is gone: a write here would start a second one at its old path.
-      if (!['GET', 'HEAD'].includes(req.method ?? 'GET') && !existsSync(root)) { json(res, { error: 'The workspace folder is no longer there, so nothing was saved. Put it back, or choose another workspace.' }, 503); return; }
+      if (!['GET', 'HEAD'].includes(req.method ?? 'GET') && !workspace.present()) { json(res, { error: 'The workspace folder is no longer there, so nothing was saved. Put it back, or choose another workspace.' }, 503); return; }
       if (req.method === 'GET' && url.pathname === '/api/session') { json(res, readOnly ? { token, readOnly } : { token }); return; }
       if (req.method === 'GET' && url.pathname === '/api/guides') { json(res, await readGuide(root, url.searchParams.get('path'))); return; }
       if (await handlePacksRequest(root, req, res, url, json, body, () => workspace.changed(), packHooks)) return;

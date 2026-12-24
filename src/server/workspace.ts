@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import { existsSync } from 'node:fs';
 import { access, readdir, rm } from 'node:fs/promises';
 import { relative, resolve, sep } from 'node:path';
 import { renderOnce, validId, documentEntry } from './render';
@@ -35,7 +36,10 @@ export class Workspace extends EventEmitter {
   /** Looks at the folder that are going on. Each may end with a write of the context, so closing waits for them. */
   private looking = 0;
   private closed = false;
-  constructor(public root: string, public timeoutMs = 30_000, public graceMs = rewriteGraceMs) { super(); }
+  private hadManifest: boolean;
+  constructor(public root: string, public timeoutMs = 30_000, public graceMs = rewriteGraceMs) { super(); this.hadManifest = existsSync(resolve(root, 'package.json')); }
+  /** Still the folder that was opened? A drive that is taken out can leave the folder it was mounted on, empty. */
+  present() { return existsSync(this.root) && (!this.hadManifest || existsSync(resolve(this.root, 'package.json'))); }
   list() { return [...this.states.values()].sort((a, b) => documentName(a).localeCompare(documentName(b))); }
   async discover() {
     this.looking++;
@@ -234,6 +238,7 @@ export class Workspace extends EventEmitter {
         choices => ({ file: `themes/${themeId}/assets.json`, choices, appliesTo: 'new-documents' }),
         error => ({ file: `themes/${themeId}/assets.json`, error: (error as Error).message, appliesTo: 'new-documents' }),
       ) : undefined;
+      if (!this.present() && existsSync(this.root)) return;
       const current = resolve(await runtimeFolder(this.root), 'current.json');
       await atomicWrite(current, JSON.stringify({
         ...this.context, updatedAt: new Date().toISOString(),

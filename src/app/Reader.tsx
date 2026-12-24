@@ -25,6 +25,7 @@ import { ExportMenu } from "./ExportMenu";
 import { getBlock, documentFormat, documentName, type Comment, type CommentTarget, type DocumentState } from "../shared/types";
 import { PageNumberInput } from "./PageNumberInput";
 import { useWheelZoom, zoomItems } from "./readerZoom";
+import { useReaderPlace } from "./readerPlace";
 import { FixWithAgent } from "./FixWithAgent";
 import { commentDraftKey, componentCommentDraftKey, multiCommentDraftKey, commentDrafts, type CommentDrafts } from "./commentDrafts";
 import { commentBlockIds, commentPlaces, selectionsByPlace } from "./commentPlaces";
@@ -192,6 +193,8 @@ export function Reader({
       ? Math.max(120, Math.min(availableWidth - pageGutter * 2, 920))
       : 595.28 * Number(zoom);
   useWheelZoom(scroll, width / (pages[0]?.width ?? 595.28), setZoom);
+  // "Fit width" follows the room there is; a chosen size follows only the choice.
+  useReaderPlace(scroll, zoom === "fit" ? width : zoom);
   const safePage = Math.min(page, pages.length || 1);
   const pageWidth = (index: number) => zoom === "fit" ? width : (pages[index]?.width ?? 595.28) * Number(zoom);
   const widestPage = zoom === "fit" ? width : Math.max(...pages.map((item) => item.width), 595.28) * Number(zoom);

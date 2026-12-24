@@ -159,7 +159,7 @@ export function ExportMenu({ state, connected, ready, unsaved, saving, correctio
       </div>
       </form>
       {result && <div className="ui-menu-group">
-        <Button ref={showFile} className="ui-menu-item" onClick={() => void reveal()} disabled={busy || !connected}><Icon name="folder" size={16} />Show in folder</Button>
+        <Button ref={showFile} className="ui-menu-item" onClick={() => void reveal()} disabled={busy || !connected} focusableWhenDisabled={busy}><Icon name="folder" size={16} />Show in folder</Button>
         <a className="ui-menu-item" href={`/api/exports/${result.id}/download`} download={result.filename} onClick={() => setNotice(desktopBridge() ? '' : 'Download requested. Your browser handles where the copy is saved.')}><Icon name="download" size={16} />Download a copy</a>
         {canCopy && <Button className="ui-menu-item" onClick={() => void copy()} disabled={busy || !connected} focusableWhenDisabled={copying}><Icon name="copy" size={16} />Copy to clipboard</Button>}
         {/* After a PowerPoint, Print… stays, as it was before saving: it prints the slides from a PDF. */}

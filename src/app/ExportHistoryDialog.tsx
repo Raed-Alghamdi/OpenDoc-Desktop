@@ -60,7 +60,11 @@ export function ExportHistoryDialog({ document, connected, onClose }: { document
       // A file that went missing shows as such in the list too.
       if (action === 'reveal') await refresh();
       setError((failure as Error).message);
-    } finally { working.current = false; setBusy(null); }
+    } finally {
+      working.current = false; setBusy(null);
+      // The row's buttons are disabled meanwhile, which drops the keyboard: back to the first that works, Delete for a file that has gone.
+      if (action === 'reveal') requestAnimationFrame(() => window.document.querySelector<HTMLElement>(`[data-export="${entry.id}"] .export-history-actions button:not(:disabled)`)?.focus({ preventScroll: true }));
+    }
   }
   return <Dialog.Root open={!!document} onOpenChange={open => { if (!open && !working.current) onClose(); }}>
     <Dialog.Portal><Dialog.Backdrop className="ui-dialog-backdrop" /><Dialog.Popup className="help-dialog export-history-dialog">
@@ -71,7 +75,7 @@ export function ExportHistoryDialog({ document, connected, onClose }: { document
       {error && <p className="field-error" role="alert">{error}</p>}
       <div className="export-history-content" aria-busy={loading || !!busy}>
         {!entries.length && !loading && !error && connected && <div className="export-history-empty"><Icon name="document" size={34} /><strong>No exports yet</strong><p>Export this document and it will appear here.</p></div>}
-        {!!entries.length && <ul className="export-history-list">{entries.map(entry => <li key={entry.id} className={`export-history-row${entry.available ? '' : ' unavailable'}`}>
+        {!!entries.length && <ul className="export-history-list">{entries.map(entry => <li key={entry.id} data-export={entry.id} className={`export-history-row${entry.available ? '' : ' unavailable'}`}>
           <span className="export-history-paper" aria-hidden="true"><Icon name="document" size={24} /><span>{(entry.format ?? 'pdf').toUpperCase()}</span></span>
           <div className="export-history-details">
             {entry.available ? <a href={`/api/exports/${entry.id}/open`} target="_blank" rel="noreferrer" title={`Open ${entry.filename}`}>{entry.filename}</a> : <strong>{entry.filename}</strong>}

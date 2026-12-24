@@ -31,7 +31,26 @@ test('the app does not speak of a browser after "Download a copy", and says when
   await page.getByRole('button', { name: 'Show in folder' }).click();
   await expect(page.locator('.export-dropdown').getByRole('alert')).toHaveText('This exported file is no longer available. Export a new copy.');
   expect((await nativeCalls(app)).folders).toEqual([]);
+  // The button is disabled while it looks; the keyboard stays on it.
+  await expect(page.getByRole('button', { name: 'Show in folder' })).toBeFocused();
   await page.keyboard.press('Escape');
+});
+
+test('in Previous exports, a file found to be gone leaves the keyboard on its Delete button', async () => {
+  await page.getByRole('button', { name: 'Export document' }).click();
+  await page.getByRole('button', { name: 'Save PDF' }).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Export document' }).click();
+  await page.getByRole('button', { name: 'Previous exports' }).click();
+  const show = page.getByRole('dialog').getByRole('button', { name: /^Show in folder:/ }).first();
+  await expect(show).toBeEnabled();
+  await rm(`${workspace}/output/Welcome to OpenDoc.pdf`);
+  await show.focus();
+  await page.keyboard.press('Enter');
+  await expect(show).toBeDisabled();
+  await expect(page.getByRole('dialog').getByRole('button', { name: /^Delete export:/ }).first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
 test('a selection that cannot be shared is sent once more, then said in one line that goes away when it works again', async () => {

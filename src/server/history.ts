@@ -300,15 +300,19 @@ export class HistoryStore {
 
   async prune(id: string) { return this.lock(id, () => this.pruneLocked(id)); }
 
-  /** Remove versions older than the retention period, always keeping the latest one, then unreferenced blobs. */
+  /**
+   * Remove versions that a newer one replaced longer ago than the retention period, then unreferenced blobs. Until it is
+   * replaced a version is what the document says, so its own age does not count: the wording that the first change in
+   * months replaces is the one worth going back to. The latest version always stays.
+   */
   private async pruneLocked(id: string) {
     const { folder, records, damaged } = await this.manifests(id);
     const cutoff = this.now() - this.retentionDays * 86_400_000;
-    const latest = records.at(-1);
     const kept = new Set<string>();
     let removed = 0;
-    for (const item of records) {
-      if (item !== latest && Date.parse(item.record.at) < cutoff) {
+    for (const [index, item] of records.entries()) {
+      const newer = records[index + 1];
+      if (newer && Date.parse(newer.record.at) < cutoff) {
         for (const name of item.names) await rm(resolve(folder, name), { force: true });
         removed++;
       } else for (const file of Object.values(item.record.files)) kept.add(file.hash);

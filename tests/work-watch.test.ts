@@ -33,6 +33,21 @@ test('a document asked for is ready when it settles, not when its folder appears
   assert.deepEqual(titles(watch, start + 100 * quietMs), [], 'said once, though the card stays a while');
 });
 
+test('a new document under the ID of a deleted one is ready in its own time', () => {
+  const watch = away();
+  watch.update([doc('report')], start);
+  watch.expect('report');
+  assert.deepEqual(titles(watch, start + quietMs), ['Report is ready']);
+  watch.takeSettled();
+  watch.update([], start + 2 * quietMs);
+  const again = start + 3 * quietMs;
+  watch.update([doc('report', { updatedAt: '2026-10-02T09:06:00Z' })], again);
+  watch.expect('report');
+  assert.deepEqual(titles(watch, again), [], 'the agent is still at it');
+  assert.deepEqual(titles(watch, again + quietMs), ['Report is ready']);
+  assert.deepEqual(watch.takeSettled(), ['report']);
+});
+
 test('the final status says it at once, and a draft gets longer before quiet counts', () => {
   const watch = away();
   watch.update([doc('report', { draft: true }), doc('deck')], start);

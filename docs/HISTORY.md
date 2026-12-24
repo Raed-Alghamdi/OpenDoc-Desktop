@@ -74,6 +74,6 @@ History lives in `documents/<id>/.history/`:
 
 A version of the welcome document whose `index.tsx` changed adds about 8 KB: a 6 KB compressed source and a 2 KB manifest. A restore back to earlier wording usually adds only the manifest.
 
-Because manifests are never rewritten, two synced computers do not edit the same file. Sync conflict copies of a manifest are recognised by the version ID inside them, and a partially synced manifest is skipped until it is complete. Versions older than 90 days are removed when a version is recorded and when OpenDoc starts; the latest version is always kept. Compressed sources no longer used by any version are then removed, unless a manifest is still incomplete.
+Because manifests are never rewritten, two synced computers do not edit the same file. Sync conflict copies of a manifest are recognised by the version ID inside them, and a partially synced manifest is skipped until it is complete. A version is removed 90 days after a newer one replaced it, when a version is recorded or OpenDoc starts, so you can go back to any wording the document had in the last 90 days, however old that wording is. The latest version is always kept. Compressed sources no longer used by any version are then removed, unless a manifest is still incomplete.
 
 The `.history` folder is ignored by the renderer, the file watcher, exports, the media library, and packaging. Duplicating a document starts a new history; deleting it moves its history to the recovery folder with the rest of the document. Do not edit or delete history files by hand.

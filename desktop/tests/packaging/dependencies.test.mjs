@@ -20,3 +20,7 @@ test('each package requires the libraries the app needs to start, and pkexec for
 test('the rpm owns its folder in /opt, so removing it leaves no empty folders behind', () => {
   assert.ok(config.rpm.fpm.includes('--directories=/opt/opendoc-desktop'));
 });
+
+test('the rpm is written in format 4, also by rpm 6, whose own format older systems read only with limits', () => {
+  assert.ok(config.rpm.fpm.includes('--rpm-rpmbuild-define=_rpmformat 4'), 'as one string: fpm takes it as one argument');
+});

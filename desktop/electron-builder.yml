@@ -119,6 +119,8 @@ rpm:
     - --directories=/opt/opendoc-desktop
     # Makes the `opendoc-desktop` link again after an update, which the old package's removal script takes away.
     - --rpm-posttrans=resources/rpm-posttrans.sh
+    # rpm 6 (GitHub's machine) writes packages of format 6 unless told, which older systems read only with limits.
+    - --rpm-rpmbuild-define=_rpmformat 4
     - resources/icons/opendoc-desktop.svg=/usr/share/icons/hicolor/scalable/apps/opendoc-desktop.svg
     - resources/icons/opendoc-desktop-symbolic.svg=/usr/share/icons/hicolor/symbolic/apps/opendoc-desktop-symbolic.svg
     - resources/cli/opendoc=/usr/bin/opendoc

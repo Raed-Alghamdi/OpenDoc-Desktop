@@ -131,8 +131,9 @@ test.describe.serial('unsaved edits across a lost session', () => {
   const makeFolderAgain = async () => {
     const made = () => page.evaluate(async () => (await (await fetch('/api/documents')).json()).find(item => item.id === 'document')?.made);
     const folder = join(workspace, 'documents', 'document'), before = await made();
-    await cp(folder, join(workspace, 'again'), { recursive: true });
-    await rm(folder, { recursive: true });
+    // The service may be drawing the page, which puts a file into the folder for a moment (watch.ts leaves the same names out).
+    await cp(folder, join(workspace, 'again'), { recursive: true, filter: source => !/\.forme-render-|\.tmp$/.test(source) });
+    await rm(folder, { recursive: true, maxRetries: 5 });
     await rename(join(workspace, 'again'), folder);
     return waitFor(async () => { const now = await made(); return now && now !== before && now; }, { what: 'the new folder' });
   };

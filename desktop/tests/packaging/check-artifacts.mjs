@@ -118,6 +118,8 @@ check('rpm', () => {
   }
   assert.equal(field(text, 'Version'), version);
   assert.equal(field(text, 'Release'), build);
+  // A package of format 6 asks for this even when its files are small. In format 4 only one with a file over 4 GB does, and ours has none.
+  assert.doesNotMatch(tool('rpm', ['-qp', '--requires', path.join(dist, name)]), /^rpmlib\(LargeFiles\)/m, 'the package has format 6, which older systems read only with limits: see rpm.fpm in electron-builder.yml');
   const listing = tool('rpm', ['-qlp', path.join(dist, name)]);
   assertIcons(listing);
   assertIntegrations(listing);

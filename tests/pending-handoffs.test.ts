@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { belongsHere, briefExcerpt, filteredHandoffs, forgetDocument, ignoreDocument, handoffLifetime, markSettled, parseHandoffs, pendingHandoffs, savePendingHandoffs, readyLifetime, reconcileHandoffs, visibleHandoffs, type PendingHandoff } from '../src/app/pendingHandoffStore';
+import { belongsHere, briefExcerpt, filteredHandoffs, forgetDocument, ignoreDocument, handoffLifetime, markSettled, parseHandoffs, pendingHandoffs, savePendingHandoffs, readyLifetime, reconcileHandoffs, recordHandoff, visibleHandoffs, type HandoffDocument, type PendingHandoff } from '../src/app/pendingHandoffStore';
 
 const start = Date.UTC(2026, 9, 2, 9);
 const workspace = [
@@ -128,26 +128,35 @@ test('a finished document turns its own card once, and the card keeps that throu
 
 test('a new document with the ID of a deleted one answers a card that waits; one brought back does not', () => {
   const card: PendingHandoff = { id: 'h', copiedAt: 0, format: 'document', brief: '', prompt: '', knownIds: ['welcome', 'document'] };
-  const listed = (ids: string[]) => {
-    const { handoffs, resolved } = reconcileHandoffs(pendingHandoffs(), ids.map(id => ({ id })), 1);
+  const listed = (...documents: HandoffDocument[]) => {
+    const { handoffs, resolved } = reconcileHandoffs(pendingHandoffs(), documents, 1);
     savePendingHandoffs(handoffs);
+    assert.equal(handoffs.length, 1, 'The card stays.');
     return resolved.map(item => item.documentId);
   };
+  const welcome = { id: 'welcome', made: 1 }, first = { id: 'document', made: 5 }, second = { id: 'document', made: 9 };
   savePendingHandoffs([card]);
-  forgetDocument('document');
-  // A list that has not caught up, in this tab or another, must not take the deleted one for the answer.
-  assert.deepEqual(listed(['welcome', 'document']), []);
-  assert.deepEqual(listed(['welcome']), []);
-  assert.deepEqual(listed(['welcome', 'document']), ['document']);
+  forgetDocument(first);
+  // Another tab may not have caught up yet: the list goes to and fro, and the deleted one is never the answer.
+  for (const list of [[welcome, first], [welcome], [welcome, first]]) assert.deepEqual(listed(...list), []);
+  recordHandoff({ ...card, prompt: 'copied again' });
+  assert.deepEqual(listed(welcome, second), ['document']);
   savePendingHandoffs([card]);
-  forgetDocument('document');
-  ignoreDocument('document'); // Undo, before the list was ever without it.
-  assert.deepEqual(listed(['welcome']), []);
-  assert.deepEqual(listed(['welcome', 'document']), []);
+  forgetDocument(first);
+  listed(welcome);
+  ignoreDocument('document'); // Undo, or restored from Trash later: also when its files were put into a new folder.
+  assert.deepEqual(listed(welcome, first), []);
+  assert.deepEqual(listed(welcome, second), []);
+  // Where the time is not known, the ID stays known.
   savePendingHandoffs([card]);
-  forgetDocument('document');
-  listed(['welcome']);
-  ignoreDocument('document'); // Restored from Trash later.
-  assert.deepEqual(listed(['welcome', 'document']), []);
+  forgetDocument({ id: 'document' });
+  assert.deepEqual(listed(welcome, { id: 'document' }), []);
+  savePendingHandoffs([]);
+});
+
+test('a card still belongs to a workspace whose documents were all deleted since', () => {
+  savePendingHandoffs([{ id: 'h', copiedAt: 0, format: 'document', brief: '', prompt: '', knownIds: ['document'] }]);
+  forgetDocument({ id: 'document', made: 5 });
+  assert.deepEqual(reconcileHandoffs(pendingHandoffs(), [{ id: 'report', made: 9 }], 1).resolved.map(item => item.documentId), ['report']);
   savePendingHandoffs([]);
 });

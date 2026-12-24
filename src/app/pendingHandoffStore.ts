@@ -26,8 +26,8 @@ export interface PendingHandoff {
   prompt: string;
   /** Every document ID in the workspace when the prompt was copied; anything else is new. */
   knownIds: string[];
-  /** Known documents deleted since: each leaves `knownIds` once the list is without it, as the agent may use its ID again. */
-  deletedIds?: string[];
+  /** Known documents deleted since, and when each was made: the agent may use the ID again, for one made at another time. */
+  deleted?: Record<string, number>;
   /** The document that answered it, and when that appeared: the agent has started. */
   documentId?: string;
   resolvedAt?: number;
@@ -38,7 +38,7 @@ export interface PendingHandoff {
   settledAt?: number;
 }
 
-export type HandoffDocument = { id: string; projectId?: string | null; format?: DocumentFormat };
+export type HandoffDocument = { id: string; projectId?: string | null; format?: DocumentFormat; made?: number };
 
 const formatOf = (document: HandoffDocument): DocumentFormat => document.format ?? 'document';
 
@@ -47,8 +47,9 @@ const formatOf = (document: HandoffDocument): DocumentFormat => document.format 
  * port. A handoff whose snapshot shares no document with this workspace belongs to that other one.
  */
 export function belongsHere(handoff: PendingHandoff, ids: ReadonlySet<string>) {
-  return !handoff.knownIds.length || !ids.size || handoff.knownIds.some(id => ids.has(id));
+  return !ids.size || handoff.knownIds.every(id => deletedMade(handoff, id)) || handoff.knownIds.some(id => ids.has(id));
 }
+const deletedMade = ({ deleted }: PendingHandoff, id: string) => deleted && Object.hasOwn(deleted, id) ? deleted[id] : undefined;
 
 /**
  * Matches waiting handoffs to new documents and drops expired, finished, or orphaned ones.
@@ -66,12 +67,6 @@ export function reconcileHandoffs(handoffs: readonly PendingHandoff[], documents
     if (!live) changed = true;
     return live;
   });
-  kept.forEach((handoff, index) => {
-    const gone = handoff.deletedIds?.filter(id => !ids.has(id)) ?? [];
-    if (!gone.length || handoff.documentId || !belongsHere(handoff, ids)) return;
-    kept[index] = { ...handoff, knownIds: handoff.knownIds.filter(id => !gone.includes(id)), deletedIds: handoff.deletedIds!.filter(id => !gone.includes(id)) };
-    changed = true;
-  });
   const claimed = new Set(kept.flatMap(handoff => handoff.documentId ? [handoff.documentId] : []));
   const waiting = kept.filter(handoff => !handoff.documentId && belongsHere(handoff, ids)).sort((a, b) => a.copiedAt - b.copiedAt);
   const answers = new Map<string, string>();
@@ -79,7 +74,9 @@ export function reconcileHandoffs(handoffs: readonly PendingHandoff[], documents
     for (const handoff of waiting) {
       if (answers.has(handoff.id)) continue;
       const known = new Set(handoff.knownIds);
-      const match = documents.find(document => !known.has(document.id) && !claimed.has(document.id)
+      // A list that is behind, in this tab or another, still has the deleted one: that is not the answer.
+      const reused = ({ id, made }: HandoffDocument) => { const before = deletedMade(handoff, id); return Boolean(before && made && made !== before); };
+      const match = documents.find(document => (!known.has(document.id) || reused(document)) && !claimed.has(document.id)
         && (!handoff.projectId || document.projectId === handoff.projectId)
         && (!sameFormat || formatOf(document) === handoff.format));
       if (match) { answers.set(handoff.id, match.id); claimed.add(match.id); }
@@ -178,7 +175,7 @@ export function recordHandoff(handoff: PendingHandoff) {
   const existing = current.find(item => item.id === handoff.id);
   // A second copy keeps the first snapshot, so work that started after the first copy still counts.
   // Once answered, copying again starts a new wait.
-  const next = existing && !existing.documentId ? { ...handoff, copiedAt: existing.copiedAt, knownIds: existing.knownIds, documentId: existing.documentId, resolvedAt: existing.resolvedAt } : handoff;
+  const next = existing && !existing.documentId ? { ...handoff, copiedAt: existing.copiedAt, knownIds: existing.knownIds, deleted: existing.deleted, documentId: existing.documentId, resolvedAt: existing.resolvedAt } : handoff;
   savePendingHandoffs([next, ...current.filter(item => item.id !== handoff.id)]);
 }
 
@@ -201,17 +198,18 @@ export function markSettled(documentIds: readonly string[], ids: ReadonlySet<str
 /** Work OpenDoc itself adds, such as a duplicate or a restored document, is not the agent's answer. */
 export function ignoreDocument(id: string) {
   const current = pendingHandoffs();
-  const done = (item: PendingHandoff) => item.documentId || (item.knownIds.includes(id) && !item.deletedIds?.includes(id));
+  const done = (item: PendingHandoff) => item.documentId || (item.knownIds.includes(id) && !deletedMade(item, id));
   if (current.every(done)) return;
-  savePendingHandoffs(current.map(item => done(item) ? item : { ...item, knownIds: [...new Set([...item.knownIds, id])], deletedIds: item.deletedIds?.filter(other => other !== id) }));
+  savePendingHandoffs(current.map(item => {
+    if (done(item)) return item;
+    const { [id]: _, ...deleted } = item.deleted ?? {};
+    return { ...item, knownIds: [...new Set([...item.knownIds, id])], deleted };
+  }));
 }
 
-/**
- * A document was deleted here. It is only noted: this page, or another tab, may still list it, and would take it for the
- * agent's answer if its ID were simply no longer known.
- */
-export function forgetDocument(id: string) {
+/** A document was deleted here, and the agent may use its ID again. Where nobody knows when it was made, its ID stays known. */
+export function forgetDocument({ id, made }: Pick<HandoffDocument, 'id' | 'made'>) {
   const current = pendingHandoffs();
   const waits = (item: PendingHandoff) => !item.documentId && item.knownIds.includes(id);
-  if (current.some(waits)) savePendingHandoffs(current.map(item => waits(item) ? { ...item, deletedIds: [...new Set([...item.deletedIds ?? [], id])] } : item));
+  if (made && current.some(waits)) savePendingHandoffs(current.map(item => waits(item) ? { ...item, deleted: { ...item.deleted, [id]: made } } : item));
 }

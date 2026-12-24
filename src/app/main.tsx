@@ -331,7 +331,7 @@ function App() {
   useEffect(() => { const desktop = desktopBridge(); return desktop && connectCommands(desktop); }, []);
   // Copied creation prompts wait in this browser until their document appears in the workspace.
   const handoffs = useSyncExternalStore(subscribePendingHandoffs, pendingHandoffs, () => []);
-  const handoffDocuments = useMemo(() => documents.map(document => ({ id: document.id, projectId: document.projectId, format: documentFormat(document) })), [documents]);
+  const handoffDocuments = useMemo(() => documents.map(document => ({ id: document.id, projectId: document.projectId, format: documentFormat(document), made: document.made })), [documents]);
   const [handoffClock, setHandoffClock] = useState(Date.now);
   // Cards show their age and expire; the clock only runs while there is something to show.
   useEffect(() => {
@@ -438,7 +438,7 @@ function App() {
       setDocuments(previous => previous.map(document => document.id === id ? { ...document, name } : document)); void refresh();
     }} onDeleted={(document, restoreId) => {
       setDocuments(previous => previous.filter(item => item.id !== document.id));
-      forgetDocument(document.id);
+      forgetDocument(document);
       if (current.view === 'document' && current.id === document.id) go(document.projectId ? `project/${document.projectId}` : documentFormat(document) === 'presentation' ? 'presentations' : 'library');
       void refresh();
       notifications.success(`${documentName(document)} deleted`, { label: 'Undo', onClick: async () => {

@@ -3,7 +3,7 @@
 // File contents are compared, not messages.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { chmod, lstat, mkdir, readFile, readdir, readlink, realpath, rm, symlink, truncate, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, readFile, readdir, readlink, realpath, rm, symlink, truncate, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { createBackup, inspectBackups, listBackups, planRestore, recoverRestore, restoreBackup } from '../../../src/main/workspace/backup.mjs';
@@ -198,19 +198,24 @@ test('the files, the workspace format and the record move together: a kill at ev
   }
 });
 
-test('a document the restore brings back lists its own exports again, not those of a later one with its ID', async () => {
+test('a document the restore brings back lists its own exports, and none of a later one with its ID', async () => {
   const { base, root, dataDir } = await fixture();
   const id = n => `0000000${n}-0000-4000-8000-000000000000`;
-  const record = (n, documentId, trash) => put(root, `.opendoc/exports/${id(n)}.json`, JSON.stringify({ id: id(n), documentId, trash }));
+  const record = (n, documentId, trash, createdAt = after(-9)) => put(root, `.opendoc/exports/${id(n)}.json`, JSON.stringify({ id: id(n), documentId, trash, createdAt: createdAt.toISOString() }));
   const deleted = (n, documentId, at) => put(root, `.opendoc/trash/${id(n)}/receipt.json`, JSON.stringify({ id: documentId, deletedAt: at.toISOString() }));
   const hidden = n => readFile(join(root, `.opendoc/exports/${id(n)}.json`), 'utf8').then(text => JSON.parse(text).trash ?? null);
   const after = minutes => new Date(when.getTime() + minutes * 60_000);
-  for (const name of ['report', 'old']) await put(root, `documents/${name}/index.tsx`, document(name));
+  for (const name of ['report', 'old', 'memo']) await put(root, `documents/${name}/index.tsx`, document(name));
   const backup = await createBackup({ root, dataDir, from: '0.6.1', to: '0.6.1', now: when });
   await rm(join(root, 'documents', 'report'), { recursive: true });
   // Its own, then a second document with the ID, made and deleted after the backup.
   await deleted(1, 'report', after(1)); await record(1, 'report', id(1));
-  await deleted(2, 'report', after(2)); await record(2, 'report', id(2));
+  await deleted(2, 'report', after(3)); await record(2, 'report', id(2), after(2));
+  // A third one that is there now: the restore takes its place, and its exports are listed no more.
+  await record(6, 'report', undefined, after(4));
+  // `memo` was removed by hand, and its next one's creation marked its exports. Marked earlier: of a document before the backup's.
+  const byHand = async (n, createdAt, markedAt) => { await record(n, 'memo', id(9), createdAt); await utimes(join(root, `.opendoc/exports/${id(n)}.json`), markedAt, markedAt); };
+  await byHand(7, after(-5), after(1)); await byHand(8, after(-5), after(-2)); await byHand(9, after(2), after(3));
   // Deleted before the backup: what the backup holds under `old` is another document.
   await deleted(3, 'old', after(-1)); await record(3, 'old', id(3));
   // Deleted since, and not in the backup.
@@ -220,6 +225,8 @@ test('a document the restore brings back lists its own exports again, not those 
   await symlink(outside, join(root, `.opendoc/exports/${id(5)}.json`));
   await restoreWorkspace({ root, dataDir, name: backup.name, workspaceFormat: 1 });
   assert.deepEqual([await hidden(1), await hidden(2), await hidden(3), await hidden(4)], [null, id(2), id(3), id(4)]);
+  assert.match(await hidden(6), /^[0-9a-f-]{36}$/);
+  assert.deepEqual([await hidden(7), await hidden(8), await hidden(9)], [null, id(9), id(9)]);
   assert.equal(JSON.parse(await readFile(outside, 'utf8')).trash, id(1), 'Never through a link.');
 });
 

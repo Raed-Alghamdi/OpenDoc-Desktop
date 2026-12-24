@@ -7,6 +7,7 @@
 // it is there the workspace is never upgraded without asking, whatever the config says; it goes when the workspace is on the
 // app's version again. It is kept with the workspace and not in config.json: it describes these files, it must change in the
 // same all-or-nothing step as they do, and it goes wherever the folder goes.
+import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile, readdir, realpath, rm, rmdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { backupManifest, isMetadata, planRestore, putText, readWorkspaceId, recoverRestore, restoreBackup } from './backup.mjs';
@@ -237,9 +238,9 @@ export async function inspectTarget(path, { manifest, backupRoot, appVersion, wo
 // ---------- the act
 
 /**
- * Deleting a document hides its list of exports (src/server/exports.ts) in `.opendoc`, which no backup holds, so one that a
- * restore brings back would have none. The mark goes for the first document deleted under an ID since the backup was made,
- * which is the one the backup holds. Later ones with that ID keep theirs.
+ * Whose exports a document lists is kept in `.opendoc` (src/server/exports.ts), which no backup holds: a deleted document's are
+ * marked. After a restore a document lists those of the one the backup holds, which is the first that went under its ID since:
+ * to Trash, or by hand, and then the next one's creation left a mark that no entry of Trash has. A later one's are marked now.
  */
 async function showExportsAgain(root, since) {
   const exports = join(root, '.opendoc', 'exports'), trash = join(root, '.opendoc', 'trash');
@@ -252,10 +253,15 @@ async function showExportsAgain(root, since) {
     const gone = await is(dirname(file), 'isDirectory') && await is(file, 'isFile') ? await json(file) : null;
     if (Date.parse(gone?.deletedAt) > Date.parse(since) && !(first.get(gone.id)?.at < gone.deletedAt)) first.set(gone.id, { at: gone.deletedAt, entry });
   }
+  const before = Date.parse(since);
   for (const name of await readdir(exports)) {
     const file = join(exports, name);
     const record = /^[0-9a-f-]{36}\.json$/.test(name) && await is(file, 'isFile') ? await json(file) : null;
-    if (record?.trash && record.trash === first.get(record.documentId)?.entry && await is(join(root, 'documents', record.documentId), 'isDirectory')) await putText(file, JSON.stringify({ ...record, trash: undefined }));
+    if (!record || !await is(join(root, 'documents', String(record.documentId)), 'isDirectory')) continue;
+    const gone = first.get(record.documentId);
+    const byHand = record.trash && !await is(join(trash, String(record.trash)), 'isDirectory') && Date.parse(record.createdAt) < before && (await lstat(file)).mtimeMs > before;
+    if (record.trash && (record.trash === gone?.entry || byHand)) await putText(file, JSON.stringify({ ...record, trash: undefined }));
+    if (!record.trash && gone && Date.parse(record.createdAt) > Date.parse(gone.at)) await putText(file, JSON.stringify({ ...record, trash: randomUUID() }));
   }
 }
 

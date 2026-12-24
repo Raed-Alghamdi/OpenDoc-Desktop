@@ -183,3 +183,22 @@ test('the Mac app menu names the app OpenDoc Desktop, not the process name Elect
   assert.equal(labels.hide, 'Hide OpenDoc Desktop');
   assert.equal(labels.quit, 'Quit OpenDoc Desktop');
 });
+
+test('Settings’ Repair writes an AppImage’s command again, says what is left to do, and leaves another program’s file alone', async () => {
+  const { home, tool, env } = await setup();
+  const command = join(home, '.local', 'bin', 'opendoc');
+  assert.equal(tool.installable, true);
+  let result = await tool.repair();
+  assert.equal(result.ok, true);
+  assert.match(result.message, /not on your PATH/);
+  assert.match(await readFile(command, 'utf8'), /opendoc-desktop agent command/);
+  env.PATH = `${join(home, '.local', 'bin')}:/usr/bin:/bin`;
+  assert.match((await tool.repair()).message, /The command is written/);
+  await writeFile(command, '#!/bin/sh\necho mine\n');
+  result = await tool.repair();
+  assert.equal(result.ok, false);
+  assert.match(result.message, /left as it is/);
+  assert.equal(await readFile(command, 'utf8'), '#!/bin/sh\necho mine\n');
+  const packaged = await setup({ env: { APPIMAGE: '' } });
+  assert.equal(packaged.tool.installable, false);
+});

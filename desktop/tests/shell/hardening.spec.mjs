@@ -43,6 +43,7 @@ test.describe.serial('hardening', () => {
       agentApps: 'function',
       sendToAgent: 'function',
       connectAiApps: 'function',
+      openSettings: 'function',
       notify: 'function',
       onOpenDocument: 'function',
       printFile: 'function',

@@ -29,3 +29,18 @@ test('Report a Problem and Show Log are in Help, with or without a workspace, an
   }
   assert.deepEqual(calls, ['report', 'log', 'report', 'log']);
 });
+
+test('Settings is after About in the app menu on a Mac and at the end of Edit on Linux, with or without a workspace', () => {
+  const calls = [];
+  const actions = { settings: () => calls.push('settings') };
+  for (const workspaceOpen of [true, false]) {
+    const edit = menu('Edit', { actions, workspaceOpen });
+    assert.deepEqual([edit.at(-2).type, edit.at(-1).label, edit.at(-1).accelerator, edit.at(-1).enabled], ['separator', 'Settings…', 'CmdOrCtrl+,', undefined]);
+    const macApp = menu('OpenDoc Desktop', { platform: 'darwin', actions, workspaceOpen });
+    assert.deepEqual(macApp.slice(0, 3).map(item => item.label ?? item.type), ['About OpenDoc Desktop', 'separator', 'Settings…']);
+    assert.ok(!menu('Edit', { platform: 'darwin', actions, workspaceOpen }).some(item => item.label === 'Settings…'));
+    edit.at(-1).click();
+    macApp[2].click();
+  }
+  assert.equal(calls.length, 4);
+});

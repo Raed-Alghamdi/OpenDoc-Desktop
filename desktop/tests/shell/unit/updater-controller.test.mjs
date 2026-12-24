@@ -857,3 +857,46 @@ test('the real AppImage class: install() ignored because quitAndInstallCalled is
   assert.equal(updater.installAtQuit(), false);
   assert.deepEqual(errors, []);
 });
+
+test('the Settings window’s check: the result comes back and no dialog opens, and the time is kept', async () => {
+  const none = await setup();
+  await none.controller.refresh();
+  await none.controller.idle();
+  assert.equal((await none.controller.check({ manual: true, quiet: true })).status, 'up-to-date');
+  await none.controller.idle();
+  assert.equal(none.shown.length, 0);
+  assert.ok((await none.config.read()).lastUpdateCheck);
+  none.controller.stop();
+
+  const found = await setup({ script: { check: downloadedUpdate() }, config: { checkForUpdates: false } });
+  await found.controller.refresh();
+  assert.equal((await found.controller.check({ manual: true, quiet: true })).status, 'downloaded');
+  await found.controller.idle();
+  assert.equal(found.shown.length, 0, 'the row offers the restart, so no box asks for it');
+  assert.deepEqual([found.controller.settingsState.ready, found.controller.settingsState.downloading], [{ label: '0.6.1, build 2', restart: true, atQuit: false }, null]);
+
+  const blocked = await setup({ script: { check: downloadedUpdate(), preflight: { ok: false, message: 'Not here.' } } });
+  await blocked.controller.refresh();
+  await blocked.controller.idle();
+  await blocked.controller.check({ manual: true, quiet: true });
+  assert.deepEqual(blocked.controller.settingsState.available, { label: '0.6.1, build 2', reason: 'Not here.' });
+  assert.equal(blocked.controller.openAvailable(), true);
+  assert.match(blocked.external.at(-1), /releases\/tag\/desktop-v0\.6\.1-2$/);
+  blocked.controller.stop();
+});
+
+test('a check that fails writes no time, and a refused update address is the Settings window’s answer too', async () => {
+  const broken = await setup({ script: { check: new Error('offline') } });
+  await broken.controller.refresh();
+  await broken.controller.idle();
+  const result = await broken.controller.check({ manual: true, quiet: true });
+  await broken.controller.idle();
+  assert.deepEqual([result.status, result.error.message, broken.shown.length, (await broken.config.read()).lastUpdateCheck], ['error', 'offline', 0, undefined]);
+  broken.controller.stop();
+
+  const refused = await setup({ config: { updateFeed: 'http://example.com/feed' } });
+  await refused.controller.refresh();
+  assert.equal((await refused.controller.check({ manual: true, quiet: true })).status, 'error');
+  assert.equal(refused.shown.length, 0);
+  refused.controller.stop();
+});

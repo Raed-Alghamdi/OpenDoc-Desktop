@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings</title>
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="shell.css">
+</head>
+<body>
+<main>
+  <header class="page-header">
+    <h1>Settings</h1>
+    <p class="lede">Changes are saved as you make them.</p>
+  </header>
+  <div id="problem" class="error" role="alert" hidden><p></p><div class="actions"><button id="reload" type="button">Try again</button></div></div>
+
+  <section class="section" aria-labelledby="h-appearance">
+    <h2 id="h-appearance">Appearance</h2>
+    <div class="rows">
+      <div class="row">
+        <div class="row-text"><span class="row-label">Light or dark</span><span class="row-description">For every window of the app. Documents keep their own colors.</span></div>
+        <div class="row-control">
+          <fieldset class="segmented" id="appearance" disabled>
+            <legend class="sr-only">Appearance</legend>
+            <label><input type="radio" name="appearance" value="system"><span>System</span></label>
+            <label><input type="radio" name="appearance" value="light"><span>Light</span></label>
+            <label><input type="radio" name="appearance" value="dark"><span>Dark</span></label>
+          </fieldset>
+        </div>
+        <div id="appearance-message" class="row-extra row-message" role="status"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="h-workspaces">
+    <h2 id="h-workspaces">Workspaces</h2>
+    <div class="rows">
+      <div class="row">
+        <div class="row-text"><span class="row-label">Workspace agents use</span><span class="row-description">When you ask an agent for a document without naming a workspace, it goes here.</span></div>
+        <div class="row-control">
+          <fieldset class="segmented" id="workspace-mode" disabled>
+            <legend class="sr-only">Workspace agents use</legend>
+            <label><input type="radio" name="workspace-mode" value="last"><span>Opened last</span></label>
+            <label><input type="radio" name="workspace-mode" value="pinned"><span>Always one</span></label>
+          </fieldset>
+        </div>
+        <div class="row-extra">
+          <p id="workspace-name" class="row-label"></p>
+          <p id="workspace-path" class="row-description mono"></p>
+          <p id="workspace-warning" class="notice" data-kind="warning" hidden></p>
+          <div id="workspace-choose" class="actions" hidden>
+            <select id="workspace-list" aria-label="Recent workspaces"></select>
+            <button id="workspace-folder" type="button">Choose folder&hellip;</button>
+          </div>
+        </div>
+        <div id="workspace-message" class="row-extra row-message" role="status"></div>
+      </div>
+      <div class="row">
+        <div class="row-text"><label class="row-label" for="upgrade">Upgrade without asking</label><span id="upgrade-description" class="row-description">When a workspace needs a newer version, it is upgraded as it opens. A backup is made first.</span></div>
+        <div class="row-control"><input id="upgrade" type="checkbox" role="switch" class="switch" aria-describedby="upgrade-description" disabled></div>
+        <div id="upgrade-message" class="row-extra row-message" role="status"></div>
+      </div>
+      <div class="row">
+        <div class="row-text"><span class="row-label">Backups</span><span id="backups-text" class="row-description"></span></div>
+        <div class="row-control"><button id="backups" type="button">Show backups</button></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="h-agents">
+    <h2 id="h-agents">Agents</h2>
+    <div class="rows">
+      <div class="row">
+        <div class="row-text"><span class="row-label">AI apps</span><span id="apps-text" class="row-description" role="status">Looking&hellip;</span></div>
+        <div class="row-control"><button id="apps" type="button" aria-label="Manage AI apps">Manage&hellip;</button></div>
+        <p class="row-extra hint">Before uninstalling OpenDoc Desktop, disconnect them here.</p>
+      </div>
+      <div class="row">
+        <div class="row-text"><span class="row-label">The <span class="mono">opendoc</span> command</span><span id="command-text" class="row-description" role="status">Looking&hellip;</span></div>
+        <div class="row-control">
+          <button id="command-action" type="button" hidden></button>
+          <button id="command-check" type="button" aria-label="Check the opendoc command again">Check again</button>
+        </div>
+        <div id="command-details" class="row-extra" hidden>
+          <p id="command-path" class="mono"></p>
+          <p id="command-advice" class="hint"></p>
+        </div>
+        <div id="command-message" class="row-extra row-message" role="status"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="h-notifications">
+    <h2 id="h-notifications">Notifications</h2>
+    <div class="rows">
+      <div class="row">
+        <div class="row-text"><label class="row-label" for="notifications">Show notifications</label><span id="notifications-description" class="row-description">Tells you when your work is ready while OpenDoc Desktop is in the background.</span></div>
+        <div class="row-control"><input id="notifications" type="checkbox" role="switch" class="switch" aria-describedby="notifications-description" disabled></div>
+        <div id="notifications-message" class="row-extra row-message" role="status"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="h-updates">
+    <h2 id="h-updates">Updates</h2>
+    <div class="rows">
+      <div class="row" id="automatic-row" hidden>
+        <div class="row-text"><label class="row-label" for="automatic">Check automatically</label><span id="automatic-description" class="row-description">At each start and once a day while the app is open.</span></div>
+        <div class="row-control"><input id="automatic" type="checkbox" role="switch" class="switch" aria-describedby="automatic-description" disabled></div>
+        <div id="automatic-message" class="row-extra row-message" role="status"></div>
+      </div>
+      <div class="row">
+        <div class="row-text"><span id="version" class="row-label"></span><span id="update-note" class="row-description"></span></div>
+        <div class="row-control">
+          <button id="release" type="button" hidden></button>
+          <button id="restart" type="button" class="primary" hidden>Restart to update</button>
+          <button id="check" type="button" hidden>Check now</button>
+        </div>
+        <div id="update-message" class="row-extra row-message" role="status"></div>
+      </div>
+    </div>
+  </section>
+</main>
+<script src="text.js"></script>
+<script src="settings.js"></script>
+</body>
+</html>

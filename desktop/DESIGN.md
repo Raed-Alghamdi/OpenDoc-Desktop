@@ -202,7 +202,7 @@ components:
 OpenDoc Desktop has one look, in two places.
 
 1. **The workspace UI** fills the main window. It is OpenDoc's own web interface (the upstream code in `src/app/`), loaded by the desktop app. Its tokens live in `src/app/colors.css`, `src/app/ui/ui.css` and `src/app/ui/fonts.css`. It is the reference: where the two differ, the app's windows change. Dialogs for exporting and importing design packs belong here too (`src/app/packs.css`, `src/app/PackDialogs.tsx`).
-2. **The app's windows** are the desktop package's own: the workspace chooser, the upgrade status and result, the crash page, the workspace backups list and "Connect your AI apps". They are plain HTML in `desktop/src/renderer/`, styled by `shell.css`, on a copy of the workspace's tokens and fonts.
+2. **The app's windows** are the desktop package's own: the workspace chooser, the upgrade status and result, the crash page, the workspace backups list, "Connect your AI apps" and Settings. They are plain HTML in `desktop/src/renderer/`, styled by `shell.css`, on a copy of the workspace's tokens and fonts.
 
 The copy exists because `src/app` is not inside the packaged app. `node desktop/scripts/shell-look.mjs` writes `tokens.css`, `fonts.css` and `fonts/` into `desktop/src/renderer/`; do not edit those files. `tests/shell/unit/shell-look.test.mjs` fails when they drift from `src/app` (an upstream release can change it) and says to run the script. The fonts are under the SIL Open Font License 1.1: the licence is `OFL.txt` beside the files, in `desktop/src/renderer/fonts/geist/` and `fonts/noto-naskh-arabic/`, copied from `assets/ui-fonts/`.
 
@@ -311,9 +311,9 @@ The same tokens, copied. The workspace marks dark with `data-appearance="dark"` 
 
 Breakpoints used: 1550px, 1180px, 850px (the sidebar becomes a slide-in drawer of at most 300px), 620px, 520px and 480px, plus `pointer: coarse`, which raises controls to a 40px hit size (`--control-hit-size`).
 
-**The app's windows.** One column on the page background, centered, at most 600px wide (880px for backups and the AI apps), with 32px by 40px padding (20px by 24px in a window narrower than 720px or shorter than 560px). No card around the page. Window sizes are set in the main process: 760 by 660 for the chooser (minimum 480 by 420), 520 by 300 for upgrade status, 720 by 700 for the upgrade result, 960 by 560 for backups and 800 by 760 cut down to the screen for AI apps, with a 420 by 300 minimum. A short page sits in the middle of its window; a tall one scrolls from its top. The AI apps window keeps its footer in view while the list scrolls. Below 780px the backups table becomes one block for each backup.
+**The app's windows.** One column on the page background, centered, at most 600px wide (880px for backups and the AI apps), with 32px by 40px padding (20px by 24px in a window narrower than 720px or shorter than 560px). No card around the page. Window sizes are set in the main process: 760 by 660 for the chooser (minimum 480 by 420), 520 by 300 for upgrade status, 680 by 800 (cut down to the screen) for Settings, 720 by 700 for the upgrade result, 960 by 560 for backups and 800 by 760 cut down to the screen for AI apps, with a 420 by 300 minimum. A short page sits in the middle of its window; a tall one scrolls from its top. The AI apps window keeps its footer in view while the list scrolls. Below 780px the backups table becomes one block for each backup.
 
-**Keyboard in these windows.** An action that disables or redraws what had the keyboard hands it on: to the button a message offers, to the result, or back to where it was. Escape goes one step back: from an AI app's page to the list, and out of the AI apps and backups windows. A button that could never be pressed is not shown.
+**Keyboard in these windows.** An action that disables or redraws what had the keyboard hands it on: to the button a message offers, to the result, or back to where it was. Escape goes one step back: from an AI app's page to the list, and out of the AI apps, backups and Settings windows. A button that could never be pressed is not shown.
 
 ## Elevation & Depth
 
@@ -391,6 +391,7 @@ Plain HTML with the classes of `desktop/src/renderer/shell.css`, no framework. L
 | Page header | `header.page-header` with `h1` and `p.lede` | Every window, once |
 | Section | `section.section` with `h2`, then `div.rows` | A group of settings |
 | Row | `div.row` with `.row-text` (`.row-label`, `.row-description`) and `.row-control` | One setting; the label is a `<label for>` when the control is a single field |
+| Under a row | `.row-extra`; `.row-message` with `role="status"` for what the row has to say | What does not fit beside the label: a path, a failed save |
 | Switch | `<input type="checkbox" role="switch" class="switch">` | On or off, effective at once |
 | Segmented choice | `fieldset.segmented` with a `legend.sr-only` and `label > input[type=radio] + span` | Two to four exclusive choices, such as System, Light, Dark |
 | Select | `<select>` | A longer list. Options with user text take `dir="auto"` |

@@ -102,7 +102,7 @@ fieldset.segmented { display: inline-flex; flex-wrap: wrap; gap: 2px; margin: 0;
 .section { margin-top: 24px; }
 .section > h2 { margin-top: 0; }
 .rows, ul.list, ul.recent, ul.apps, ul.problems { margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-raised); }
-.rows > * + *, ul.list > li + li, ul.recent li + li, ul.apps li + li, ul.problems li + li { border-top: 1px solid var(--line); }
+.rows > * + *:not([hidden]), ul.list > li + li, ul.recent li + li, ul.apps li + li, ul.problems li + li { border-top: 1px solid var(--line); }
 .row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; padding: 10px 14px; min-height: 52px; }
 .row-text, .list-text { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
 .row-label, .list-title { display: block; font-weight: 500; }
@@ -114,6 +114,20 @@ ul.list > li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12p
 .empty strong { display: block; color: var(--ink); font-weight: 500; margin-bottom: 4px; }
 .empty p:last-child { margin-bottom: 0; }
 .empty button { margin-top: 4px; }
+
+/* ---- settings: what a row says under itself ---- */
+/* A row that is not shown is not a neighbour to draw a line under. */
+.rows > [hidden]:first-child + .row { border-top: 0; }
+.row > .row-extra { flex: 1 0 100%; min-width: 0; margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+/* An empty status region stays in place to be announced later, and takes no room. */
+.row > .row-message:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; }
+.row > div.row-extra:not(.row-message) { white-space: normal; }
+.row-extra > p { margin: 0; }
+.row-extra > p + p, .row-extra > .actions + p, .row-extra > p + .actions { margin-top: 6px; }
+.row > .row-extra.notice, .row > .row-extra.error:not(:empty) { margin: 0; }
+.row-extra select { flex: 1 1 200px; min-width: 0; width: 100%; }
+button[aria-disabled=true] { opacity: 0.45; cursor: not-allowed; }
+button[aria-disabled=true]:active { scale: 1; }
 
 /* ---- notices: words and an icon, never colour alone ---- */
 .notice, .error:not(:empty) {

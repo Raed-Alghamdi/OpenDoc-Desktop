@@ -62,6 +62,12 @@ test.describe.serial('Trash', () => {
     const at = menus.indexOf('field-notes');
     await deleteFromLibrary(page, 'Field notes');
     await expect(page.locator(`[data-document-menu="${menus[at + 1] ?? menus[at - 1]}"]`)).toBeFocused();
+    // A reader that was on it, or a link to it, says where it may be.
+    await page.evaluate(() => { location.hash = 'document/field-notes'; });
+    await expect(page.getByRole('heading', { name: 'Document not found' })).toBeVisible();
+    await page.getByRole('button', { name: 'Open Trash' }).click();
+    await expect(trash().getByRole('heading', { level: 1, name: 'Trash' })).toBeVisible();
+    await clickView(app, 'Documents');
     await page.getByRole('link', { name: 'Trash', exact: true }).click();
     await expect(row('Field notes')).toContainText('Document');
     await expect(row('Field notes')).toContainText('Getting started');

@@ -94,6 +94,15 @@ export function testReleaseKey() {
 }
 const generateKeyPair = () => generateKeyPairSync('ed25519');
 
+/** Checking an Ed25519 signature over a whole file needs OpenSSL 3. GitHub's macOS 15 has an older one first on its PATH. */
+const openssl3 = () => { const help = spawnSync('openssl', ['pkeyutl', '-help'], { encoding: 'utf8' }); return /-rawin/.test(`${help.stdout}${help.stderr}`); };
+/** Off Linux, where the app never installs a package, it stands in for the one check the install script asks openssl for. */
+const opensslCheck = `#!${process.execPath}
+const { verify } = require('node:crypto'), { readFileSync } = require('node:fs');
+const file = name => readFileSync(process.argv[process.argv.indexOf(name) + 1]);
+process.exit(verify(null, file('-in'), file('-inkey'), file('-sigfile')) ? 0 : 1);
+`;
+
 /**
  * A folder of fake system tools, the only entry of a PATH, next to links to the few real tools the install script needs
  * (the real openssl too, unless `withOpenssl` is false: a machine without it).
@@ -105,7 +114,9 @@ export async function fakeTools(names = ['pkexec', 'dpkg', 'apt-get'], { withOpe
   const bin = join(folder, 'bin');
   await mkdir(bin);
   await mkdir(join(folder, 'calls'));
-  for (const tool of ['mktemp', 'cp', 'rm', 'sha512sum', 'sh', 'cat', 'sleep', 'wc', 'dirname', ...(withOpenssl ? ['openssl'] : [])]) {
+  const standIn = withOpenssl && process.platform !== 'linux' && !openssl3();
+  if (standIn) await writeFile(join(bin, 'openssl'), opensslCheck, { mode: 0o755 });
+  for (const tool of ['mktemp', 'cp', 'rm', 'sha512sum', 'sh', 'cat', 'sleep', 'wc', 'dirname', ...(withOpenssl && !standIn ? ['openssl'] : [])]) {
     const found = spawnSync('sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).stdout.trim();
     if (!found) throw new Error(`The test machine has no ${tool}.`);
     await symlink(found, join(bin, tool));

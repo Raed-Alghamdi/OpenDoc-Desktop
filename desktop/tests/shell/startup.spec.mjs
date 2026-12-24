@@ -84,6 +84,9 @@ test.describe('startup', () => {
       const picker = await app.firstWindow();
       await expect(picker.locator('ul.recent li')).toHaveCount(3);
       await expect(picker.getByText(`${missing} (not found)`)).toBeVisible();
+      // A long path is cut short, and "(not found)" after it stays in sight.
+      await picker.setViewportSize({ width: 480, height: 420 });
+      expect(await picker.getByText(`${missing} (not found)`).evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
       await picker.getByRole('button', { name: new RegExp(`no-such-workspace`) }).first().click();
       await expect(picker.locator('#message')).toContainText('was not found');
       await picker.getByRole('button', { name: 'Remove no-such-workspace from the list' }).click();

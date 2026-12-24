@@ -182,6 +182,15 @@ export class AiApps {
     return describeApps(detection, status);
   }
 
+  /** Where an agent would be started from (agent-launch.mjs). */
+  terminalEnvironment() { return this.integrations.terminalEnvironment(); }
+
+  /** The apps this one has connected OpenDoc to, by its records: no vendor command runs. */
+  async connectedApps() {
+    const { apps } = await this.overview();
+    return apps.filter(app => app.targets.some(target => target.state === 'connected')).map(app => app.id);
+  }
+
   connect(ids) { return this.integrations.connect(cleanIds(ids)); }
 
   /** `forget`: drop the record of an app that is gone, without running anything. */

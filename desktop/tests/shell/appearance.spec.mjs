@@ -131,7 +131,7 @@ test.describe.serial('light or dark is one choice for every window', () => {
 
   test('a restart keeps it, and a second workspace opens dark before anything is drawn', async () => {
     await app.close();
-    await writeFile(join(profile, 'config.json'), JSON.stringify({ ...(await readConfig(profile)), defaultWorkspace: second }));
+    await writeFile(join(profile, 'config.json'), JSON.stringify({ ...(await readConfig(profile)), lastWorkspace: second }));
     await start();
     await waitForOpen(second);
     await libraryReady(page);

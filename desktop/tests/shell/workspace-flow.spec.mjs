@@ -1,12 +1,12 @@
 // The everyday flow, end to end on a scratch workspace, all of it over the app's own address (app://opendoc, no
 // port): the library shows, a document opens and its PDF renders (whole, and by Range request), a comment is added,
-// a logo is uploaded, an export is saved through the (stubbed) save dialog, "Show in folder" reaches the service,
+// a logo is uploaded, an export is saved through the (stubbed) save dialog, "Show in folder" selects it,
 // the PDF window works, the bundled command's comment appears in the window through the bridge, links leave through
 // the system browser, and quitting leaves nothing running.
 import { expect, test } from '@playwright/test';
 import { execFile } from 'node:child_process';
 import { readFile, readdir, access, mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { promisify } from 'node:util';
 import { launchApp, nativeCalls, newProfile, newWorkspace, setNative, stubNative } from './support/app.mjs';
@@ -35,7 +35,7 @@ test.describe.serial('workspace flow', () => {
     workspace = await newWorkspace('flow');
     profile = await newProfile('flow-profile', { defaultWorkspace: workspace });
     saveTo = join(profile, 'saved-copy.pdf');
-    // A file manager that only takes a note: "Show in folder" goes to the service, which starts `xdg-open` (and never the real one here).
+    // A file manager that only takes a note: the service's reveal starts `xdg-open` (and never the real one here).
     const bin = join(profile, 'bin');
     opened = join(profile, 'xdg-open.log');
     await mkdir(bin);
@@ -138,21 +138,51 @@ test.describe.serial('workspace flow', () => {
     await expect(access(other)).rejects.toThrow();
   });
 
-  test('"Show in folder" reaches the service, which starts the file manager (the app does not answer it itself)', async () => {
+  test('"Show in folder" selects the exported file itself, from the menu and from Previous exports', async () => {
     await page.getByRole('button', { name: 'Show in folder' }).click();
-    await waitFor(() => readFile(opened, 'utf8').catch(() => ''), { timeout: 20_000, what: 'the file manager to be started' });
-    const [line] = (await readFile(opened, 'utf8')).trim().split('\n');
-    expect(line).toContain(`args=${join(workspace, 'output')}`);
-    // The service strips the shell's run-as-Node switch (externalEnv, in the service) before it starts a program of the user's.
-    expect(line).toContain('run-as-node=unset');
-    expect((await nativeCalls(app)).folders).toEqual([]);
+    await expect.poll(async () => (await nativeCalls(app)).folders.length).toBe(1);
+    const [shown] = (await nativeCalls(app)).folders;
+    expect(shown.startsWith(join(workspace, 'output') + sep) && shown.endsWith('.pdf')).toBe(true);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Export document' }).click();
+    await page.getByRole('button', { name: 'Previous exports' }).click();
+    await page.getByRole('button', { name: /^Show in folder: .*\.pdf$/ }).first().click();
+    await expect.poll(async () => (await nativeCalls(app)).folders.length).toBe(2);
+    await page.keyboard.press('Escape');
+    // The service's own route starts the file manager only for a browser.
+    await expect(access(opened)).rejects.toThrow();
   });
 
-  test('"Open PDF to print" opens the file in an app window', async () => {
-    const [child] = await Promise.all([app.waitForEvent('window', { timeout: 30_000 }), page.getByRole('link', { name: 'Open PDF to print' }).click()]);
+  test("the service's own reveal, which a browser uses, starts a file manager without the shell's run-as-Node switch", async () => {
+    const status = await page.evaluate(async () => {
+      const { token } = await (await fetch('/api/session')).json();
+      let saved;
+      for (const document of await (await fetch('/api/documents')).json()) {
+        [saved] = await (await fetch(`/api/documents/${document.id}/exports`)).json();
+        if (saved) break;
+      }
+      return (await fetch(`/api/exports/${saved.id}/reveal`, { method: 'POST', headers: { 'X-OpenDoc-Token': token } })).status;
+    });
+    expect(status).toBe(200);
+    const [line] = (await waitFor(() => readFile(opened, 'utf8').catch(() => ''), { timeout: 20_000, what: 'the file manager to be started' })).trim().split('\n');
+    expect(line).toContain(`args=${join(workspace, 'output')}`);
+    // externalEnv, in the service, strips it before it starts a program of the user's.
+    expect(line).toContain('run-as-node=unset');
+  });
+
+  test('a saved export opens in an app window', async () => {
+    await page.getByRole('button', { name: 'Export document' }).click();
+    await page.getByRole('button', { name: 'Previous exports' }).click();
+    const [child] = await Promise.all([app.waitForEvent('window', { timeout: 30_000 }), page.getByRole('link', { name: /\.pdf$/ }).first().click()]);
     await child.waitForLoadState('domcontentloaded');
     expect(child.url()).toMatch(/\/api\/exports\/[a-f0-9-]+\/open$/);
+    // The viewer really shows the document: it once stayed blank, with its own scripts refused.
+    await expect.poll(() => app.evaluate(async ({ BrowserWindow }) => {
+      const viewer = BrowserWindow.getAllWindows().find(window => window.getParentWindow())?.webContents.mainFrame.framesInSubtree.find(frame => frame.url.startsWith('chrome-extension:'));
+      return viewer?.executeJavaScript("document.querySelector('pdf-viewer')?.loadState_").catch(() => null);
+    }), { timeout: 30_000 }).toBe('success');
     await child.close();
+    await page.keyboard.press('Escape');
   });
 
   test('a comment added by the bundled command shows in the open window, through the bridge', async () => {

@@ -150,6 +150,8 @@ async function checkApp({ fresh }) {
     if (mine !== token) return;
     if (!answer.ok) { say(answer.message); return; }
     row = answer.app;
+    // Going back shows this until the list has loaded again, never what it said before a connect or disconnect.
+    overview.apps = overview.apps.map(app => app.id === id ? row : app);
     say(answer.problem);
     renderPage();
   } catch (error) { if (mine === token) say(`${row.name} could not be checked: ${error.message}`); }

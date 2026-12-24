@@ -2,6 +2,7 @@ const recent = document.getElementById('recent');
 const message = document.getElementById('message');
 const buttons = [document.getElementById('open'), document.getElementById('create')];
 const params = new URLSearchParams(location.search);
+let closed = params.get('closed'); // the workspace File > Close Workspace left: its row takes the focus, once
 
 function say(text, { error = false, actions = [] } = {}) {
   message.className = error ? 'error' : '';
@@ -64,6 +65,10 @@ async function load() {
     list.append(row);
   }
   recent.append(list);
+  const row = closed ? list.children[items.findIndex(item => item.path === closed)]?.querySelector('.open') : null;
+  row?.focus();
+  row?.scrollIntoView({ block: 'nearest' });
+  closed = null;
 }
 
 buttons[0].addEventListener('click', () => act(async () => {

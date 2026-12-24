@@ -1,17 +1,23 @@
 import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from 'react-dom';
 import { Menu } from '@base-ui/react/menu';
 import { LoadBoundary, lazyView } from "./LoadBoundary";
 import { Popover } from '@base-ui/react/popover';
 import { PdfPage } from "./Pdf";
+import { useFind } from "./FindBar";
+import { usePresent } from "./PresentMode";
 import { useReaderPreview } from "./useReaderPreview";
 import { useTextEditing } from "./useTextEditing";
 import { CommentDock } from "./CommentDock";
 import { DeletedComments } from "./DeletedComments";
+import { changeCommentStatus } from "./commentStatus";
 import { ReaderPanel } from "./ReaderPanel";
 import { closePanel, isShowing, loadPanelPreference, panelFromPreference, savePanelPreference, selectTab, showPanel, togglePanel, type PanelState, type PanelTarget } from "./readerPanelState";
 import { saveBarStatus, saveBarVisible } from "./saveBar";
 import { unionBox, useAnchoredPanel } from "./anchoredPanel";
 import { applyCommentsPrompt } from "./agentPrompts";
+import { recordRound } from "./commentRounds";
+import { desktopBridge } from './desktopBridge';
 import { api, ApiError, failureMessage } from "./api";
 import { ExportMenu } from "./ExportMenu";
 import { getBlock, documentFormat, documentName, type Comment, type CommentTarget, type DocumentState } from "../shared/types";
@@ -202,7 +208,7 @@ export function Reader({
     if (!editor && !composing) return;
     const dismiss = (event: PointerEvent) => {
       const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest('.text-edit-panel, .reader-bars, .reader-panel, .component-target, .comment-marker, [aria-controls="reader-panel"]') || mutationPending.current || editPending || editError) return;
+      if (target?.closest('.text-edit-panel, .reader-bars, .reader-panel, .find-bar, .present, .present-confirm, .component-target, .comment-marker, [aria-controls="reader-panel"]') || mutationPending.current || editPending || editError) return;
       setEditor(null); forgetOpenEditor();
       clearSelection();
     };
@@ -322,10 +328,15 @@ export function Reader({
     observer.observe(scroll.current);
     return () => observer.disconnect();
   }, []);
+  /** The last selection did not reach the workspace, after a second try. While disconnected the banner says enough. */
+  const [contextMissed, setContextMissed] = useState(false);
   useEffect(() => {
-    const timer = setTimeout(() => {
-      void api("/api/context", {
+    let current = true;
+    let retry: ReturnType<typeof setTimeout>;
+    const send = () =>
+      api("/api/context", {
         method: "POST",
+        signal: AbortSignal.timeout(8_000),
         body: JSON.stringify({
           documentId: id,
           blockId: selected,
@@ -336,10 +347,15 @@ export function Reader({
           pendingEdits: editing.count,
           draftPreview: !!editing.preview,
         }),
-      }).catch(() => {});
+      }).then(() => { if (current) setContextMissed(false); });
+    const timer = setTimeout(() => {
+      void send().catch(() => {
+        if (!current) return;
+        retry = setTimeout(() => void send().catch(() => { if (current) setContextMissed(true); }), 1_000);
+      });
     }, 150);
-    return () => clearTimeout(timer);
-  }, [id, selection, additional, safePage, artifact?.hash, !!editor, editing.count, !!editing.preview]);
+    return () => { current = false; clearTimeout(timer); clearTimeout(retry); };
+  }, [id, selection, additional, safePage, artifact?.hash, !!editor, editing.count, !!editing.preview, connected]);
   const goPage = useCallback(
     (number: number) => {
       const next = Math.max(1, Math.min(number, pages.length || 1));
@@ -717,7 +733,8 @@ export function Reader({
         method: action === 'delete' ? 'DELETE' : 'PATCH',
         body: JSON.stringify(action === 'delete' ? { version: comment.version } : { text: commentEditor!.text, version: commentEditor!.version }),
       }));
-      setCommentEditor(null);
+      // Another comment being edited keeps its words.
+      setCommentEditor(current => current?.id === comment.id ? null : current);
       // Focus stays in the list: on the edited comment, or on the list's heading after a deletion.
       requestAnimationFrame(() => (document.querySelector<HTMLElement>(`[data-comment-id="${CSS.escape(comment.id)}"] .comment-jump:not(:disabled)`)
         ?? document.getElementById('comment-dock-heading'))?.focus({ preventScroll: true }));
@@ -730,6 +747,16 @@ export function Reader({
       } });
     } catch (error) { notify.error(action === 'edit' ? failureMessage(error, 'Your edit is kept here; save it again once it reconnects.') : (error as Error).message); }
     finally { mutationPending.current = false; setChanging(null); }
+  }
+  async function setCommentStatus(comment: Comment, status: 'open' | 'resolved') {
+    if (mutationPending.current || !connected) return;
+    mutationPending.current = true;
+    setChanging(comment.id);
+    let refocus: (() => void) | undefined;
+    // Drawn at once, list and buttons, so that there is something to move the keyboard to.
+    try { refocus = await changeCommentStatus({ documentId: id, comment, status, show: rows => flushSync(() => setComments(rows)), notify, hold: () => { ++commentRequest.current; commentAbort.current?.abort(); } }); }
+    finally { mutationPending.current = false; flushSync(() => setChanging(null)); }
+    refocus?.();
   }
   const unresolvedComments = useMemo(() => comments.filter((comment) => comment.status === "open"), [comments]);
   // Every place of a comment on several components carries its marker.
@@ -786,7 +813,8 @@ export function Reader({
   const placeNames = composerPlaces.map(item => (getBlock(artifact, item.blockId)?.kind ?? 'component').replace(/^./, letter => letter.toUpperCase()));
   const commentTarget = panel.targets.comments;
   const commentFilter = commentTarget.kind === 'block' ? commentTarget.blockId : null;
-  useNotificationClearance([showSelectionBar, showSaveBar, showNotice, panel.open, sheetLayout, !!editor || composing]);
+  const showContextNotice = contextMissed && connected;
+  useNotificationClearance([showSelectionBar, showSaveBar, showNotice, showContextNotice, panel.open, sheetLayout, !!editor || composing]);
   // Closing the editor or composer brings the bar back; its Edit or Comment button then takes focus again.
   useLayoutEffect(() => {
     if (editor || composing || !returnFocus.current) return;
@@ -802,6 +830,8 @@ export function Reader({
     if (document.activeElement && document.activeElement !== document.body) return;
     (editAction.current ?? (componentTrigger.current?.isConnected ? componentTrigger.current : scroll.current))?.focus({ preventScroll: true });
   }, [showSaveBar]);
+  const find = useFind({ id, artifact, ready: !!pdf, scroll, page: safePage, goPage, phrase: selectedPhrase ? selection?.quote : undefined, selectionActive, format: presentation ? 'presentation' : 'document', language });
+  const present = usePresent({ id, name: documentName(state), presentation, failed: state.status === 'error', saved: state.artifact, unsaved: editing.count > 0, page: safePage, goPage, language });
   const pageControls = <>
     <div className="reader-pagination">
       <IconButton label={`Previous ${pageLabel.toLowerCase()}`} disabled={safePage <= 1} onClick={() => goPage(safePage - 1)}><Icon name="left" size={14} /></IconButton>
@@ -839,6 +869,7 @@ export function Reader({
           </Popover.Root>
         </div>
         <div className="reader-actions">
+          {present.button}
           <IconButton ref={commentsTrigger} className="reader-panel-toggle reader-comments-toggle" label={unresolvedComments.length ? `Comments, ${unresolvedComments.length} open` : 'Comments'} aria-expanded={isShowing(panel, 'comments')} aria-controls="reader-panel" onClick={() => changePanel(togglePanel(panel, 'comments'))}>
             <Icon name="comment" size={18} />{unresolvedComments.length > 0 && <span className="reader-comments-count" aria-hidden="true">{unresolvedComments.length > 99 ? '99+' : unresolvedComments.length}</span>}
           </IconButton>
@@ -946,6 +977,7 @@ export function Reader({
               style={{ minWidth: widestPage + pageGutter * 2 }}
             >
               <div ref={marqueeElement} className="marquee-box" hidden aria-hidden="true" />
+              {find.marks}
               {pages.map((p, i) => (
                 <section data-sheet={i + 1} key={i} className="sheet">
                   <div className="sheet-label">
@@ -987,10 +1019,11 @@ export function Reader({
             </div>
           )}
         </div>
+        {find.bar}
         {panel.open && <ReaderPanel tab={panel.tab} commentCount={unresolvedComments.length} sheet={sheetLayout}
           onTabChange={tab => changePanel(selectTab(panel, tab))} onClose={closeReaderPanel}
           comments={<CommentDock pageLabel={pageLabel} heading={commentFilter ? `${(getBlock(artifact, commentFilter)?.kind ?? 'component').replace(/^./, letter => letter.toUpperCase())} comments` : 'All comments'}
-            filtered={!!commentFilter} openCount={unresolvedComments.length} agentPrompt={applyCommentsPrompt({ id, name: documentName(state), format: documentFormat(state) })}
+            filtered={!!commentFilter} openCount={unresolvedComments.length} onHandedOver={() => recordRound(id, unresolvedComments.map(comment => comment.id))} agentPrompt={applyCommentsPrompt({ id, name: documentName(state), format: documentFormat(state) })}
             items={comments.filter(comment => comment.status !== 'deleted' && (!commentFilter || commentBlockIds(comment).includes(commentFilter))).map(comment => {
               const anchor = resolveCommentAnchor(artifact, comment);
               const places = commentTargets(comment).length > 1 ? commentPlaces(artifact, comment).map(place => ({ target: place.target, page: place.selection?.page,
@@ -1002,7 +1035,7 @@ export function Reader({
             onEdit={comment => setCommentEditor({ id: comment.id, text: comment.text, version: comment.version })}
             onEditText={text => setCommentEditor(current => current ? { ...current, text } : null)}
             onSaveEdit={comment => updateSavedComment(comment, 'edit')} onCancelEdit={() => setCommentEditor(null)}
-            onDelete={comment => updateSavedComment(comment, 'delete')} onJump={goToComment}
+            onDelete={comment => updateSavedComment(comment, 'delete')} onStatus={setCommentStatus} onJump={goToComment}
             onShowAll={() => setPanel(current => showPanel(current, 'comments'))} onClose={closeReaderPanel}
             footer={<DeletedComments documentId={id} blockId={commentFilter} connected={connected} refreshKey={comments}
               onRestored={value => { ++commentRequest.current; commentAbort.current?.abort(); setComments(value); notify.success('Comment restored'); }} onError={notify.error} />} />}
@@ -1036,14 +1069,16 @@ export function Reader({
           <div className="text-edit-footer"><Button className="edit-comment" disabled={!selectedBlock || editPending || submitting || !!editError} onClick={openComments}><Icon name="comment" size={14} />Comment</Button><span>Changes stay in your draft</span><Button type="submit" disabled={editPending || !!editError}>Done</Button></div>
         </form>}
       </section>}
+      {present.dialog}
       <p className="sr-only" role="status">{showSaveBar ? saveBarStatus(saveState) : ''}</p>
       <p className="sr-only" role="status">{selectedCount > 1 ? `${selectedCount} components selected` : selectedCount === 1 ? (selectedPhrase ? 'Phrase selected' : '1 component selected') : ''}</p>
-      {(showSelectionBar || showSaveBar || showNotice) && <div className="reader-bars" ref={bars}>
+      {(showSelectionBar || showSaveBar || showNotice || showContextNotice) && <div className="reader-bars" ref={bars}>
         {showNotice && <div className="edit-session-notice" role="status">
-          <p>{editing.error || (editStale ? 'The document changed. Refresh your draft to keep edits that still match.' : !connected ? 'Offline. Your draft is kept here until you reconnect.' : 'Browser storage is full. Save your draft before reloading or closing this tab.')}</p>
+          <p>{editing.error || (editStale ? 'The document changed. Refresh your draft to keep edits that still match.' : !connected ? 'Offline. Your draft is kept here until you reconnect.' : desktopBridge() ? 'OpenDoc has no room to keep this draft. Save it before closing the window.' : 'Browser storage is full. Save your draft before reloading or closing this tab.')}</p>
           {editing.error && !editStale && <IconButton label="Dismiss editing message" onClick={editing.dismissError}><Icon name="close" size={14} /></IconButton>}
           {editStale && <Button disabled={!ready || editPending} onClick={editing.refresh}>Refresh draft</Button>}
         </div>}
+        {showContextNotice && <div className="edit-session-notice" role="status"><p>Your agent may not see the current selection.</p></div>}
         <div className="reader-bars-row">
           {showSelectionBar && <div className="selection-bar" role="group" aria-label="Selection actions">
             {selectedCount > 1 && <span className="selection-count">{selectedCount} selected</span>}

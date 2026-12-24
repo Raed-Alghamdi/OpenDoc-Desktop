@@ -295,6 +295,30 @@
     {
       "path": [
         "documents",
+        "search"
+      ],
+      "summary": "Find the documents and presentations whose words contain a text. Renders each one.",
+      "args": [
+        {
+          "name": "text",
+          "required": true,
+          "repeatable": true
+        }
+      ],
+      "options": [
+        {
+          "name": "project",
+          "type": "string",
+          "repeatable": false,
+          "required": false,
+          "description": "Only documents in this project."
+        }
+      ],
+      "json": true
+    },
+    {
+      "path": [
+        "documents",
         "rename"
       ],
       "summary": "Change the name OpenDoc shows for a document.",
@@ -390,7 +414,22 @@
           "repeatable": false
         }
       ],
-      "options": [],
+      "options": [
+        {
+          "name": "project",
+          "type": "string",
+          "repeatable": false,
+          "required": false,
+          "description": "Restore into this project, or none. Without it the document goes back where it was."
+        },
+        {
+          "name": "new-id",
+          "type": "boolean",
+          "repeatable": false,
+          "required": false,
+          "description": "Take a free ID if another document now uses this one."
+        }
+      ],
       "json": true
     },
     {

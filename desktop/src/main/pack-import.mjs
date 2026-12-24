@@ -78,19 +78,3 @@ export function createPackInbox() {
     get pending() { return waiting; },
   };
 }
-
-/**
- * "Show in folder" is for a pack the app itself saved: a path that is absolute and, once every link in it is resolved, is a file
- * inside the open workspace's output/packs/. Resolves the real path to reveal, or null. A link in the path or in the folders above
- * it that leads anywhere else is refused, because the real path then falls outside `<workspace>/output/packs`.
- */
-export async function revealablePackPath(workspaceRoot, path) {
-  if (typeof path !== 'string' || path.length === 0 || path.includes('\0') || !isAbsolute(path)) return null;
-  try {
-    const packs = join(await realpath(workspaceRoot), 'output', 'packs');
-    const real = await realpath(path);
-    if (!real.startsWith(packs + sep)) return null;
-    if (!(await stat(real)).isFile()) return null;
-    return real;
-  } catch { return null; }
-}

@@ -7,6 +7,7 @@ import {
 import { atomicWrite, withLocalLock } from './files';
 import { validId } from './render';
 import { themeFile } from './themes';
+import { opendocCommand } from '../shared/command';
 
 export const themeFoldersFile = 'themes/folders.json';
 
@@ -285,7 +286,7 @@ export function resolveFolderName(manifest: ThemeFoldersManifest, value: string)
   if (folder) return folder;
   const last = value.split('/').map(part => part.trim()).filter(Boolean).at(-1);
   const hint = value.includes('/') && last ? ` ${nestedFolderProblem} Use the folder’s own name, such as “${last}”.` : '';
-  throw new ThemeFoldersError(`No theme folder is named “${value}”.${hint} Use npx opendoc themes folders to list them.`, 404);
+  throw new ThemeFoldersError(`No theme folder is named “${value}”.${hint} Use ${opendocCommand()} themes folders to list them.`, 404);
 }
 
 /** A CLI folder name for creation: a `/` path is refused with the name to use instead. */

@@ -145,6 +145,7 @@ npx opendoc documents rename my-report "Quarterly report"
 npx opendoc documents duplicate my-report --id my-report-q3 --title "Q3 report" --json
 npx opendoc documents delete my-report-q3
 npx opendoc documents trash --json
+npx opendoc documents search "allocation policy" --json
 npx opendoc documents restore my-report-q3
 npx opendoc projects assign my-report client-work
 ```
@@ -321,11 +322,12 @@ A workspace made by an older minor version than the app is the app's to upgrade.
 | `projects delete <project-id>` | Delete an empty project. |
 | `documents list` | List every document: title, path, project, type, tags, status, language and when it last changed. Reads the saved files and does not render. |
 | `documents show <id>` | Show one document's metadata, the source files it is built from, and its media. |
+| `documents search <text>` | Find the documents and presentations whose words contain a text; `--project <id>` for one project. |
 | `documents rename <id> <title...>` | Change the name OpenDoc shows for a document. |
 | `documents duplicate <id>` | Copy a document into a new one with its own history. |
 | `documents delete <id>` | Move a document to Trash and print its restore command. |
 | `documents trash` | List deleted documents, most recent first. |
-| `documents restore <restore-id>` | Restore a document from Trash. |
+| `documents restore <restore-id>` | Restore a document from Trash; `--project <id\|none>` and `--new-id` when it cannot go back as it was. |
 | `templates list` | List templates. |
 | `templates inspect <id>` | Show a template's descriptor, paths and guide. |
 | `templates check <id>` | Render a template's preview and report issues. |

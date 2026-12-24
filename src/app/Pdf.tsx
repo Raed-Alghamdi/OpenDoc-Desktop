@@ -34,7 +34,8 @@ function loadPdfJs() {
 
 const spanMappings = new WeakMap<HTMLElement, PdfSpanMapping>();
 
-function rangeWithinSpan(element: HTMLElement, start: number, end: number): Range | null {
+/** A range over part of one text layer span, in characters. */
+export function rangeWithinSpan(element: HTMLElement, start: number, end: number): Range | null {
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
   const range = document.createRange();
   let cursor = 0, began = false;
@@ -167,6 +168,8 @@ type PdfPageProps = {
   /** Double-click opens the text editor, with the clicked word when it can be located. */
   onTextEdit?: (selection: DocumentSelection, caret?: TextRange) => void;
   onNavigate?: (page: number) => void;
+  /** The page's canvas is drawn, or its error is showing. */
+  onSettled?: () => void;
   /** Names the page for assistive technology, such as "Page 2 of 8". */
   label?: string;
   /** Identifies the element that explains keyboard navigation between components. */
@@ -194,6 +197,7 @@ export const PdfPage = memo(function PdfPage({
   onPhraseSelect,
   onTextEdit,
   onNavigate,
+  onSettled,
   label,
   keyboardHelp,
   language,
@@ -290,6 +294,7 @@ export const PdfPage = memo(function PdfPage({
       await task.promise;
       if (!active) return;
       setRendered(true);
+      onSettled?.();
       if (!thumbnail && text.current) {
         const textElement = text.current;
         const [content, annotations] = await Promise.all([
@@ -305,10 +310,13 @@ export const PdfPage = memo(function PdfPage({
         });
         await layer.render();
         if (active) {
-          for (const span of layer.textDivs) {
+          // The page's own font for each span, which places characters more truly than the layer's stand-in font does.
+          const fonts = content.items.flatMap(item => 'str' in item ? [item] : []);
+          layer.textDivs.forEach((span, index) => {
             span.dataset.pdfText = '';
             span.dataset.pdfPage = String(number);
-          }
+            if (fonts[index]?.str === span.textContent) span.dataset.pdfFont = fonts[index].fontName;
+          });
           setTextReady(true);
         }
         if (active)
@@ -326,8 +334,10 @@ export const PdfPage = memo(function PdfPage({
           );
       }
     })().catch((error) => {
-      if (active && error?.name !== "RenderingCancelledException")
+      if (active && error?.name !== "RenderingCancelledException") {
         setError(`Could not display this page: ${errorMessage(error)}`);
+        onSettled?.();
+      }
     });
     return () => {
       active = false;

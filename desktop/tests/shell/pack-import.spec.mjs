@@ -244,7 +244,7 @@ test.describe.serial('Show in folder', () => {
     expect((await revealed())[0].endsWith(join('output', 'packs', 'saved-1.0.0.opendoc.zip'))).toBe(true);
   });
 
-  test('every other path is refused: .., links, other folders of the workspace, other places, relative paths, the folder itself, other types', async () => {
+  test('every other path is refused: .., links, the rest of the workspace, other places, relative paths, folders, other types', async () => {
     const refused = [
       `${packs}/../../secret.txt`,
       join(packs, '..', '..', '..', 'etc', 'passwd'),

@@ -22,11 +22,14 @@ import "./reader-toolbar.css";
 import "./edit-workbench.css";
 import { CreateDocumentDialog, type CreatePreset } from "./CreateDocumentDialog";
 import { PendingHandoffs } from "./PendingHandoffs";
+import { useWorkNotices } from "./useWorkNotices";
 import { dismissHandoff, filteredHandoffs, ignoreDocument, pendingHandoffs, reconcileHandoffs, recordHandoff, savePendingHandoffs, subscribePendingHandoffs, visibleHandoffs, type HandoffFilters } from "./pendingHandoffStore";
 import { ProjectDialog, MoveDocumentDialog } from "./ProjectDialogs";
 import { ProjectDocuments, DocumentsBrowser } from "./DocumentsBrowser";
 import { Sidebar } from "./Sidebar";
+import { searchLibrary } from "./SearchInside";
 import { AppMenu } from "./AppMenu";
+import { ShortcutsDialog } from "./ShortcutsDialog";
 import { DocumentActionDialog, DocumentMenuItems, type DocumentActionHandler } from "./DocumentActions";
 import { useAppearance } from "./appearance";
 import { useDocumentView } from "./DocumentViewControl";
@@ -56,12 +59,14 @@ const TemplatesBrowser = lazyView(() => import("./TemplatesBrowser").then(module
 const ThemesBrowser = lazyView(() => import("./ThemesBrowser").then(module => module.ThemesBrowser));
 const PackImportHost = lazyView(() => import("./PackDialogs").then(module => module.PackImportHost));
 const Reader = lazyView(() => import("./Reader").then(module => module.Reader));
+const TrashBrowser = lazyView(() => import("./TrashBrowser").then(module => module.TrashBrowser));
 
 /** The view and item from the hash; library filters in its query stay with the view they belong to. */
 function route() {
   const { path: hash, params } = splitHash(location.hash);
   const query = params.toString() ? `?${params}` : "";
   if (hash === "presentations") return { view: "presentations", id: "", query };
+  if (hash === "trash") return { view: "trash", id: "", query };
   if (hash === "themes" || hash.startsWith("themes/")) return { view: "themes", id: hash.slice(7), query };
   if (hash === "templates" || hash.startsWith("templates/")) return { view: "templates", id: hash.slice(10), templateFormat: params.get('format') === 'presentation' || params.get('format') === 'document' ? params.get('format') as DocumentFormat : 'all' as const, query };
   if (hash === "assets" || hash.startsWith("assets/")) return { view: "assets", id: hash.slice(7) || "media", query };
@@ -240,7 +245,7 @@ function App() {
     ? origin.view === "project" ? originProject ? `project/${originProject.id}${origin.query}` : "library" : `${origin.view}${origin.id ? `/${origin.id}` : ""}${origin.query}`
     : project ? `project/${project.id}` : activeSummary && documentFormat(activeSummary) === "presentation" ? "presentations" : "library";
   const backLabel = origin
-    ? origin.view === "project" ? originProject?.name ?? "Documents" : ({ library: "Documents", presentations: "Presentations", assets: "Media & Assets", templates: "Templates", themes: "Themes" }[origin.view] ?? "Documents")
+    ? origin.view === "project" ? originProject?.name ?? "Documents" : ({ library: "Documents", presentations: "Presentations", assets: "Media & Assets", templates: "Templates", themes: "Themes", trash: "Trash" }[origin.view] ?? "Documents")
     : project?.name ?? (activeSummary && documentFormat(activeSummary) === "presentation" ? "Presentations" : "Documents");
   const projectDocuments = documents.filter(document => document.projectId === project?.id);
   useEffect(() => {
@@ -257,7 +262,7 @@ function App() {
   const pageName = current.view === "document" ? undefined : current.view === "project" ? project?.name
     : current.view === "assets" ? "Media & Assets" : current.view === "themes" ? themeName ?? "Themes"
     : current.view === "templates" ? "Templates"
-    : current.view === "presentations" ? "Presentations" : "Documents";
+    : current.view === "presentations" ? "Presentations" : current.view === "trash" ? "Trash" : "Documents";
   useEffect(() => {
     document.title = activeTitle ? `${activeTitle}${sharedTitle && activeFormat ? ` · ${formatLabel(activeFormat)}` : ''} · OpenDoc` : pageName ? `${pageName} · OpenDoc` : "OpenDoc";
   }, [activeTitle, sharedTitle, activeFormat, pageName]);
@@ -301,6 +306,8 @@ function App() {
   usePageCommand('show-templates', () => go('templates'));
   usePageCommand('show-themes', () => go('themes'));
   usePageCommand('show-assets', () => go('assets'));
+  usePageCommand('show-trash', () => go('trash'));
+  usePageCommand('search', () => searchLibrary(() => go('library')));
   useEffect(() => { const desktop = desktopBridge(); return desktop && connectCommands(desktop); }, []);
   // Copied creation prompts wait in this browser until their document appears in the workspace.
   const handoffs = useSyncExternalStore(subscribePendingHandoffs, pendingHandoffs, () => []);
@@ -315,14 +322,25 @@ function App() {
   }, [handoffs]);
   useEffect(() => {
     if (!loaded) return;
-    const { handoffs: next, resolved } = reconcileHandoffs(handoffs, handoffDocuments, Date.now());
-    if (next === handoffs) return;
-    savePendingHandoffs(next);
-    for (const handoff of resolved) {
-      const arrived = documents.find(document => document.id === handoff.documentId);
-      if (arrived) notify.current.success(`Your ${documentFormat(arrived)} is ready in ${handoff.projectName ?? (documentFormat(arrived) === 'presentation' ? 'Presentations' : 'Documents')}`, { label: 'Open', onClick: () => { dismissHandoff(handoff.id); go(`document/${arrived.id}`); } });
+    const { handoffs: next } = reconcileHandoffs(handoffs, handoffDocuments, Date.now());
+    if (next !== handoffs) savePendingHandoffs(next);
+  }, [handoffs, handoffDocuments, loaded, handoffClock]);
+  // A finished card has done its job once its document is open, however that was opened.
+  const openedId = current.view === 'document' ? current.id : undefined;
+  useEffect(() => {
+    for (const handoff of handoffs) if (handoff.settledAt && handoff.documentId === openedId) dismissHandoff(handoff.id);
+  }, [handoffs, openedId]);
+  // The cards turn when the agent is done, and the desktop app says so while its window is in the background.
+  useWorkNotices({ documents, tags: tagState.manifest, handoffs, loaded, generation, onOpen: id => go(`document/${id}`), onSettled: done => {
+    for (const { documentId, projectName } of done) {
+      const arrived = documents.find(document => document.id === documentId);
+      if (!arrived) continue;
+      const format = documentFormat(arrived);
+      const here = arrived.id === openedId;
+      if (arrived.status !== 'error') notifications.success(`Your ${format} is ready in ${projectName ?? (format === 'presentation' ? 'Presentations' : 'Documents')}`, here ? undefined : { label: 'Open', onClick: () => go(`document/${arrived.id}`) });
+      else if (!here) notifications.error(`Your ${format} needs attention. Its latest version has an error.`);
     }
-  }, [handoffs, handoffDocuments, documents, loaded, handoffClock]);
+  } });
   // Each page passes its own format choice and filters, so the cards narrow with the documents.
   const pendingFor = (scope: { projectId: string } | { format: DocumentFormat }) => (filters: HandoffFilters) => <PendingHandoffs handoffs={filteredHandoffs(visibleHandoffs(handoffs, handoffDocuments, scope), handoffDocuments, filters)} documents={documents} now={handoffClock} showProject={!('projectId' in scope)} />;
   return <TagsProvider value={tagContext}><div className={`app ${current.view === "document" ? "reading" : ""}`}>
@@ -348,20 +366,23 @@ function App() {
         appMenu={<AppMenu appearance={appearance} onAppearanceChange={changeAppearance} />}
       /> : <div className="empty-state"><h1>{loaded ? "Document not found" : error ? "Workspace unavailable" : "Loading document…"}</h1><p>{loaded ? "Its source may have been moved or removed from this workspace." : "Opening your local workspace."}</p><Button onClick={() => go("library")}>Back to documents</Button></div>
         : current.view === "project" ? project ? <ProjectDocuments key={project.id} project={project} documents={projectDocuments} tags={tagState} loaded={loaded} view={documentView} onViewChange={changeDocumentView} onCreate={() => createDocument()} onCreatePresentation={() => createDocument('presentation')} pending={pendingFor({ projectId: project.id })} onSettings={() => setProjectDialog({ project })} onAction={onDocumentAction} disabled={!connected || duplicating} /> : <div className="empty-state"><h1>{loaded ? "Project not found" : "Loading project…"}</h1><p>{loaded ? "It may have been removed. Your other projects are still available." : "Opening your local workspace."}</p><Button onClick={() => go("library")}>Back to documents</Button></div>
+        : current.view === "trash" ? <TrashBrowser projects={manifest.projects} generation={generation} connected={connected} readOnly={Boolean(readOnly)} onRestored={id => { ignoreDocument(id); return refresh(); }} />
         : current.view === "assets" ? <AssetsBrowser selection={current.id} generation={generation} documents={documents} themes={themes} connected={connected} />
         : current.view === "templates" ? <TemplatesBrowser selection={current.id} generation={generation} format={current.templateFormat} connected={connected} tags={tagState} onEditTags={setTagTarget} onCreate={openCreate} />
         : current.view === "themes" ? <ThemesBrowser connected={connected} themes={themes} selection={current.id} generation={generation} loaded={loaded} documents={documents} projects={manifest.projects} onRefresh={() => void refresh()} onCreate={openCreate}
-          organization={themeOrganization} onOrganizationChange={next => { setThemeOrganization({ manifest: next }); void refresh(); }} tags={tagState} onEditTags={setTagTarget} /> : <DocumentsBrowser key={current.view} format={current.view === 'presentations' ? 'presentation' : 'document'} pending={pendingFor({ format: current.view === 'presentations' ? 'presentation' : 'document' })} projects={manifest.projects} documents={documents.filter(document => documentFormat(document) === (current.view === 'presentations' ? 'presentation' : 'document'))} tags={tagState} loaded={loaded} view={documentView} onViewChange={changeDocumentView} onCreate={() => createDocument(current.view === 'presentations' ? 'presentation' : 'document')} onMove={setMoving} onAction={onDocumentAction} disabled={!connected || duplicating} />}
+          organization={themeOrganization} onOrganizationChange={next => { setThemeOrganization({ manifest: next }); void refresh(); }} tags={tagState} onEditTags={setTagTarget} /> : <DocumentsBrowser key={current.view} library={documents} format={current.view === 'presentations' ? 'presentation' : 'document'} pending={pendingFor({ format: current.view === 'presentations' ? 'presentation' : 'document' })} projects={manifest.projects} documents={documents.filter(document => documentFormat(document) === (current.view === 'presentations' ? 'presentation' : 'document'))} tags={tagState} loaded={loaded} view={documentView} onViewChange={changeDocumentView} onCreate={() => createDocument(current.view === 'presentations' ? 'presentation' : 'document')} onMove={setMoving} onAction={onDocumentAction} disabled={!connected || duplicating} />}
       </Suspense>
       </LoadBoundary>
     </main>
-    <CreateDocumentDialog open={creating} onOpenChange={setCreating} finalFocus={() => createOpener.current?.isConnected ? createOpener.current : true} preset={createPreset} projects={manifest.projects} themes={themes} themeFolders={themeOrganization.manifest} tags={tagState.manifest} generation={generation}
+    <CreateDocumentDialog open={creating} onOpenChange={setCreating} finalFocus={() => createOpener.current?.isConnected ? createOpener.current : true} preset={createPreset} projects={manifest.projects} themes={themes} themeFolders={themeOrganization.manifest} tags={tagState.manifest} generation={generation} connected={connected}
+      onSent={agent => { notifications.success(`Sent to ${agent}. Follow along in your terminal.`); }}
       onCopied={handoff => { if (loaded) recordHandoff({ ...handoff, knownIds: documents.map(document => document.id) }); }} />
     <ProjectDialog themes={themes} themeFolders={themeOrganization.manifest} open={Boolean(projectDialog)} project={projectDialog?.project ?? null} documentCount={documents.filter(document => document.projectId === projectDialog?.project?.id).length} connected={connected} onOpenChange={open => { if (!open) setProjectDialog(null); }} onSaved={saved => {
       setManifest(previous => ({ ...previous, projects: previous.projects.some(project => project.id === saved.id) ? previous.projects.map(project => project.id === saved.id ? saved : project) : [...previous.projects, saved] }));
       go(`project/${saved.id}`); void refresh();
     }} onDeleted={() => { setManifest(previous => ({ ...previous, projects: previous.projects.filter(project => project.id !== projectDialog?.project?.id) })); go("library"); void refresh(); }} />
     <DetailsDialog target={tagTarget} manifest={tagState.manifest} connected={connected} onClose={() => setTagTarget(null)} onChange={next => { setTagState({ manifest: next }); void refresh(); }} />
+    <ShortcutsDialog />
     <ExportHistoryDialog document={exportDocument} connected={connected} onClose={() => setExportDocument(null)} />
     {/* One Import dialog for every view: a pack opened from Documents, dropped on the window or delivered by the desktop app. */}
     <LoadBoundary compact connected={connected}><Suspense fallback={null}><PackImportHost connected={connected} /></Suspense></LoadBoundary>

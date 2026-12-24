@@ -75,6 +75,9 @@ export const commandRegistry: Entry[] = [
   { path: ['projects', 'delete'], summary: 'Delete an empty project.', args: ['<project-id>'] },
   { path: ['documents', 'list'], summary: 'List every document: title, path, project, type, tags, status, language and when it last changed. Reads the saved files and does not render.' },
   { path: ['documents', 'show'], summary: 'Show one document\'s metadata, the source files it is built from, and its media.', args: ['<id>'] },
+  { path: ['documents', 'search'], summary: 'Find the documents and presentations whose words contain a text. Renders each one.', args: ['<text...>'], options: [
+    text('project', 'Only documents in this project.'),
+  ] },
   { path: ['documents', 'rename'], summary: 'Change the name OpenDoc shows for a document.', args: ['<id>', '<title...>'] },
   { path: ['documents', 'duplicate'], summary: 'Copy a document into a new one with its own history.', args: ['<id>'], options: [
     text('id', 'ID of the copy.'),
@@ -83,7 +86,10 @@ export const commandRegistry: Entry[] = [
   ] },
   { path: ['documents', 'delete'], summary: 'Move a document to Trash and print its restore command.', args: ['<id>'] },
   { path: ['documents', 'trash'], summary: 'List deleted documents, most recent first.' },
-  { path: ['documents', 'restore'], summary: 'Restore a document from Trash.', args: ['<restore-id>'] },
+  { path: ['documents', 'restore'], summary: 'Restore a document from Trash.', args: ['<restore-id>'], options: [
+    text('project', 'Restore into this project, or none. Without it the document goes back where it was.'),
+    flag('new-id', 'Take a free ID if another document now uses this one.'),
+  ] },
   { path: ['templates', 'list'], summary: 'List templates.', options: [
     text('type', 'Only templates of this type.'),
     text('language', 'english, arabic, or bilingual.'),

@@ -7,14 +7,14 @@ import type { DocumentFormat } from '../shared/types';
 
 /** A waiting card gives up after a day; by then the work was done elsewhere or abandoned. */
 export const handoffLifetime = 24 * 60 * 60 * 1000;
-/** A ready card stays long enough to be noticed, then the document card alone shows the result. */
+/** A finished card stays long enough to be noticed, then the document card alone shows the result. */
 export const readyLifetime = 15 * 60 * 1000;
 const handoffLimit = 20;
 const storageKey = 'opendoc:pending-handoffs';
 
 export interface PendingHandoff {
   id: string;
-  /** When the prompt was copied, in milliseconds. */
+  /** When the prompt was first copied or sent, in milliseconds. */
   copiedAt: number;
   format: DocumentFormat;
   projectId?: string;
@@ -26,8 +26,14 @@ export interface PendingHandoff {
   prompt: string;
   /** Every document ID in the workspace when the prompt was copied; anything else is new. */
   knownIds: string[];
+  /** The document that answered it, and when that appeared: the agent has started. */
   documentId?: string;
   resolvedAt?: number;
+  /** The agent the app started with the prompt; absent for a copied one, and in cards an older version stored. */
+  sentTo?: 'claude' | 'codex';
+  sentAt?: number;
+  /** When the agent was done with that document (workWatch.ts). It is announced once, also after another load of the page. */
+  settledAt?: number;
 }
 
 export type HandoffDocument = { id: string; projectId?: string | null; format?: DocumentFormat };
@@ -52,8 +58,7 @@ export function reconcileHandoffs(handoffs: readonly PendingHandoff[], documents
   const ids = new Set(documents.map(document => document.id));
   let changed = false;
   const kept = handoffs.filter(handoff => {
-    const live = now - handoff.copiedAt < handoffLifetime
-      && (!handoff.resolvedAt || now - handoff.resolvedAt < readyLifetime)
+    const live = (handoff.settledAt ? now - handoff.settledAt < readyLifetime : now - (handoff.resolvedAt ?? handoff.copiedAt) < handoffLifetime)
       // A resolved document that was deleted or moved to the trash has nothing left to open.
       && (!handoff.documentId || ids.has(handoff.documentId) || !belongsHere(handoff, ids));
     if (!live) changed = true;
@@ -171,6 +176,18 @@ export function recordHandoff(handoff: PendingHandoff) {
 
 export function dismissHandoff(id: string) {
   savePendingHandoffs(pendingHandoffs().filter(item => item.id !== id));
+}
+
+/** The agent is done with these documents of the workspace, which has `ids`. Returns the cards that turned, so each is announced once. */
+export function markSettled(documentIds: readonly string[], ids: ReadonlySet<string>, now = Date.now()): PendingHandoff[] {
+  const turned: PendingHandoff[] = [];
+  const next = pendingHandoffs().map(item => {
+    if (item.settledAt || !item.documentId || !documentIds.includes(item.documentId) || !belongsHere(item, ids)) return item;
+    turned.push({ ...item, settledAt: now });
+    return turned[turned.length - 1];
+  });
+  if (turned.length) savePendingHandoffs(next);
+  return turned;
 }
 
 /** Work OpenDoc itself adds, such as a duplicate or a restored document, is not the agent's answer. */

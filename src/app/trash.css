@@ -1,0 +1,22 @@
+.trash-content .library-heading h1:focus:not(:focus-visible) { outline: none; }
+.trash-content > .library-count { margin-bottom: 0; }
+.trash-content > .library-heading + .library-count { margin-top: 24px; }
+.trash-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.trash-row { display: flex; align-items: center; gap: 16px; min-height: var(--browse-row-height); padding: 10px 8px; border-bottom: 1px solid var(--line); }
+.trash-icon { display: inline-flex; flex-shrink: 0; justify-content: center; width: 28px; color: var(--muted); }
+.trash-about { flex: 1; min-width: 0; }
+.trash-about h2 { margin: 0; overflow: hidden; font-size: var(--title-size); line-height: var(--title-leading); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.trash-about h2 bdi { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: top; }
+/* One line: a long project name gives way, so the line never starts with a separator. */
+.trash-about .card-meta { flex-wrap: nowrap; margin: 2px 0 0; white-space: nowrap; }
+.trash-about .card-meta > span:not(.trash-project) { flex-shrink: 0; }
+.trash-project { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.trash-project::before { flex-shrink: 0; margin-right: 3px !important; }
+.trash-project > svg, .trash-gone { flex-shrink: 0; }
+.trash-project > bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trash-problem { margin: 4px 0 0; color: var(--muted); font-size: var(--caption-size); line-height: var(--caption-leading); overflow-wrap: anywhere; }
+.trash-row > .ui-button { flex-shrink: 0; }
+.trash-failure { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 24px; }
+.trash-failure p { margin: 0; }
+.trash-dialog p { margin: 0 0 8px; overflow-wrap: anywhere; }
+.trash-dialog .trash-dialog-name { margin-top: 12px; color: var(--ink); font-weight: 500; }

@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { classifyNavigation, classifyWindowOpen, contentSecurityPolicy, crossOriginMutation, inlineScriptHashes, isIndexPage, originOf, permissionAllowed, requestAllowed } from '../../../src/main/policy.mjs';
+import { classifyNavigation, classifyWindowOpen, contentSecurityPolicy, crossOriginMutation, inlineScriptHashes, isIndexPage, isPdfViewerFrame, originOf, permissionAllowed, requestAllowed } from '../../../src/main/policy.mjs';
 import { repo, runtimeDir } from '../support/paths.mjs';
 
 const origin = 'app://opendoc';
@@ -111,9 +111,10 @@ test('only the start page is looked at for inline scripts', () => {
   for (const path of ['/assets/index.js', '/api/documents', '/other.html', '/assets/index.html', '/api/files/index.html']) assert.equal(isIndexPage(`app://opendoc${path}`), false, path);
 });
 
-test('only a click-to-copy write is a permission the app grants', () => {
+test('only a click-to-copy write and full screen are permissions the app grants', () => {
   assert.equal(permissionAllowed('clipboard-sanitized-write'), true);
-  for (const name of ['geolocation', 'notifications', 'media', 'clipboard-read', 'midi', 'openExternal', 'fullscreen']) assert.equal(permissionAllowed(name), false, name);
+  assert.equal(permissionAllowed('fullscreen'), true);
+  for (const name of ['geolocation', 'notifications', 'media', 'clipboard-read', 'midi', 'openExternal', 'screen-wake-lock']) assert.equal(permissionAllowed(name), false, name);
 });
 
 test('a request that changes something is refused unless the app\'s own page made it', () => {
@@ -126,4 +127,13 @@ test('a request that changes something is refused unless the app\'s own page mad
   assert.equal(crossOriginMutation(request('DELETE', '/api/comments/1', 'app://shell'), origins), true);
   assert.equal(crossOriginMutation(request('PUT', '/api/comments/1', 'null'), origins), true);
   assert.equal(crossOriginMutation(request('POST', '/index.html'), origins), false);
+});
+
+test('the PDF viewer gets its own scripts and its own frame, and nothing else of chrome:', () => {
+  const viewer = 'chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/index.html';
+  assert.equal(requestAllowed('chrome://resources/js/assert.js', ['app://opendoc']), true);
+  assert.equal(requestAllowed('chrome://settings/', ['app://opendoc']), false);
+  assert.equal(isPdfViewerFrame(viewer, false), true);
+  assert.equal(isPdfViewerFrame(viewer, true), false);
+  assert.equal(isPdfViewerFrame('chrome-extension://someone-else/index.html', false), false);
 });

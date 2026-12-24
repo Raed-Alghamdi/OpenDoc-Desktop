@@ -3,29 +3,37 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { rm } from 'node:fs/promises';
 import { deleteDocument, duplicateDocument, listTrash, renameDocument, restoreDocument, type TrashEntry } from './documents';
-import { readProjects } from './projects';
+import { readProjects, requireProject } from './projects';
+import { foldText } from '../shared/textMatch';
 import { withCommentLock } from './comments';
 import { recordAgentChanges } from './history-capture';
 import { renderOnce, validId } from './render';
+import { searchDocuments, type Searchable } from './search';
+import { minimumQuery, queryLimit, type SearchAnswer } from '../shared/search';
 import { listDocuments, showDocument, type DocumentDetails, type DocumentListing } from './document-listing';
 
 const usage = `Usage: npx opendoc documents list
        npx opendoc documents show <id>
+       npx opendoc documents search <text> [--project <project-id>]
        npx opendoc documents rename <id> "New title"
        npx opendoc documents duplicate <id> [--id <new-id>] [--title "Title"] [--project <project-id>]
        npx opendoc documents delete <id>
        npx opendoc documents trash [list]
-       npx opendoc documents restore <restore-id|id>
+       npx opendoc documents restore <restore-id|id> [--project <project-id|none>] [--new-id]
        Add --json for structured results.
 
 list and show read the saved files and never render: the title is the name given in OpenDoc, else the title the source
 states (null when it is computed), plus project, type, tags, status, language, and when the source last changed.
 show adds the source files the document is built from and its media. With --json, list prints an array and show an object.
+search looks for the words inside every document and presentation, as the app does: case, accents and Arabic vowels and
+letter forms do not matter. It renders each one, so it takes longer than list.
 rename changes the name shown in OpenDoc; the ID, source, and PDF title stay the same.
 duplicate copies the saved source, data, media, comments, and tags into a new document with its own
 history and no status, in the original's project unless --project chooses another.
 delete moves the document, with its history, comments, tags, and status, to Trash and prints its restore command.
-restore accepts the restore ID from delete or trash, or the document ID when one copy is in Trash.`;
+restore accepts the restore ID from delete or trash, or the document ID when one copy is in Trash. It goes back to its
+project under its ID. --project puts it in another project, or in none, which is needed when its project has been deleted.
+--new-id lets it take a free ID when another document now uses its own.`;
 
 const time = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const day = (iso?: string) => iso ? iso.slice(0, 16).replace('T', ' ') : '-';
@@ -45,7 +53,7 @@ const shownText = (entry: DocumentDetails) => [
   'Files:', ...entry.files.map(file => `  ${file.path}  ${file.size} bytes`),
   ...(entry.media.length ? ['Media:', ...entry.media.map(item => `  ${item.id}  ${item.title ?? item.error ?? ''}`.trimEnd())] : []),
 ].join('\n');
-const describe = (entry: TrashEntry) => `${entry.restoreId}  ${entry.id.padEnd(24)}  ${time.format(new Date(entry.deletedAt)).padEnd(22)}  ${entry.name ?? ''}`.trimEnd();
+const describe = (entry: TrashEntry) => `${entry.restoreId}  ${(entry.id || '-').padEnd(24)}  ${time.format(new Date(entry.deletedAt)).padEnd(22)}  ${entry.name ?? entry.title ?? ''}${entry.problem ? `  (${entry.problem})` : ''}`.trimEnd();
 
 /** The name a copy is based on when the original has no saved name: its authored title. */
 async function authoredTitle(root: string, id: string) {
@@ -54,6 +62,35 @@ async function authoredTitle(root: string, id: string) {
     try { return rendered.artifact.meta.title; }
     finally { await rm(rendered.directory, { recursive: true, force: true }); }
   } catch { return id; }
+}
+
+/** The app searches the renders its service holds; here each document is rendered for the search, a few at a time. */
+async function searchRendered(root: string, query: string, projectId?: string): Promise<SearchAnswer> {
+  const waiting = (await listDocuments(root)).filter(document => !projectId || document.projectId === projectId);
+  const states: Searchable[] = [];
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    for (let document = waiting.shift(); document; document = waiting.shift()) {
+      const { id, name, format, projectId } = document;
+      const state: Searchable = { id, name: name ?? undefined, format, projectId, status: 'error' };
+      try {
+        const rendered = await renderOnce(root, id);
+        state.artifact = rendered.artifact; state.status = 'ready';
+        await rm(rendered.directory, { recursive: true, force: true });
+      } catch { /* counted as one that could not be searched */ }
+      states.push(state);
+    }
+  }));
+  return searchDocuments(states, query);
+}
+
+const counted = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+function searchText(query: string, { results, total, unsearched }: SearchAnswer) {
+  const missed = unsearched.failed + unsearched.rendering;
+  return [
+    total ? `${counted(total, 'document contains', 'documents contain')} “${query}”${total > results.length ? `; the first ${results.length} follow` : ''}:` : `No document contains “${query}”.`,
+    ...results.flatMap(result => [`${result.id}  ${result.name}  (${counted(result.matches, 'match', 'matches')})`, ...result.snippets.map(snippet => `  ${result.format === 'presentation' ? 'slide' : 'page'} ${snippet.page}: ${snippet.parts.map(part => part.text).join('')}`)]),
+    ...(missed ? [`${counted(missed, 'document')} could not be searched. Run npx opendoc check.`] : []),
+  ].join('\n');
 }
 
 /** A restore ID as printed, or the ID of the one copy of a document in Trash. */
@@ -69,17 +106,26 @@ async function trashTarget(root: string, target: string) {
 
 export async function runDocumentsCli(args: string[], root = process.cwd()): Promise<void> {
   const { values, positionals } = parseArgs({ args: args[0] === '--' ? args.slice(1) : args, allowPositionals: true, options: {
-    id: { type: 'string' }, title: { type: 'string' }, project: { type: 'string' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
+    id: { type: 'string' }, title: { type: 'string' }, project: { type: 'string' }, 'new-id': { type: 'boolean' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
   } });
   if (values.help) { console.log(values.json ? JSON.stringify({ usage }, null, 2) : usage); return; }
   const print = (value: unknown, text: string) => console.log(values.json ? JSON.stringify(value, null, 2) : text);
   const [action, id, ...words] = positionals;
-  const options = values.id !== undefined || values.title !== undefined || values.project !== undefined;
-  if (options && action !== 'duplicate') throw new Error(`--id, --title, and --project apply to duplicate only.\n${usage}`);
+  const options = values.id !== undefined || values.title !== undefined || (values.project !== undefined && action !== 'restore' && action !== 'search');
+  if (options && action !== 'duplicate') throw new Error(`--id, --title, and --project apply to duplicate only, and --project also to restore and search.\n${usage}`);
+  if (values['new-id'] && action !== 'restore') throw new Error(`--new-id applies to restore only.\n${usage}`);
   if (action === 'list') {
     if (id) throw new Error(`Unknown documents command or missing arguments.\n${usage}`);
     const documents = await listDocuments(root);
     print(documents, listedText(documents));
+    return;
+  }
+  if (action === 'search' && id) {
+    const query = [id, ...words].join(' ').trim();
+    if ([...foldText(query).folded.trim()].length < minimumQuery || query.length > queryLimit) throw new Error(`Search for ${minimumQuery} to ${queryLimit} characters.`);
+    if (values.project !== undefined) requireProject(await readProjects(root), values.project);
+    const answer = await searchRendered(root, query, values.project);
+    print({ query, ...answer }, searchText(query, answer));
     return;
   }
   if (action === 'show' && id && !words.length) {
@@ -94,7 +140,10 @@ export async function runDocumentsCli(args: string[], root = process.cwd()): Pro
   }
   if (!action || !id) throw new Error(usage);
   if (action === 'restore' && !words.length) {
-    const restored = await restoreDocument(root, await trashTarget(root, id));
+    const target = await trashTarget(root, id);
+    // “none” means no project, unless a project really has that ID.
+    const projectId = values.project === 'none' && !(await readProjects(root)).projects.some(project => project.id === 'none') ? null : values.project;
+    const restored = await restoreDocument(root, target, { projectId, newId: values['new-id'] });
     await recordAgentChanges(root, [restored.id]);
     print(restored, `Restored ${restored.id}${restored.projectId ? ` to project ${restored.projectId}` : ''}\nEntry: documents/${restored.id}/index.tsx`);
     return;

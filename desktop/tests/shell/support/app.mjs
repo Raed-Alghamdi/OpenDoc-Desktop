@@ -84,6 +84,9 @@ export function appEnvironment(extra = {}) {
     CLAUDE_CONFIG_DIR: join(home, '.claude'),
     CODEX_HOME: join(home, '.codex'),
     npm_config_cache: npmCache,
+    // A shell that answers nothing: the app asks the user's shell for its PATH, and this computer's own opendoc commands
+    // must not show up in a test (hidden-command.mjs). A test of that passes its own shell.
+    SHELL: '/bin/false',
     OPENDOC_DESKTOP_RUNTIME: runtimeDir,
     // `opendoc init` installs the package from the tarball the global setup built, so no test needs the network.
     OPENDOC_PACKAGE_TARBALL: builtTarball(),

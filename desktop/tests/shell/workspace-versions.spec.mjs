@@ -390,10 +390,19 @@ test.describe.serial('read-only rows open read-only for real', () => {
   test('"Open read-only" in the upgrade dialog opens read-only (declined-upgrade): no backup, the pin stays', async () => {
     const workspace = await newWorkspace('ro-declined');
     await setPin(workspace, '0.5.0');
+    const at = '2026-01-05T09:00:00.000Z';
+    await writeFile(join(workspace, 'documents', 'welcome', 'comments.json'), JSON.stringify(['open', 'resolved'].map(status => ({ id: status, blockId: 'welcome-introduction', text: `The ${status} one.`, quote: '', status, createdAt: at, updatedAt: at, version: 1, history: [{ at, action: 'created' }] }))));
     const lock = await withLock(workspace);
     const before = await userFiles(workspace);
     await open(workspace);
     await expectReadOnly(app, workspace, 'declined-upgrade', declinedMessage);
+    // Comments can be read, resolved ones too, and nothing offers to change them.
+    const page = workspaceWindow(app);
+    await page.getByText('Welcome to OpenDoc').first().click();
+    await page.getByRole('button', { name: 'Comments, 1 open' }).click();
+    await page.getByRole('button', { name: 'Resolved (1)' }).click();
+    await expect(page.getByText('The resolved one.')).toBeVisible();
+    await expect(page.getByRole('button', { name: /^(Resolve|Reopen|Edit|Delete) comment/ })).toHaveCount(0);
     expect(await pinOf(workspace)).toBe(pin('0.5.0'));
     expect(await exists(join(app.dataFolder, 'backups'))).toBe(false);
     expect(await userFiles(workspace)).toEqual(before);

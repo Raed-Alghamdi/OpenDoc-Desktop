@@ -465,7 +465,13 @@ export function createIntegrations(options = {}) {
     });
   }
 
-  return { detect, overview, checkApp, connect, disconnect, status, refresh, copyDirectory, manifestFile: manifest.file };
+  /** For starting a program in the user's terminal (agent-launch.mjs): the login shell's PATH and settings as overview() reads them. */
+  async function terminalEnvironment() {
+    const { login, variables, pathDirectories } = await readEnvironment({ reuse: true });
+    return { env, home, platform, pathDirectories, variables, terminal: login.variables.TERMINAL ?? env.TERMINAL ?? '' };
+  }
+
+  return { terminalEnvironment, detect, overview, checkApp, connect, disconnect, status, refresh, copyDirectory, manifestFile: manifest.file };
 }
 
 export { appIds } from './apps.mjs';

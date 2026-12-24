@@ -1,7 +1,7 @@
 // Preload for every app window. It gives the app's own pages (app://shell) a small set of calls to the main
 // process, and gives the OpenDoc workspace page (app://opendoc, its top frame only) ways to hear from the shell (the
 // service's changes, the service host's state, a design pack the user opened outside the page, a command from the menu)
-// and a few calls: the commands the page offers, the light or dark choice, and showInFolder for a pack it saved. The main process checks the
+// and a few calls (the commands the page offers, light or dark, files it saved, the user's agent, notices). The main process checks the
 // caller's address again on every call, and sends the events to that frame only while it is at app://opendoc.
 const { contextBridge, ipcRenderer } = require('electron');
 
@@ -17,6 +17,7 @@ if (location.protocol === 'app:' && location.host === 'shell') {
     clearLock: call('clear-lock'),
     stopService: call('stop-service'),
     showLog: call('show-log'),
+    reportProblem: call('report-problem'),
     retry: call('retry'),
     picker: call('picker'),
     crashInfo: call('crash-info'),
@@ -82,6 +83,17 @@ if (location.protocol === 'app:' && location.host === 'opendoc' && window.top ==
   const setCommands = names => ipcRenderer.invoke('opendoc:commands', Array.isArray(names) ? names.map(String) : []).then(() => undefined, () => undefined);
 
   const setAppearance = value => ipcRenderer.invoke('opendoc:appearance', String(value)).then(() => undefined, () => undefined);
+  // Starting an agent is for a person's own click or key press: the main process is not even asked otherwise.
+  const agentApps = () => ipcRenderer.invoke('opendoc:agent-apps');
+  const connectAiApps = () => ipcRenderer.invoke('opendoc:connect-ai-apps').then(() => undefined);
+  const sendToAgent = request => (navigator.userActivation?.isActive
+    ? ipcRenderer.invoke('opendoc:send-to-agent', { app: String(request?.app), prompt: typeof request?.prompt === 'string' ? request.prompt : '' })
+    : Promise.resolve({ ok: false, message: 'Press the button again to send.' }));
+
+  // What the page has to say while nobody is looking; the main process decides whether it is shown.
+  const notify = notice => ipcRenderer.invoke('opendoc:notify', { title: notice?.title, body: notice?.body, documentId: notice?.documentId }).then(() => undefined, () => undefined);
+  // Opens a PDF the app saved in the workspace's output folder, with the print dialog over it.
+  const printFile = path => ipcRenderer.invoke('opendoc:print-file', String(path)).catch(() => 'refused');
 
   contextBridge.exposeInMainWorld('opendocDesktop', {
     setAppearance,
@@ -92,5 +104,11 @@ if (location.protocol === 'app:' && location.host === 'opendoc' && window.top ==
     onImportPack,
     setCommands,
     showInFolder,
+    agentApps,
+    sendToAgent,
+    connectAiApps,
+    notify,
+    onOpenDocument: subscribe('opendoc:open-document', (listener, documentId) => listener({ documentId: String(documentId) })),
+    printFile,
   });
 }

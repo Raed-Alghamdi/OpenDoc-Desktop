@@ -19,6 +19,7 @@ const long = `/home/someone/Documents/Shared with the whole department/2026/Quar
 const claude = {
   id: 'claude', name: 'Claude Code', installed: true, executable: `${long}/bin/claude`, canConnect: true,
   targets: [{ id: 'claude', label: '~/.claude', state: 'available', note: 'The claude command in a terminal uses this folder.' }, { id: 'claude@w', label: `~/.claude-${arabic}`, state: 'connected', managed: true, stale: true, note: 'OpenDoc is set up here.' }],
+  badges: [{ kind: 'installed', text: 'Installed' }, { kind: 'connected', text: 'Connected in 1 of 2 folders' }],
 };
 
 const fake = {
@@ -33,7 +34,7 @@ const fake = {
     { name: 'reports-20261102-080000', source: '/home/someone/Reports', time: '2026-11-02T05:00:00Z', dateText: '2 November at 08:00', kind: 'upgrade', title: 'Before an upgrade to OpenDoc 0.6', versionText: 'OpenDoc 0.5', sizeText: '900 KB, 40 files', folder: 'workspace', problem: 'It is incomplete: some of its files are missing or cut short.' },
     { name: 'broken-20261001-080000', source: null, time: null, dateText: null, kind: null, title: 'broken-20261001-080000', versionText: null, sizeText: null, folder: null, problem: 'It is damaged: its description cannot be read.' },
   ] },
-  'ai-apps-overview': { apps: [{ ...claude, badges: [{ kind: 'installed', text: 'Installed' }, { kind: 'connected', text: 'Connected in 1 of 2 folders' }] }, { id: 'codex', name: 'Codex', badges: [{ kind: 'broken', text: 'Needs attention' }] }, { id: 'cursor', name: 'Cursor', badges: [{ kind: 'absent', text: 'Not installed' }] }], tryPrompt: 'Make a one-page PDF with OpenDoc: a short memo titled Test.', other: { skillFolder: `${long}/integrations/skills/opendoc`, skillFolderExists: true, command: '/usr/bin/opendoc' } },
+  'ai-apps-overview': { apps: [claude, { id: 'codex', name: 'Codex', badges: [{ kind: 'broken', text: 'Needs attention' }] }, { id: 'cursor', name: 'Cursor', badges: [{ kind: 'absent', text: 'Not installed' }] }], tryPrompt: 'Make a one-page PDF with OpenDoc: a short memo titled Test.', other: { skillFolder: `${long}/integrations/skills/opendoc`, skillFolderExists: true, command: '/usr/bin/opendoc' } },
 };
 const ready = async page => { await page.evaluate(() => document.fonts.ready); };
 /** The one shell window of this launch loads `name`; resolves its page once the script has filled it. */

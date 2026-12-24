@@ -4,7 +4,7 @@ import { menuCommandId } from './page-commands.mjs';
 import { basename } from 'node:path';
 
 /**
- * @param actions { open, create, openRecent(path), reveal, showLog, backups, importPack, connectAiApps, about, installCommand, checkForUpdates, setAutomaticUpdates(checked), restartToUpdate, openExternal(url), command(name, window, event) }
+ * @param actions { open, create, openRecent(path), closeWorkspace(window, event), reveal, showLog, backups, importPack, connectAiApps, about, reportProblem, installCommand, checkForUpdates, setAutomaticUpdates(checked), restartToUpdate, openExternal(url), command(name, window, event) }
  * @param state { workspaceOpen: boolean, recent: string[], commands?: Set of the page commands on offer, updates?: { show, automatic, checkEnabled, restartReady, installing } }
  */
 export function menuTemplate({ platform = process.platform, actions, state }) {
@@ -30,6 +30,7 @@ export function menuTemplate({ platform = process.platform, actions, state }) {
         { label: 'Open Workspace…', accelerator: 'CmdOrCtrl+O', click: () => actions.open() },
         { label: 'New Workspace…', accelerator: 'CmdOrCtrl+Shift+N', click: () => actions.create() },
         { label: 'Open Recent', submenu: recent },
+        { label: 'Close Workspace', accelerator: 'CmdOrCtrl+Shift+W', enabled: state.workspaceOpen, click: (_item, window, event) => actions.closeWorkspace(window, event) },
         { type: 'separator' },
         { label: 'Import Design Pack…', enabled: state.workspaceOpen, click: () => actions.importPack() },
         page('export', 'Export…', 'CmdOrCtrl+E'),
@@ -37,7 +38,6 @@ export function menuTemplate({ platform = process.platform, actions, state }) {
         { type: 'separator' },
         { label: 'Reveal Workspace', enabled: state.workspaceOpen, click: () => actions.reveal() },
         { label: 'Workspace Backups…', click: () => actions.backups() },
-        { label: 'Show Log', click: () => actions.showLog() },
         ...(mac ? [] : [{ type: 'separator' }, { role: 'quit' }]),
       ],
     },
@@ -72,6 +72,10 @@ export function menuTemplate({ platform = process.platform, actions, state }) {
       role: 'help',
       submenu: [
         page('shortcuts', 'Keyboard Shortcuts', 'CmdOrCtrl+/'),
+        { type: 'separator' },
+        { label: 'Report a Problem…', click: () => actions.reportProblem() },
+        { label: 'Show Log', click: () => actions.showLog() },
+        { type: 'separator' },
         { label: `${originalProject.name} on GitHub`, click: () => actions.openExternal(originalProject.url) },
         ...(mac ? [] : [{ type: 'separator' }, about, ...updates, { type: 'separator' }, aiApps]),
       ],

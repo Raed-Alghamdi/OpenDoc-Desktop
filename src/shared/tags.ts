@@ -14,6 +14,7 @@
  * tags in their display spelling. Input that matches a type's ID, label, or alias in any letter
  * case selects that type; any other text is a custom tag.
  */
+import { opendocCommand } from './command';
 
 /** Items that can carry tags. Presentations are documents with a presentation format. */
 export const taggedKinds = ['documents', 'themes', 'templates'] as const;
@@ -129,7 +130,7 @@ export function joinTags(type: string | undefined, custom: readonly string[]) {
 /** Words that name a status or a language, which are no longer tags. */
 function retiredTagProblem(value: string) {
   const status = documentStatus(value);
-  if (status) return `“${value}” is a status, not a tag. Set it with npx opendoc tags status <document-id> ${status}.`;
+  if (status) return `“${value}” is a status, not a tag. Set it with ${opendocCommand()} tags status <document-id> ${status}.`;
   if (['english', 'arabic', 'bilingual', 'العربية'].includes(tagKey(value))) return `Language is detected from each item's text; “${value}” is not a tag.`;
   return undefined;
 }

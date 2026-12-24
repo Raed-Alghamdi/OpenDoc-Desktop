@@ -4,7 +4,7 @@ import { BrowserWindow, app, dialog, nativeTheme, screen } from 'electron';
 import { fileURLToPath } from 'node:url';
 import { backgroundFor } from './appearance.mjs';
 import { displayName } from './identity.mjs';
-import { classifyNavigation, classifyWindowOpen, originOf } from './policy.mjs';
+import { classifyNavigation, classifyWindowOpen, isPdfViewerFrame, originOf } from './policy.mjs';
 import { openExternal } from './session-policy.mjs';
 import { showWhenReady } from './window-show.mjs';
 import { defaultSize, loadWindowState, minimumSize, restoreBounds, saveWindowState } from './window-state.mjs';
@@ -68,7 +68,7 @@ export function guardAllContents(allowedOrigins) {
       if (verdict === 'external') openExternal(url);
     };
     // will-frame-navigate covers every frame, the main one included (will-navigate would repeat it for the main frame).
-    contents.on('will-frame-navigate', event => navigation(event, event.url));
+    contents.on('will-frame-navigate', event => { if (!isPdfViewerFrame(event.url, event.isMainFrame)) navigation(event, event.url); });
     contents.on('will-redirect', navigation);
 
     contents.setWindowOpenHandler(({ url }) => {
@@ -116,7 +116,9 @@ export class WorkspaceWindow {
   async #create(session) {
     const saved = restoreBounds(await loadWindowState(this.stateFile), screen.getAllDisplays().map(display => display.workArea));
     const { maximized, ...bounds } = saved;
-    const window = new BrowserWindow({ ...defaultSize, ...bounds, minWidth: minimumSize.width, minHeight: minimumSize.height, show: false, title: displayName, backgroundColor: backgroundFor(nativeTheme), webPreferences: secureWebPreferences({ session }) });
+    // The page's clock keeps time while the window is hidden or minimised, so it can say when work is back (notices.mjs).
+    const webPreferences = secureWebPreferences({ session, backgroundThrottling: false });
+    const window = new BrowserWindow({ ...defaultSize, ...bounds, minWidth: minimumSize.width, minHeight: minimumSize.height, show: false, title: displayName, backgroundColor: backgroundFor(nativeTheme), webPreferences });
     this.window = window;
     if (maximized) window.maximize();
     showHidden(window);

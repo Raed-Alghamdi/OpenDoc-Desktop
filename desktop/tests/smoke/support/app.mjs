@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 import { readPlist } from '../../packaging/builder-support.mjs';
+import { noSessionBus } from '../../shell/support/environment.mjs';
 
 export const desktop = path.resolve(fileURLToPath(new URL('../../..', import.meta.url)));
 export const virtualDisplayMarker = 'OPENDOC_E10_XVFB';
@@ -56,7 +57,7 @@ export function appEnvironment(home, base = process.env) {
   }
   const env = { ...base };
   for (const name of strippedVariables) delete env[name];
-  return { ...env, HOME: home, TMPDIR: path.join(home, 'tmp'), XDG_CONFIG_HOME: path.join(home, 'config'), XDG_DATA_HOME: path.join(home, 'data'), XDG_CACHE_HOME: path.join(home, 'cache'), GDK_BACKEND: 'x11', GDK_SCALE: '1' };
+  return { ...env, HOME: home, TMPDIR: path.join(home, 'tmp'), XDG_CONFIG_HOME: path.join(home, 'config'), XDG_DATA_HOME: path.join(home, 'data'), XDG_CACHE_HOME: path.join(home, 'cache'), GDK_BACKEND: 'x11', GDK_SCALE: '1', ...noSessionBus };
 }
 
 /** Every process on the machine as `{ pid, ppid, command }`. */

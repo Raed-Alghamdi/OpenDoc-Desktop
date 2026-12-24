@@ -13,7 +13,11 @@ This page is the user guide. The app's package lives in [`desktop/`](../desktop/
 | Keep it up to date | [Updates](#updates) |
 | Know which workspaces it opens | [Which workspaces open](#which-workspaces-open) |
 | Let an agent use OpenDoc | [The `opendoc` command](#the-opendoc-command) and [AI apps](#ai-apps) |
+| Start an agent from the app | [Send to Claude Code or Codex](#send-to-claude-code-or-codex) |
+| Know when its work is back | [Notifications](#notifications) |
 | Open a design pack | [Design packs](#design-packs) |
+| Find words in a document | [Find in a document](#find-in-a-document) |
+| Show a presentation | [Present a presentation](#present-a-presentation) |
 | Find the menu items | [Menus](#menus) |
 | See what it writes on your disk | [Files the app writes](#files-the-app-writes) |
 | Know the risks it accepts | [Security and trust](#security-and-trust) |
@@ -177,16 +181,18 @@ The packages carry no signature of their own that your package manager knows (no
    - **Create new workspace...** asks for a new or empty folder, and creates the workspace there with OpenDoc's own `init` command. It needs no network and no npm: the new folder's `node_modules` is a link to the app's runtime, and its marker file `.opendoc/workspace.json` says `"managed": true`.
    - **Open existing workspace...** opens a folder that already is one. [Which workspaces open](#which-workspaces-open) says what happens when its OpenDoc version differs from the app's.
 3. The workspace opens in the window: the library of documents, the editor, comments, export. Nothing listens on a network port; the window talks to OpenDoc inside the app.
-4. The folder you opened becomes the default workspace (`defaultWorkspace` in `config.json`). The next start opens it again, and the [AI apps' skill](#ai-apps) uses it. File > Open Recent switches workspace.
+4. The folder you opened becomes the default workspace (`defaultWorkspace` in `config.json`), which the [AI apps' skill](#ai-apps) uses. The next start opens it again. File > Open Recent switches workspace, and File > Close Workspace goes back to "Choose a workspace".
 
 If you open a folder synced from another device (it has a `package.json` pinning OpenDoc but no `.opendoc/workspace.json` yet), the app asks "Use this workspace on this device?" and adopts it when you say yes. A real `node_modules` folder in it is never deleted without asking.
 
 ### While a workspace is open
 
-- The app writes `.opendoc/desktop.json` in the workspace, so the `opendoc` command knows the app has it, and removes it when you quit.
+- The app writes `.opendoc/desktop.json` in the workspace, so the `opendoc` command knows the app has it, and removes it when you quit or close the workspace.
 - A workspace is open in only one place at a time. If a browser-edition `opendoc start` is running on the same folder, the app refuses and offers to run `opendoc stop`.
-- The File menu has Reveal Workspace, Workspace Backups... and Show Log. The log is the service's log, the first place to look when something goes wrong.
-- Closing the window (or quitting) while the page holds an unsaved text draft asks Leave or Stay. Stay keeps the window, the service and the draft.
+- **File > Reveal Workspace** shows its folder in your file manager. **Help > Show Log** shows the service's log, the first place to look when something goes wrong.
+- **File > Close Workspace** (Ctrl+Shift+W, Cmd+Shift+W on macOS) closes the workspace and keeps the app open on "Choose a workspace", with the closed one selected, so Enter opens it again. The next start shows that screen too. Agents keep using the same default workspace.
+- Closing the window quits the app. The next start opens the workspace again.
+- Closing the workspace, closing the window or quitting while the page holds an unsaved text draft asks Leave or Stay. Stay keeps the window, the service and the draft.
 
 ## Updates
 
@@ -327,6 +333,10 @@ The app menu offers "Install Command-Line Tool". It writes a small launcher into
 
 It refuses to replace an `opendoc` that is not ours, refuses when the app runs translocated, and explains a PATH problem in the same dialog. At launch an installed command is pointed at the app's current place.
 
+### When another `opendoc` comes first
+
+Agents run whichever `opendoc` comes first on your PATH. At each start the app asks your shell for its PATH (as a login shell and as an interactive one) and looks at the first `opendoc` there, without running it. If it is not this app's command, the app says so once for that file: where it is, what it is when that can be told (an npm package, an older OpenDoc Desktop launcher and the file it points to, a file made by the version manager mise), and to remove or rename it. The app never changes or deletes it. A shell alias or function named `opendoc` is not seen.
+
 ### Check it
 
 1. `opendoc --version` prints the version and `opendoc --help` lists the commands.
@@ -334,7 +344,7 @@ It refuses to replace an `opendoc` that is not ours, refuses when the app runs t
 
 If it does not behave as you expect:
 
-- If `which -a opendoc` lists another `opendoc` first (one from `npm install -g`, for example), that one runs instead.
+- If `which -a opendoc` lists another `opendoc` first (one from `npm install -g`, for example), that one runs instead. The app [says so](#when-another-opendoc-comes-first) when it starts.
 - A package's `/usr/bin/opendoc` goes with the package. The file an AppImage or a Mac wrote stays until you delete it (see [Uninstall](#uninstall)).
 - If `/opt/opendoc-desktop` is gone, the package's command exits with 127 and says to reinstall the package.
 
@@ -522,6 +532,34 @@ rm -rf ~/.local/share/opendoc-desktop/integrations ~/.local/share/opendoc-deskto
 
 Claude Code's `marketplace remove` also uninstalls its plugins, so the second line alone would do for it.
 
+## Send to Claude Code or Codex
+
+**Create with your agent** and the **Comments** tab can start your agent for you. When the `claude` or `codex` command is on your PATH and a terminal is found, their main button is **Send to Claude Code** or **Send to Codex**. With both agents, the button names the one you used last and the small button beside it offers the other. **Copy prompt** stays beside them. A read-only workspace offers no Send, and the browser edition has none.
+
+Sending opens the agent in your terminal, in the workspace folder, with the request already sent: it starts working at once. The app passes no permission or sandbox option, so the agent asks you what its own settings tell it to ask. The request is the prompt the dialog shows, which tells the agent to run `opendoc` where the workspace's guides say `npx opendoc`; you need no Node or npm.
+
+- **Which program.** The first `claude` or `codex` on your login shell's PATH, run as it is. A mise shim is never run; the program mise installed is.
+- **Which terminal (Linux).** `xdg-terminal-exec` when you have it, then `$TERMINAL`, then the first of ghostty, kitty, alacritty, foot, wezterm, gnome-terminal, kgx, konsole, xfce4-terminal and xterm.
+- **macOS.** Terminal takes no arguments, so the app writes a short script and the prompt to a private temporary folder and opens the script in Terminal. The script deletes both before it starts the agent. This has been tested with a stand-in shell only, not on a Mac.
+- **The `opendoc` command.** Before sending, the app checks that `opendoc` will be found. If it is not on your PATH, the app adds the folder of its own command for that one session; on a Mac without the command it offers **Install Command-Line Tool**. When neither works, it says so and you can copy the prompt.
+- **OpenDoc not connected.** Sending works without [connecting the agent](#ai-apps), because the prompt names the workspace's guides. One line under the buttons offers **Connect AI apps…**.
+
+## Notifications
+
+While no OpenDoc window has the focus, the app can tell you that your agent's work is back. Click a notification to bring the window forward and open the document.
+
+| Notification | When |
+| --- | --- |
+| **Report is ready** | A document asked for from **Create with your agent** arrived and is marked **Final**, or rendered without errors and was not touched for two minutes (ten while it is marked **Draft**) |
+| **4 comments resolved in Report** | Every comment you copied or sent together is resolved |
+| **4 of 5 comments resolved in Report** | The agent resolved some of them and then left the document and its comments alone for ten minutes, as it does with a comment it cannot carry out |
+| **Report needs attention** | A document asked for from **Create with your agent**, or changed while you were away, has an error and was not touched for ten minutes |
+| **Report was updated** | A document's source changed while you were away, after two quiet minutes. Said once until you have been back; more than three at once are said as one |
+
+A newer notification about a document replaces the older one. Nothing is said about what happens while you are looking at the window, and nothing while the app is closed. The browser edition has none. The waiting card in the library turns to **Ready** at the same moment, in both editions.
+
+To turn them off, set `"notifications": false` in the app's `config.json`. A system without a notification service shows none; the app notes that once in its log.
+
 ## Design packs
 
 A design pack is a `.opendoc.zip` file with themes and templates that one workspace exports and another imports (see [PACKS.md](PACKS.md)). The app opens one in the **Import** dialog, at the review step: the pack's name, what is in it, and what would change. Nothing is installed until you tick the trust box and press **Install**.
@@ -558,20 +596,61 @@ If it does, use one of the others until a check on a Mac says otherwise: right-c
 
 ### Show in folder
 
-After you export a pack, the result offers **Show in folder** (in the app only; the browser edition shows the path with a copy button).
+After you export a document or a presentation, **Show in folder** in the Export menu and in **Previous exports** selects the file in your file manager. A file that was moved, removed or changed since is reported instead. After you export a pack, the result offers the same (in the app only; the browser edition shows the path with a copy button).
 
-The app reveals a file only when it is a file inside the open workspace's `output/packs/` folder once every link in its path is resolved. Anything else (a path with `..`, a link that leads out, another folder or another workspace) is refused and logged, and nothing opens.
+The app reveals a file only when it is a file inside the open workspace's `output/` folder once every link in its path is resolved. Anything else (a path with `..`, a link that leads out, another folder or another workspace) is refused and logged, and nothing opens.
+
+## Printing
+
+**Print…**, in a document's **Export** menu and under **File > Print…** (Ctrl+P, or Cmd+P on macOS), saves a PDF export and prints it. When nothing has changed since the newest PDF export, that file is printed and no new copy is made. Like Export, it waits until text edits are saved.
+
+The app opens the PDF in its own window and brings up your system's print dialog over it; the window closes when you print or cancel. A document prints its pages as exported and a presentation one slide a page. If the dialog cannot open, the window stays and the Export menu asks you to use its print button.
+
+**File > Export…** (Ctrl+E, or Cmd+E) opens the same Export menu.
+
+## Find in a document
+
+Press `Ctrl+F` (`Cmd+F` on a Mac), or choose **Edit > Find…**, while a document or presentation is open. A bar opens at the top right of the pages with the selected phrase, or your last search, in it.
+
+- The whole document is searched, including pages you have not scrolled to. The bar counts the matches, highlights them on the pages and marks the current one more strongly.
+- `Enter` or **Next match** (`Ctrl+G`) moves on; `Shift+Enter` or **Previous match** (`Ctrl+Shift+G`) goes back. The pages scroll only when the match is out of view.
+- Capital letters, accents and the kind of dash or quote do not matter. In Arabic neither do the short vowels, the tatweel, the form of alef, yaa or taa marbuta, or the kind of digit.
+- Where the exact letters cannot be placed on the page, as in some Arabic lines, the whole line is highlighted. Text that a style sets in capitals is found too, and its whole paragraph is highlighted.
+- The search follows the document as it changes. It reads the document’s text, not the running headers, footers and page numbers, or words inside pictures and charts.
+- `Escape` or **Close find** closes the bar.
+
+The browser edition has the same bar and the same keys.
+
+## Present a presentation
+
+A presentation has a **Present** button in its toolbar. `F5` (also `Cmd+Shift+Enter` on a Mac) and **View > Present** do the same. The slide in view fills the screen on black.
+
+| To | Press |
+|---|---|
+| Go on | Right, Down, Space, Enter, Page Down or a click |
+| Go back | Left, Up, Backspace or Page Up |
+| Jump to the first or last slide | Home or End |
+| Leave | Escape, or the close button that appears with the pointer |
+
+- The pointer and the slide number leave the screen after two seconds without movement. The screen does not sleep while a presentation fills it.
+- After the last slide comes a black screen; one more step leaves. The reader is then at the last slide shown.
+- Right goes on in a right-to-left presentation too.
+- The slides follow the presentation as your agent changes it. Comments, selections and markers are never shown, and neither are unsaved text edits: you are told before it starts.
+- If the system does not give the whole screen, the presentation runs in the window.
+
+The browser edition presents too, with the same button and keys.
 
 ## Menus
 
 | Menu | Items |
 |---|---|
-| File | Open Workspace; New Workspace (a new or empty folder, made with the CLI's `init`); Open Recent; Import Design Pack… (a `.opendoc.zip`, while a workspace is open); Reveal Workspace; Workspace Backups…; Show Log; Quit. |
-| Edit | The standard roles (macOS needs them for copy and paste). |
-| View | Zoom and full screen only, with no reload and no developer tools. |
-| Help | A link to the original project. **About OpenDoc Desktop** shows the version, the build number and commit, and credits the original OpenDoc project with its link. |
+| File | **New Document…** and **New Presentation…** (describe it for your agent, or choose a template); **Open Workspace…**, **New Workspace…** (a new or empty folder, made with the CLI's `init`), **Open Recent** and **Close Workspace**; **Import Design Pack…** (a `.opendoc.zip`); **Export…** and **Print…** for the open document (see [Printing](#printing)); **Reveal Workspace**; **Workspace Backups…**; Quit. |
+| Edit | Undo, copy, paste and the other standard items. In a document, **Find…**, **Find Next** and **Find Previous** (see [Find in a document](#find-in-a-document)). **Search All Documents…** goes to the library's search field, which also looks inside documents (see [Projects](PROJECTS.md#search)). |
+| View | Documents, Presentations, Templates, Themes, Media & Assets, and **Trash**, which lists deleted documents and restores them (see [Projects](PROJECTS.md#in-the-app)); **Present** (see [Present a presentation](#present-a-presentation)); zoom and full screen. There is no reload, and there are no developer tools. |
+| Window | Minimize and Close. |
+| Help | **Keyboard Shortcuts** (Ctrl+/, ⌘/ on macOS) lists the keys that work in the window; [**Report a Problem…**](#report-a-problem) and **Show Log**; a link to the original project. **About OpenDoc Desktop** shows the version, the build number and commit, and credits the original OpenDoc project with its link. |
 
-The menu bar also has a Window menu.
+An item with nothing to act on is gray: **Export…** without an open document, or **New Document…** without a workspace. The keys stand beside the items, and **Help > Keyboard Shortcuts** lists them all.
 
 Where the install updates itself, the Help menu (the app menu on macOS) also has:
 
@@ -580,6 +659,14 @@ Where the install updates itself, the Help menu (the app menu on macOS) also has
 - **Restart to Update**, while a downloaded update is waiting.
 
 **Connect AI Apps…** (see [AI apps](#ai-apps)) is the last item of the Help menu. On macOS it sits in the app menu after **Install Command-Line Tool…**.
+
+## Report a problem
+
+**Help > Report a Problem…**, and **Report this problem…** on the screen that shows when OpenDoc stopped, ask first, then open a new report on this project's GitHub page in your browser. Nothing is sent until you submit it there, and you need a GitHub account.
+
+The report has headings for what happened, what you expected and the steps, and a folded block with the app's version, build and commit, how it was installed, your system and desktop, the Electron and Chrome versions and the processor type. After a stop it also says which kind of stop it was. It never holds a folder, document, user or computer name, or any log text.
+
+Reports are public. Leave out private text from your documents. The question also offers **Show Log**: a log can name your folders and files, so read it before you attach it.
 
 ## Files the app writes
 
@@ -595,7 +682,12 @@ This is what the app puts on your disk. Linux paths follow the XDG variables whe
 
 What the files hold:
 
-- `config.json`: `defaultWorkspace`, `recentWorkspaces` (at most 10, newest first), the update switches (`checkForUpdates` and `updateFeed`, see [Updates](#updates)), `appearance` (`system`, `light` or `dark` for every window; see [App appearance](APPEARANCE.md#one-choice-in-the-desktop-app)) and the keys of other parts of the app. Opening a workspace makes it the default, because the router skill and the agents use the default.
+- `config.json`, which also holds the keys of other parts of the app:
+  - `defaultWorkspace` and `recentWorkspaces` (at most 10, newest first). Opening a workspace makes it the default, because the router skill and the agents use the default.
+  - `lastWorkspace`: what the next start opens; `null` after Close Workspace.
+  - `checkForUpdates` and `updateFeed`: the update switches, see [Updates](#updates).
+  - `appearance`: `system`, `light` or `dark` for every window, see [App appearance](APPEARANCE.md#one-choice-in-the-desktop-app).
+  - `notifications`: see [Notifications](#notifications).
 - `window-state.json`: size, position and maximised state of the workspace window. A saved position off every connected display is dropped.
 - `logs/workspace-<id>.log`: what the service printed, and when the app started and restarted it. The crash screen and the Help menu link to it.
 - `backups/`: one folder per upgrade or restore (see [Backups](#backups)).

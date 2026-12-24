@@ -86,9 +86,11 @@ linux:
 # File names carry the build number, except the AppImage; fpm gets it as the package revision. Each follows its distribution's own convention.
 # fpm also installs the scalable and symbolic icons (electron-builder only handles the sized PNGs) and the `opendoc` agent command
 # (a real file in /usr/bin), mapped from desktop/.
-# openssl checks the release signature of an update (the root helper runs it); the lists below are electron-builder's own defaults plus openssl.
+# openssl checks the release signature of an update (the root helper runs it); the lists below are electron-builder's own defaults plus openssl,
+# the libraries Electron links that a minimal system does not have (sound, GBM, and on rpm expat; without them the app does not start),
+# and pkexec, which the in-app update needs.
 deb:
-  depends: [libgtk-3-0, libnotify4, libnss3, libxss1, libxtst6, xdg-utils, libatspi2.0-0, libuuid1, libsecret-1-0, openssl]
+  depends: [libgtk-3-0, libnotify4, libnss3, libxss1, libxtst6, xdg-utils, libatspi2.0-0, libuuid1, libsecret-1-0, openssl, libasound2t64 | libasound2, libgbm1, pkexec | policykit-1]
   # Ubuntu 24.04 blocks unprivileged user namespaces without a profile (electron-builder issue 8635); 26.18.1 writes one by
   # default, and this template keeps it ours.
   appArmorProfile: resources/apparmor-profile.tpl
@@ -101,7 +103,7 @@ deb:
     - resources/polkit/io.github.ryanyahya.opendocdesktop.install-update.policy=/usr/share/polkit-1/actions/io.github.ryanyahya.opendocdesktop.install-update.policy
 pacman:
   # electron-builder's default list pulls http-parser and libappindicator-gtk3, which a bundled Electron does not need.
-  depends: [gtk3, nss, libnotify, libxss, xdg-utils, at-spi2-core, openssl]
+  depends: [gtk3, nss, libnotify, libxss, xdg-utils, at-spi2-core, openssl, alsa-lib, mesa, polkit]
   artifactName: ${name}-${version}-${buildNumber}-${arch}.${ext}
   fpm:
     - resources/icons/opendoc-desktop.svg=/usr/share/icons/hicolor/scalable/apps/opendoc-desktop.svg
@@ -110,9 +112,11 @@ pacman:
     - resources/mime/opendoc-desktop.xml=/usr/share/mime/packages/opendoc-desktop.xml
     - resources/polkit/io.github.ryanyahya.opendocdesktop.install-update.policy=/usr/share/polkit-1/actions/io.github.ryanyahya.opendocdesktop.install-update.policy
 rpm:
-  depends: [gtk3, libnotify, nss, libXScrnSaver, (libXtst or libXtst6), xdg-utils, at-spi2-core, (libuuid or libuuid1), openssl]
+  depends: [gtk3, libnotify, nss, libXScrnSaver, (libXtst or libXtst6), xdg-utils, at-spi2-core, (libuuid or libuuid1), openssl, libasound.so.2()(64bit), libgbm.so.1()(64bit), libexpat.so.1()(64bit), /usr/bin/pkexec]
   artifactName: ${name}-${version}-${buildNumber}.${arch}.${ext}
   fpm:
+    # An rpm owns only its files unless told: without this, removing it leaves a tree of empty folders in /opt.
+    - --directories=/opt/opendoc-desktop
     - resources/icons/opendoc-desktop.svg=/usr/share/icons/hicolor/scalable/apps/opendoc-desktop.svg
     - resources/icons/opendoc-desktop-symbolic.svg=/usr/share/icons/hicolor/symbolic/apps/opendoc-desktop-symbolic.svg
     - resources/cli/opendoc=/usr/bin/opendoc

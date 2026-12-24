@@ -46,6 +46,16 @@ export function applyCommentsPrompt({ id, name, format }: { id: string; name?: s
   ].join('\n');
 }
 
+/** A document that does not build: the message is for the agent, who can act on it. */
+export function fixDocumentPrompt({ id, name, format, error }: { id: string; name?: string; format?: DocumentFormat; error: string }) {
+  return [
+    `Fix the ${format === 'presentation' ? 'presentation' : 'document'} ${name && name !== id ? `“${name}” (${id})` : id} in this OpenDoc workspace: it does not render.`,
+    'Read this workspace’s AGENTS.md and follow its opendoc-revise-document workflow.',
+    `The error:\n<error>\n${error.trim().slice(0, 4000)}\n</error>`,
+    'Run the workspace’s check afterwards, and keep the wording as it is.',
+  ].join('\n');
+}
+
 /** An app user has no `npx`: the app's own command is `opendoc`, and a workspace's guides are written for npm. */
 export const appCommandLine = 'Run `opendoc` wherever those guides say `npx opendoc`.';
 

@@ -184,7 +184,7 @@ export function CreateDocumentDialog({ open, onOpenChange, finalFocus, preset = 
       <Dialog.Popup className="help-dialog agent-handoff-dialog" initialFocus={briefField} finalFocus={finalFocus} onKeyDown={shortcutCopy}>
         <Dialog.Close render={<Button className="icon-button modal-close" aria-label="Close" />}><Icon name="close" /></Dialog.Close>
         <Dialog.Title>Create with your agent</Dialog.Title>
-        <Dialog.Description>OpenDoc prepares the prompt. Your coding agent writes the {noun} in this workspace, and it appears here when it’s ready.</Dialog.Description>
+        <Dialog.Description>OpenDoc prepares the prompt. Your agent, the AI app you use such as Claude Code or Codex, writes the {noun} in this workspace, and it appears here when it’s ready.</Dialog.Description>
         <ol className="handoff-steps">
           {steps.map((step, index) => {
             const done = index < current;

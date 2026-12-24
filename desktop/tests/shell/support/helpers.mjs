@@ -7,7 +7,13 @@ import { processAlive, serviceHostOf } from './processes.mjs';
 /** The first render of a fresh workspace can take a while on a busy machine. */
 export const slow = { timeout: 180_000 };
 
-export const libraryReady = page => expect(page.getByText('Welcome to OpenDoc').first()).toBeVisible(slow);
+export const libraryReady = async page => {
+  await expect(page.getByText('Welcome to OpenDoc').first()).toBeVisible(slow);
+  // A name is on screen before its document has rendered: a test that reads a render, or the files, waits for it too.
+  await renderDone(page);
+};
+export const renderDone = page => expect.poll(() => page.evaluate(() => fetch('/api/documents?view=summary').then(response => response.json())
+  .then(documents => documents.every(document => document.status !== 'rendering'))), slow).toBe(true);
 
 export const readJson = async file => JSON.parse(await readFile(file, 'utf8'));
 export const serverRecord = workspace => readJson(join(workspace, '.opendoc', 'server.json'));

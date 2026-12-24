@@ -126,6 +126,17 @@ test.describe.serial('find in a document', () => {
     await expect(field()).toHaveAttribute('lang', 'ar');
   });
 
+  test('a line with an Arabic word among English ones marks the word, not the line', async () => {
+    await search('means library');
+    await expect(count()).toHaveText('1 of 1');
+    await expect.poll(async () => (await marks(page)).filter(mark => mark.current)).not.toHaveLength(0);
+    const found = await marks(page);
+    expect(found.every(mark => mark.exact)).toBe(true);
+    // Both words together are well short of the whole line.
+    const width = await page.locator('[data-sheet="3"] .pdf-page').evaluate(element => element.getBoundingClientRect().width);
+    expect(found.reduce((sum, mark) => sum + mark.width, 0)).toBeLessThan(width / 4);
+  });
+
   test('no matches is said plainly, and nothing is highlighted', async () => {
     await search('quetzalcoatl');
     await expect(count()).toHaveText('No matches');

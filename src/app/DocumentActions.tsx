@@ -37,6 +37,13 @@ export function DocumentMenu({ document, disabled, onAction }: { document: Docum
   </Menu.Root>;
 }
 
+/** The options button of the card after this one, or before it: where the keyboard goes when the card is gone. */
+function neighbourOf(id: string) {
+  const menus = [...document.querySelectorAll<HTMLElement>('[data-document-menu]')];
+  const at = menus.findIndex(menu => menu.dataset.documentMenu === id);
+  return at < 0 ? null : menus[at + 1] ?? menus[at - 1] ?? null;
+}
+
 export function DocumentActionDialog({ selection, connected, onClose, onRenamed, onDeleted }: {
   selection: { document: DocumentSummary; action: 'rename' | 'delete' } | null; connected: boolean; onClose: () => void;
   onRenamed: (id: string, name: string) => void; onDeleted: (document: DocumentSummary, restoreId: string) => void;
@@ -47,6 +54,13 @@ export function DocumentActionDialog({ selection, connected, onClose, onRenamed,
   const working = useRef(false);
   const input = useRef<HTMLInputElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
+  /** Set by a delete that went through: the dialog cannot give the keyboard back to a button that went with its card. */
+  const after = useRef<{ neighbour: HTMLElement | null } | null>(null);
+  const finalFocus = () => {
+    const gone = after.current; after.current = null;
+    if (!gone) return true;
+    return gone.neighbour?.isConnected ? gone.neighbour : document.querySelector<HTMLElement>('.library-heading button') ?? true;
+  };
   const deleting = selection?.action === 'delete';
   useEffect(() => { setName(selection ? documentName(selection.document) : ''); setError(''); }, [selection]);
   async function submit(event: FormEvent) {
@@ -56,6 +70,7 @@ export function DocumentActionDialog({ selection, connected, onClose, onRenamed,
     try {
       if (deleting) {
         const result = await api<{ restoreId: string }>(`/api/documents/${selection.document.id}`, { method: 'DELETE' });
+        after.current = { neighbour: neighbourOf(selection.document.id) };
         onDeleted(selection.document, result.restoreId);
       } else {
         const result = await api<{ name: string }>(`/api/documents/${selection.document.id}`, { method: 'PATCH', body: JSON.stringify({ name }) });
@@ -66,7 +81,7 @@ export function DocumentActionDialog({ selection, connected, onClose, onRenamed,
     finally { working.current = false; setBusy(false); }
   }
   return <Dialog.Root open={Boolean(selection)} onOpenChange={open => { if (!open && !working.current) onClose(); }}>
-    <Dialog.Portal><Dialog.Backdrop className="ui-dialog-backdrop" /><Dialog.Popup className="help-dialog create-dialog" initialFocus={deleting ? cancel : input}>
+    <Dialog.Portal><Dialog.Backdrop className="ui-dialog-backdrop" /><Dialog.Popup className="help-dialog create-dialog" initialFocus={deleting ? cancel : input} finalFocus={finalFocus}>
       <Dialog.Close render={<Button className="icon-button modal-close" aria-label="Close document dialog" disabled={busy} />}><Icon name="close" /></Dialog.Close>
       <Dialog.Title>{deleting ? 'Delete document?' : 'Rename document'}</Dialog.Title>
       <Dialog.Description>{deleting ? `“${selection ? documentName(selection.document) : ''}” and its saved files will move to Trash, where you can restore it.` : 'Change the name shown in your library. The title inside the PDF stays as written.'}</Dialog.Description>

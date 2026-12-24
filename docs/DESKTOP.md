@@ -188,12 +188,13 @@ The packages carry no signature of their own that your package manager knows (no
    Once you have opened a workspace, the window is "Choose a workspace": your recent ones, **Open existing workspace...** and **Create new workspace...** (which asks for a new or empty folder).
 3. The workspace opens in the window: the library of documents, the editor, comments, export. Nothing listens on a network port; the window talks to OpenDoc inside the app. After the first one, [the AI apps screen](#the-connect-your-ai-apps-screen) opens over it: an AI app writes the documents, so this is where you connect yours, or learn where to get one.
 4. The folder you opened becomes the default workspace (`defaultWorkspace` in `config.json`), which the [AI apps' skill](#ai-apps) uses; [Settings](#settings) can keep it on one workspace instead. The next start opens the one you had open. File > Open Recent switches workspace, and File > Close Workspace goes back to "Choose a workspace".
-5. While a workspace holds only the two "Welcome to OpenDoc" examples, a card above the library leads to the first document: **Describe a document...** opens the request for your AI app, and **Fill in a template** lists the layouts you can write in yourself. The card gives way to the waiting card once you have sent or copied a request, and goes for good once another document exists or you close it. **Help > Getting Started** brings it back.
+5. While a workspace holds only the two "Welcome to OpenDoc" examples, a card above the library leads to the first document: **Describe a document...** opens the request for your AI app, and **Fill in a template** lists the layouts you can write in yourself. The card gives way to the waiting card once you have sent or copied a request, and goes for good once another document exists or you close it. **Help > Getting Started** brings it back, also while a request is waiting.
 
 If you open a folder synced from another device (it has a `package.json` pinning OpenDoc but no `.opendoc/workspace.json` yet), the app asks "Use this workspace on this device?" and adopts it when you say yes. A real `node_modules` folder in it is never deleted without asking.
 
 ### While a workspace is open
 
+- The sidebar shows the workspace's folder name under the OpenDoc logo, so two libraries that look alike are told apart.
 - The app writes `.opendoc/desktop.json` in the workspace, so the `opendoc` command knows the app has it, and removes it when you quit or close the workspace.
 - A workspace in a folder or on a disk that cannot be written is not opened, and the app says so. Copy it to a folder you can write in and open the copy.
 - A workspace is open in only one place at a time. If a browser-edition `opendoc start` is running on the same folder, the app refuses and offers to run `opendoc stop`.
@@ -375,7 +376,7 @@ If it does not behave as you expect:
 
 ## AI apps
 
-Coding agents (Claude Code, Codex and others) drive OpenDoc through the `opendoc` command. To let an agent find your workspace from any folder, each app gets one small "router skill". It does this, in order:
+Coding agents (Claude Code, Codex and others) drive OpenDoc through the `opendoc` command. The window calls such a program your AI app, and in shorter places your agent; they are the same thing, and there is only one to set up. To let an agent find your workspace from any folder, each app gets one small "router skill". It does this, in order:
 
 1. It reads `defaultWorkspace` from the app's `config.json`: `${XDG_CONFIG_HOME:-$HOME/.config}/opendoc-desktop/config.json` on Linux, `~/Library/Application Support/opendoc-desktop/config.json` on macOS.
 2. It asks you when there is none.

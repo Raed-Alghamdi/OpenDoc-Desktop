@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { access, readdir, rm } from 'node:fs/promises';
 import { relative, resolve, sep } from 'node:path';
 import { renderOnce, validId, documentEntry } from './render';
+import { savedTitle } from './document-listing';
 import { atomicWrite, runtimeFolder } from './files';
 import { historyFolder } from './history-paths';
 import { themePaths, readThemePaths } from './themes';
@@ -71,6 +72,9 @@ export class Workspace extends EventEmitter {
       if (formatChanged) this.invalidate(dir.name);
       this.states.get(dir.name)!.projectId = Object.hasOwn(manifest.assignments, dir.name) ? manifest.assignments[dir.name] : null;
       this.states.get(dir.name)!.name = manifest.names && Object.hasOwn(manifest.names, dir.name) ? manifest.names[dir.name] : undefined;
+      // Until the first render says what it is called, the saved files do.
+      const listed = this.states.get(dir.name)!;
+      if (!listed.artifact) listed.title = await savedTitle(this.root, dir.name);
     }
     for (const id of rewriting.keys()) if (!this.rewriting.has(id)) { this.stale(id); this.pending.delete(id); }
     this.rewriting = rewriting;

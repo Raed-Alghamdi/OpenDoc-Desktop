@@ -95,9 +95,18 @@ export async function statedTitle(folder: string, text: string) {
   const stated = staticMeta('index.tsx', text).title;
   if (stated !== undefined || !/\.\.\.bound\.meta\b/.test(text) || !/from ['"]\.\/data\.json['"]/.test(text)) return stated;
   try {
-    const { title } = JSON.parse(await smallText(resolve(folder, 'data.json'), 128_000)) as { title?: unknown };
+    const { title } = JSON.parse(await smallText(resolve(folder, 'data.json'), 512_000)) as { title?: unknown };
     return typeof title === 'string' ? title : undefined;
   } catch { return undefined; }
+}
+
+/**
+ * The title to show for a document that has not rendered yet, so that it can be found by name from the first moment. Nothing
+ * is run, and the render's own answer replaces it.
+ */
+export async function savedTitle(root: string, id: string) {
+  const title = await statedTitle(resolve(root, 'documents', id), await smallText(resolve(root, entryPath(id)), 512_000));
+  return title?.trim() ? title : undefined;
 }
 
 /** A regular file's text, or nothing for a link, a folder or a file over the limit. */

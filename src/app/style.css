@@ -656,6 +656,8 @@ nav a.active {
   margin-left: auto;
   color: inherit;
 }
+.render-fix { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; }
+.render-fix p, .render-fix textarea { width: 100%; margin: 0; }
 .render-banner pre {
   width: 100%;
   white-space: pre-wrap;

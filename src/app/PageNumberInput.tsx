@@ -13,13 +13,15 @@ export function PageNumberInput({
   onNavigate: (page: number) => void;
 }) {
   const [draft, setDraft] = useState<number | null>(page);
-  const [editing, setEditing] = useState(false);
+  // Only a number being typed is kept: the field follows the page also while it has the keyboard, after Enter.
+  const [typing, setTyping] = useState(false);
   useEffect(() => {
-    if (!editing) setDraft(page);
-  }, [page, editing]);
+    if (!typing) setDraft(page);
+  }, [page, typing]);
   function commit(value: number | null) {
     const next = Math.max(1, Math.min(Math.round(value ?? page), count || 1));
     setDraft(next);
+    setTyping(false);
     onNavigate(next);
   }
   return (
@@ -37,16 +39,21 @@ export function PageNumberInput({
     >
       <NumberField.Input
         aria-label={label}
-        onFocus={() => setEditing(true)}
-        onBlur={() => setEditing(false)}
+        onInput={() => setTyping(true)}
+        onBlur={() => setTyping(false)}
         onKeyDown={(event) => {
           if (event.key === "Enter") {
             event.preventDefault();
             commit(draft);
+            // The field holds what was typed until it loses the keyboard: it is let go and taken back, to follow the pages.
+            const input = event.currentTarget;
+            input.blur();
+            input.focus({ preventScroll: true });
           }
           if (event.key === "Escape") {
             event.preventDefault();
             setDraft(page);
+            setTyping(false);
           }
         }}
       />

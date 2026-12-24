@@ -395,6 +395,10 @@ export function Reader({
     window.addEventListener("keydown", listener);
     return () => window.removeEventListener("keydown", listener);
   }, [goPage, safePage, selection, !!editor, composing, editPending, ready, editError]);
+  // The strip of thumbnails follows the page being read; a long document would otherwise leave it on its first pages.
+  useEffect(() => {
+    document.querySelector('#reader-navigation .page-thumb.active')?.scrollIntoView({ block: "nearest" });
+  }, [safePage, contents, navigation, pdf]);
   function onScroll() {
     if (scrollFrame.current !== null) return;
     scrollFrame.current = requestAnimationFrame(() => {

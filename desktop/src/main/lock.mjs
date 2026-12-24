@@ -49,7 +49,7 @@ async function createWhole(file, contents) {
 export async function acquireWorkspaceLock(root) {
   const file = lockFile(root);
   await mkdir(resolve(root, '.opendoc'), { recursive: true });
-  const contents = JSON.stringify({ pid: process.pid, id: randomUUID() });
+  const contents = JSON.stringify({ pid: process.pid, id: randomUUID(), app: true }); // `app`: whose lock a later open finds
   try { await createWhole(file, contents); }
   catch (error) {
     if (error.code !== 'EEXIST') throw error;
@@ -57,7 +57,8 @@ export async function acquireWorkspaceLock(root) {
     const pid = recordedPid(text);
     if (pid === null) throw new WorkspaceLockError('invalid-lock', `The workspace lock ${file} is damaged, so the app cannot tell whether another OpenDoc command is running. Confirm none is, then remove the file and try again.`, { file });
     if (pid === process.pid || processExists(pid)) throw new WorkspaceLockError('locked', 'Another OpenDoc command is working in this workspace. Wait for it to finish, then try again.', { file, pid });
-    throw new WorkspaceLockError('stale-lock', 'A previous OpenDoc command stopped before it released this workspace\'s lock.', { file, pid, contents: text });
+    const byApp = JSON.parse(text).app === true;
+    throw new WorkspaceLockError('stale-lock', byApp ? 'OpenDoc Desktop closed unexpectedly while it had this workspace open.' : 'A previous OpenDoc command stopped before it released this workspace\'s lock.', { file, pid, byApp, contents: text });
   }
   return {
     async release() {

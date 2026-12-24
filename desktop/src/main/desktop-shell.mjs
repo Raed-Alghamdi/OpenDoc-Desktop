@@ -346,7 +346,7 @@ export class DesktopShell {
       opening.created = { root, folders }; // quitting while a question is open still has to undo what the lock made
       try { lock = await acquireWorkspaceLock(root); }
       catch (error) {
-        if (error instanceof WorkspaceLockError) return { ok: false, code: error.code, message: error.message, path: root };
+        if (error instanceof WorkspaceLockError) return { ok: false, code: error.byApp ? 'app-stopped' : error.code, message: error.message, path: root };
         if (unwritable(error)) return { ok: false, code: 'not-writable', message: unwritableMessage(root), path: root };
         throw error;
       }
@@ -877,11 +877,11 @@ export class DesktopShell {
   async #report(pending) {
     const result = await pending;
     if (result.ok || result.canceled) return;
-    const remedy = { 'stale-lock': 'Clear stale lock', 'service-running': 'Stop it', 'read-only-unsupported': 'Back to workspaces' }[result.code];
+    const remedy = { 'stale-lock': 'Clear stale lock', 'app-stopped': 'Continue', 'service-running': 'Stop it', 'read-only-unsupported': 'Back to workspaces' }[result.code];
     const choice = await ask('showMessageBox', this.#parent(), { type: 'error', title: result.code === 'init-failed' ? 'Could not create the workspace' : 'Could not open the workspace', message: result.message, buttons: remedy ? [remedy, 'Close'] : ['Close'], defaultId: 0, cancelId: remedy ? 1 : 0, noLink: true });
     if (remedy && choice.response === 0 && result.code === 'read-only-unsupported') { await this.showPicker(); return; }
     if (remedy && choice.response === 0) {
-      const fixed = result.code === 'stale-lock' ? await this.#clearLock(result.path) : await this.#stopService(result.path);
+      const fixed = ['stale-lock', 'app-stopped'].includes(result.code) ? await this.#clearLock(result.path) : await this.#stopService(result.path);
       if (fixed.ok) await this.#report(this.openWorkspace(result.path));
       else await ask('showMessageBox', this.#parent(), { type: 'error', title: 'Could not open the workspace', message: fixed.message, buttons: ['Close'], noLink: true });
     }

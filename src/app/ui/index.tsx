@@ -225,6 +225,8 @@ export function useNotifications() {
     },
     error: (title: string) =>
       manager.add({ title, type: "error", timeout: 0, priority: "high" }),
+    /** Take back something said that no longer holds. A message waits while the window is in the background. */
+    close: (id: string) => manager.close(id),
   };
 }
 

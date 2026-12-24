@@ -330,15 +330,28 @@ function App() {
   useEffect(() => {
     for (const handoff of handoffs) if (handoff.settledAt && handoff.documentId === openedId) dismissHandoff(handoff.id);
   }, [handoffs, openedId]);
+  // The same for what was said: "Sent" goes when the work is back, "ready" when its document is open.
+  const saidSent = useRef<string | null>(null);
+  const saidReady = useRef(new Map<string, string>());
+  useEffect(() => {
+    const said = openedId && saidReady.current.get(openedId);
+    if (!said) return;
+    saidReady.current.delete(openedId);
+    notify.current.close(said);
+  }, [openedId]);
   // The cards turn when the agent is done, and the desktop app says so while its window is in the background.
   useWorkNotices({ documents, tags: tagState.manifest, handoffs, loaded, generation, onOpen: id => go(`document/${id}`), onSettled: done => {
+    if (saidSent.current) notifications.close(saidSent.current);
+    saidSent.current = null;
     for (const { documentId, projectName } of done) {
       const arrived = documents.find(document => document.id === documentId);
       if (!arrived) continue;
       const format = documentFormat(arrived);
       const here = arrived.id === openedId;
-      if (arrived.status !== 'error') notifications.success(`Your ${format} is ready in ${projectName ?? (format === 'presentation' ? 'Presentations' : 'Documents')}`, here ? undefined : { label: 'Open', onClick: () => go(`document/${arrived.id}`) });
-      else if (!here) notifications.error(`Your ${format} needs attention. Its latest version has an error.`);
+      if (arrived.status !== 'error') {
+        const said = notifications.success(`Your ${format} is ready in ${projectName ?? (format === 'presentation' ? 'Presentations' : 'Documents')}`, here ? undefined : { label: 'Open', onClick: () => go(`document/${arrived.id}`) });
+        if (!here) saidReady.current.set(arrived.id, said);
+      } else if (!here) saidReady.current.set(arrived.id, notifications.error(`Your ${format} needs attention. Its latest version has an error.`));
     }
   } });
   // Each page passes its own format choice and filters, so the cards narrow with the documents.
@@ -375,7 +388,7 @@ function App() {
       </LoadBoundary>
     </main>
     <CreateDocumentDialog open={creating} onOpenChange={setCreating} finalFocus={() => createOpener.current?.isConnected ? createOpener.current : true} preset={createPreset} projects={manifest.projects} themes={themes} themeFolders={themeOrganization.manifest} tags={tagState.manifest} generation={generation} connected={connected}
-      onSent={agent => { notifications.success(`Sent to ${agent}. Follow along in your terminal.`); }}
+      onSent={agent => { saidSent.current = notifications.success(`Sent to ${agent}. Follow along in your terminal.`); }}
       onCopied={handoff => { if (loaded) recordHandoff({ ...handoff, knownIds: documents.map(document => document.id) }); }} />
     <ProjectDialog themes={themes} themeFolders={themeOrganization.manifest} open={Boolean(projectDialog)} project={projectDialog?.project ?? null} documentCount={documents.filter(document => document.projectId === projectDialog?.project?.id).length} connected={connected} onOpenChange={open => { if (!open) setProjectDialog(null); }} onSaved={saved => {
       setManifest(previous => ({ ...previous, projects: previous.projects.some(project => project.id === saved.id) ? previous.projects.map(project => project.id === saved.id ? saved : project) : [...previous.projects, saved] }));

@@ -238,30 +238,39 @@ export async function inspectTarget(path, { manifest, backupRoot, appVersion, wo
 // ---------- the act
 
 /**
- * Whose exports a document lists is kept in `.opendoc` (src/server/exports.ts), which no backup holds: a deleted document's are
- * marked. After a restore a document lists those of the one the backup holds, which is the first that went under its ID since:
- * to Trash, or by hand, and then the next one's creation left a mark that no entry of Trash has. A later one's are marked now.
+ * Whose exports a document lists is kept in `.opendoc` (src/server/exports.ts), which no backup holds. When a document goes, its
+ * exports get a mark: its entry in Trash, or for one removed by hand, when the next one with its ID is made, one that no entry has.
+ * After a restore a document lists those of the one the backup holds: what was there before the backup and not marked by then, and
+ * what was made since by the one that was the first to go. A later one's are marked now.
  */
 async function showExportsAgain(root, since) {
-  const exports = join(root, '.opendoc', 'exports'), trash = join(root, '.opendoc', 'trash');
+  const exports = join(root, '.opendoc', 'exports'), trash = join(root, '.opendoc', 'trash'), backup = Date.parse(since);
   // Never through a link: these come with the folder.
   const is = (path, kind) => lstat(path).then(info => info[kind](), () => false);
-  for (const folder of [dirname(exports), exports, trash]) if (!await is(folder, 'isDirectory')) return;
-  const first = new Map();
-  for (const entry of await readdir(trash)) {
+  for (const folder of [dirname(exports), exports]) if (!await is(folder, 'isDirectory')) return;
+  const trashed = new Map();
+  for (const entry of await is(trash, 'isDirectory') ? await readdir(trash) : []) {
     const file = join(trash, entry, 'receipt.json');
     const gone = await is(dirname(file), 'isDirectory') && await is(file, 'isFile') ? await json(file) : null;
-    if (Date.parse(gone?.deletedAt) > Date.parse(since) && !(first.get(gone.id)?.at < gone.deletedAt)) first.set(gone.id, { at: gone.deletedAt, entry });
+    if (gone) trashed.set(entry, { id: gone.id, at: Date.parse(gone.deletedAt) });
   }
-  const before = Date.parse(since);
+  const first = new Map();
+  const wentAt = (mark, id, at) => { if (at > backup && !(first.get(id)?.at <= at)) first.set(id, { mark, at }); };
+  for (const [entry, { id, at }] of trashed) wentAt(entry, id, at);
+  const records = [];
   for (const name of await readdir(exports)) {
     const file = join(exports, name);
     const record = /^[0-9a-f-]{36}\.json$/.test(name) && await is(file, 'isFile') ? await json(file) : null;
     if (!record || !await is(join(root, 'documents', String(record.documentId)), 'isDirectory')) continue;
-    const gone = first.get(record.documentId);
-    const byHand = record.trash && !await is(join(trash, String(record.trash)), 'isDirectory') && Date.parse(record.createdAt) < before && (await lstat(file)).mtimeMs > before;
-    if (record.trash && (record.trash === gone?.entry || byHand)) await putText(file, JSON.stringify({ ...record, trash: undefined }));
-    if (!record.trash && gone && Date.parse(record.createdAt) > Date.parse(gone.at)) await putText(file, JSON.stringify({ ...record, trash: randomUUID() }));
+    const marked = record.trash && (trashed.get(record.trash)?.at ?? (await lstat(file)).mtimeMs);
+    if (marked && !trashed.has(record.trash)) wentAt(record.trash, record.documentId, marked);
+    records.push({ file, record, marked });
+  }
+  for (const { file, record, marked } of records) {
+    const gone = first.get(record.documentId), made = Date.parse(record.createdAt);
+    const its = !marked ? !(made > gone?.at) : made <= backup ? marked > backup : record.trash === gone?.mark;
+    if (its === !marked) continue;
+    await putText(file, JSON.stringify({ ...record, trash: its ? undefined : randomUUID() }));
   }
 }
 

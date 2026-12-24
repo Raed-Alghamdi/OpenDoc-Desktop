@@ -85,7 +85,7 @@ You can switch the check off in **Settings**.
 
 ## What it sends
 
-The app sends nothing about your documents, and there is no account and no usage tracking. The update check asks GitHub for the latest release, and an update is downloaded from there. With the check goes a random number made for your installation, which stays the same from one check to the next, and GitHub sees your network address, as it does for any download.
+The app sends nothing about your documents, and there is no account and no usage tracking. The update check asks GitHub for the latest release, and an update is downloaded from there. The check carries nothing that tells your installation from another. GitHub sees your network address, as it does for any download.
 
 Your agent is a separate program. What you give it goes wherever that agent sends it.
 

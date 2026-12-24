@@ -38,8 +38,8 @@ test('the downloads are the latest release, under names that stay, and each comm
 test('what a newcomer would otherwise trip on is said', () => {
   // pacman -U reads <package>.sig beside the package as its own PGP signature, and the release's .sig is not one.
   assert.match(page, /On Arch, keep that `\.sig` file in a different folder/);
-  // electron-updater sends x-user-staging-id, a number it keeps in .updaterId, with every check.
-  assert.match(page, /a random number made for your installation/);
+  // What the update check gives away (the updater's own test proves the first half: updater-classes.test.mjs).
+  assert.match(page, /The check carries nothing that tells your installation from another\. GitHub sees your network address/);
   // The copied prompt speaks of "this OpenDoc workspace": an agent that is not connected has to be in it.
   assert.match(page, /start it in your workspace folder, click \*\*Copy prompt\*\*/);
 });

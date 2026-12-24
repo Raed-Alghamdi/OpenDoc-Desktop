@@ -24,7 +24,7 @@ test.describe.serial('keyboard shortcuts', () => {
 
   test.afterAll(async () => { await app?.close().catch(() => {}); });
 
-  test('Help opens the list with the app\'s keys, and leaves out what nothing offers yet', async () => {
+  test('Help opens the list with the app\'s keys, and leaves out what this page does not offer', async () => {
     const opener = page.getByRole('link', { name: 'Themes' });
     await opener.focus();
     await waitFor(() => app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('page:shortcuts').enabled), { what: 'the menu item' });
@@ -35,7 +35,8 @@ test.describe.serial('keyboard shortcuts', () => {
     await expect(list.getByRole('heading', { level: 3 })).toHaveText(['Everywhere', 'Library', 'Reader', 'Editing', 'Comments']);
     await expect(row(list, 'Close the workspace').locator('kbd kbd')).toHaveText(['Ctrl', 'Shift', 'W']);
     await expect(row(list, 'Go to Documents').locator('kbd kbd')).toHaveText(['Ctrl', '1']);
-    for (const label of ['Find in the document', 'Search all documents', 'Print', 'Present']) await expect(row(list, label)).toHaveCount(0);
+    await expect(row(list, 'Search all documents').locator('kbd kbd')).toHaveText(['Ctrl', 'Shift', 'F']);
+    for (const label of ['Find in the document', 'Print', 'Export', 'Present']) await expect(row(list, label)).toHaveCount(0); // they need an open document
     await page.keyboard.press('Escape');
     await expect(list).toBeHidden();
     await expect(opener).toBeFocused();
@@ -81,6 +82,8 @@ test.describe.serial('keyboard shortcuts', () => {
     await menu.click();
     await page.getByRole('menuitem', { name: 'Keyboard shortcuts' }).click();
     await expect(listOf(page).getByRole('region', { name: 'Shortcuts' })).toBeFocused();
+    await expect(row(listOf(page), 'Print').locator('kbd kbd')).toHaveText(['Ctrl', 'P']);
+    await expect(row(listOf(page), 'Export').locator('kbd kbd')).toHaveText(['Ctrl', 'E']);
     await page.keyboard.press('Escape');
     await expect(listOf(page)).toBeHidden();
     await expect(menu).toBeFocused();

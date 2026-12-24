@@ -70,12 +70,22 @@ export const shortcutGroups: readonly { title: string; shortcuts: readonly Short
       { label: 'Move into a component’s contents', keys: ['Alt+ArrowDown'] },
       { label: 'Add to or remove from the selection', keys: ['Shift+Enter', 'Shift+Space'] },
       { label: 'Select several components', keys: ['Shift+Click', 'CmdOrCtrl+Click'] },
-      { label: 'Find in the document', keys: ['CmdOrCtrl+F'], command: 'find', app: true, menu: true },
-      { label: 'Find next', keys: ['CmdOrCtrl+G'], command: 'find-next', app: true, menu: true },
-      { label: 'Find previous', keys: ['CmdOrCtrl+Shift+G'], command: 'find-previous', app: true, menu: true },
+      { label: 'Find in the document', keys: ['CmdOrCtrl+F'], command: 'find', menu: true },
+      { label: 'Find next', keys: ['CmdOrCtrl+G'], command: 'find-next', menu: true },
+      { label: 'Find previous', keys: ['CmdOrCtrl+Shift+G'], command: 'find-previous', menu: true },
       { label: 'Export', keys: ['CmdOrCtrl+E'], command: 'export', app: true, menu: true },
       { label: 'Print', keys: ['CmdOrCtrl+P'], command: 'print', app: true, menu: true },
-      { label: 'Present', keys: ['F5'], mac: ['Cmd+Shift+Enter'], command: 'present', app: true, menu: true },
+      { label: 'Present', keys: ['F5'], mac: ['Cmd+Shift+Enter'], command: 'present', menu: true },
+    ],
+  },
+  {
+    // The keys of presentSlides.ts, listed while a presentation is open: the slides themselves have no room for them.
+    title: 'Presenting',
+    shortcuts: [
+      { label: 'Next slide', keys: ['ArrowRight', 'ArrowDown', 'PageDown', 'Space', 'Enter'], command: 'present' },
+      { label: 'Previous slide', keys: ['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'], command: 'present' },
+      { label: 'First or last slide', keys: ['Home', 'End'], command: 'present' },
+      { label: 'End the presentation', keys: ['Escape'], command: 'present' },
     ],
   },
   {
@@ -106,7 +116,7 @@ export function visibleShortcuts({ mac, app, commands, readOnly = false }: { mac
   })).filter(group => group.shortcuts.length > 0);
 }
 
-const macNames: Record<string, string> = { CmdOrCtrl: '⌘', Cmd: '⌘', Ctrl: '⌃', Alt: '⌥', Shift: '⇧', Enter: 'Return' };
+const macNames: Record<string, string> = { CmdOrCtrl: '⌘', Cmd: '⌘', Ctrl: '⌃', Alt: '⌥', Shift: '⇧', Enter: 'Return', Backspace: 'Delete' };
 const otherNames: Record<string, string> = { CmdOrCtrl: 'Ctrl' };
 const keyNames: Record<string, string> = {
   Plus: '+', Escape: 'Esc', PageDown: 'Page Down', PageUp: 'Page Up',

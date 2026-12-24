@@ -189,7 +189,7 @@ If you open a folder synced from another device (it has a `package.json` pinning
 
 - The app writes `.opendoc/desktop.json` in the workspace, so the `opendoc` command knows the app has it, and removes it when you quit or close the workspace.
 - A workspace is open in only one place at a time. If a browser-edition `opendoc start` is running on the same folder, the app refuses and offers to run `opendoc stop`.
-- The File menu has Reveal Workspace and Workspace Backups.... Help > Show Log shows the service's log, the first place to look when something goes wrong.
+- **File > Reveal Workspace** shows its folder in your file manager. **Help > Show Log** shows the service's log, the first place to look when something goes wrong.
 - **File > Close Workspace** (Ctrl+Shift+W, Cmd+Shift+W on macOS) closes the workspace and keeps the app open on "Choose a workspace", with the closed one selected, so Enter opens it again. The next start shows that screen too. Agents keep using the same default workspace.
 - Closing the window quits the app. The next start opens the workspace again.
 - Closing the workspace, closing the window or quitting while the page holds an unsaved text draft asks Leave or Stay. Stay keeps the window, the service and the draft.
@@ -629,16 +629,13 @@ The browser edition presents too, with the same button and keys.
 
 | Menu | Items |
 |---|---|
-| File | Open Workspace; New Workspace (a new or empty folder, made with the CLI's `init`); Open Recent; Close Workspace (while one is open); Import Design Pack… (a `.opendoc.zip`, while a workspace is open); Reveal Workspace; Workspace Backups…; Quit. |
-| Edit | The standard roles (macOS needs them for copy and paste). In a document, **Find…**, **Find Next** and **Find Previous** (see [Find in a document](#find-in-a-document)). |
-| View | **Present** (in a presentation, see [Present a presentation](#present-a-presentation)), zoom and full screen, with no reload and no developer tools. |
+| File | **New Document…** and **New Presentation…** (describe it for your agent, or choose a template); **Open Workspace…**, **New Workspace…** (a new or empty folder, made with the CLI's `init`), **Open Recent** and **Close Workspace**; **Import Design Pack…** (a `.opendoc.zip`); **Export…** and **Print…** for the open document (see [Printing](#printing)); **Reveal Workspace**; **Workspace Backups…**; Quit. |
+| Edit | Undo, copy, paste and the other standard items. In a document, **Find…**, **Find Next** and **Find Previous** (see [Find in a document](#find-in-a-document)). **Search All Documents…** goes to the library's search field, which also looks inside documents (see [Projects](PROJECTS.md#search)). |
+| View | Documents, Presentations, Templates, Themes, Media & Assets, and **Trash**, which lists deleted documents and restores them (see [Projects](PROJECTS.md#in-the-app)); **Present** (see [Present a presentation](#present-a-presentation)); zoom and full screen. There is no reload, and there are no developer tools. |
+| Window | Minimize and Close. |
 | Help | **Keyboard Shortcuts** (Ctrl+/, ⌘/ on macOS) lists the keys that work in the window; [**Report a Problem…**](#report-a-problem) and **Show Log**; a link to the original project. **About OpenDoc Desktop** shows the version, the build number and commit, and credits the original OpenDoc project with its link. |
 
-The menu bar also has a Window menu.
-
-**Edit → Search All Documents…** goes to the library's search field, which also looks inside documents (see [Projects](PROJECTS.md#search)).
-
-**View → Trash** lists deleted documents and restores them (see [Projects](PROJECTS.md#in-the-app)).
+An item with nothing to act on is gray: **Export…** without an open document, or **New Document…** without a workspace. The keys stand beside the items, and **Help > Keyboard Shortcuts** lists them all.
 
 Where the install updates itself, the Help menu (the app menu on macOS) also has:
 

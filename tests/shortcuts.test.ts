@@ -30,9 +30,10 @@ test('a browser lists no key that needs the app, and a command only while the pa
 
 test('a read-only workspace lists no key that would change it', () => {
   const shown = visibleShortcuts({ mac: false, app: true, commands: ['shortcuts'], readOnly: true });
-  assert.deepEqual(shown.map(group => group.title), ['Everywhere', 'Library', 'Reader']);
+  assert.deepEqual(shown.map(group => group.title), ['Everywhere', 'Reader']);
   const names = shown.flatMap(group => group.shortcuts.map(item => item.label));
-  assert.ok(!names.includes('Add the typed tag, in Details') && names.includes('Next component'));
+  for (const label of ['Add the typed tag, in Details', 'New document', 'Create, on Documents, Presentations or a project', 'Copy the prompt, in Create']) assert.ok(!names.includes(label), label);
+  assert.ok(names.includes('Next component'));
 });
 
 test('the keys listed for presenting are the ones the slides answer to', () => {

@@ -293,14 +293,15 @@ function App() {
   // Closing the dialog returns focus to what opened it, or to the page's Create button after the keyboard shortcut or its menu.
   const createOpener = useRef<HTMLElement | null>(null);
   const openCreate = (preset: CreatePreset) => {
+    if (readOnly) return; // Alt+N; the buttons are hidden
     const active = document.activeElement;
     createOpener.current = active instanceof HTMLElement && active !== document.body && !active.closest('[role="menu"]') ? active : document.querySelector<HTMLElement>('[data-create-trigger]');
     setCreatePreset(preset); setCreating(true);
   };
   const createDocument = (format: DocumentFormat = 'document') => openCreate({ format, projectId: project?.id });
   // The desktop app's menu creates from any view, the reader included.
-  usePageCommand('new-document', () => createDocument('document'), loaded && connected);
-  usePageCommand('new-presentation', () => createDocument('presentation'), loaded && connected);
+  usePageCommand('new-document', () => createDocument('document'), loaded && connected && !readOnly);
+  usePageCommand('new-presentation', () => createDocument('presentation'), loaded && connected && !readOnly);
   usePageCommand('show-documents', () => go('library'));
   usePageCommand('show-presentations', () => go('presentations'));
   usePageCommand('show-templates', () => go('templates'));

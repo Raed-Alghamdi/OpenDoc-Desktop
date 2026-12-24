@@ -4,8 +4,12 @@
   background: var(--notice-surface);
   color: var(--notice-ink);
 }
-/* A read-only workspace offers no way to start a change: no text edit, no comment, no save bar, no comment actions. */
+/* A read-only workspace offers no way to start a change: no text edit, no comment, no save bar, no comment actions,
+   and nothing that sends an agent to work here, who edits the files without asking the service. */
 :root[data-read-only] :is(
+  [data-create-trigger],
+  [data-starts-change],
+  .comment-handoff,
   button[aria-label="Edit selected text"],
   button[aria-label^="Comment on "],
   .save-bar,

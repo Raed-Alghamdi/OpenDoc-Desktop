@@ -12,7 +12,7 @@ export type PageCommand =
   | 'find' | 'find-next' | 'find-previous' | 'search'
   | 'show-documents' | 'show-presentations' | 'show-templates' | 'show-themes' | 'show-assets' | 'show-trash'
   | 'present'
-  | 'shortcuts';
+  | 'shortcuts' | 'get-started';
 
 export interface PageCommands {
   /** Offers `name` until the returned function is called. The newest offer answers, such as a dialog's over its view's. */

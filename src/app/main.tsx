@@ -25,6 +25,8 @@ import { FillTemplateDialog, type FillPreset } from "./FillTemplateDialog";
 import { startFillingIn } from "./fillIn";
 import { AddPicturesHost, AddPicturesMenuItem } from "./AddPictures";
 import { PendingHandoffs } from "./PendingHandoffs";
+import { FirstDocument } from "./FirstDocument";
+import { askForFirstDocument, useFirstDocument } from "./firstDocument";
 import { useWorkNotices } from "./useWorkNotices";
 import { dismissHandoff, filteredHandoffs, ignoreDocument, pendingHandoffs, reconcileHandoffs, recordHandoff, savePendingHandoffs, subscribePendingHandoffs, visibleHandoffs, type HandoffFilters } from "./pendingHandoffStore";
 import { ProjectDialog, MoveDocumentDialog } from "./ProjectDialogs";
@@ -371,8 +373,14 @@ function App() {
       } else if (!here) saidReady.current.set(arrived.id, notifications.error(`Your ${format} needs attention. Its latest version has an error.`));
     }
   } });
+  // A new workspace leads on to its first document; the Help menu brings that card back.
+  const firstDocument = useFirstDocument({ documents, handoffs, loaded, readOnly: Boolean(readOnly), remember: Boolean(desktopBridge()) });
+  usePageCommand('get-started', () => { askForFirstDocument(documents); go('library'); }, loaded && connected && !readOnly);
   // Each page passes its own format choice and filters, so the cards narrow with the documents.
-  const pendingFor = (scope: { projectId: string } | { format: DocumentFormat }) => (filters: HandoffFilters) => <PendingHandoffs handoffs={filteredHandoffs(visibleHandoffs(handoffs, handoffDocuments, scope), handoffDocuments, filters)} documents={documents} now={handoffClock} showProject={!('projectId' in scope)} />;
+  const pendingFor = (scope: { projectId: string } | { format: DocumentFormat }) => (filters: HandoffFilters) => <>
+    {'format' in scope && <FirstDocument shown={firstDocument.shown && (firstDocument.asked || !filters.narrowed)} examples={firstDocument.examples} format={scope.format} connected={connected} onDescribe={() => createDocument(scope.format)} onFill={fillTemplate} onTemplates={() => go('templates')} />}
+    <PendingHandoffs handoffs={filteredHandoffs(visibleHandoffs(handoffs, handoffDocuments, scope), handoffDocuments, filters)} documents={documents} now={handoffClock} showProject={!('projectId' in scope)} />
+  </>;
   return <TagsProvider value={tagContext}><div className={`app ${current.view === "document" ? "reading" : ""}`}>
     {current.view !== "document" && <Sidebar view={current.view} projectId={project?.id} projects={manifest.projects} documents={documents} loaded={loaded} connected={connected} appearance={appearance} onAppearanceChange={changeAppearance} onCreateProject={createProject} onProjectSettings={project => setProjectDialog({ project })} />}
     <main className="main">

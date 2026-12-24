@@ -289,7 +289,7 @@ Tests of a packaged app (the updater specs against a real package, the AppImage 
 
 The app never works without a window on screen. An AppImage's copy of its runtime (about 185 MB, on its first start and after each update) runs beside the first window, not before it:
 
-- With no workspace to open, the picker comes at once. What the user chooses there waits for the copy.
+- With no workspace to open, the picker comes at once. What the user chooses there waits for the copy. A workspace being created is built in a private folder inside its destination and moved into place when complete (`main/first-run.mjs`), so that Cancel, a failure or a quit leaves nothing.
 - With the workspace of last time, its window comes after a quarter of a second, at its remembered place, with `opening.html` in it, and the workspace then loads in that same window. The page says nothing for the first second, so an ordinary start shows only the window. Then it names the workspace and says what takes the time: the runtime copy, an interrupted restore, the steps of an upgrade, or a question that waits for an answer. After ten seconds without such a reason it offers "Choose another workspace". Closing the window cancels the opening and quits.
 
 What needs the runtime (opening, creating, `opendoc stop`) waits for `runtimeReady` in `desktop-shell.mjs`. `opening.spec.mjs` holds the copy, a backup or a look at the disk back (`support/hold.mjs`) and checks what is on screen meanwhile.
@@ -596,10 +596,11 @@ Not covered by the tests (they need a person on a real display): native Wayland 
 
 The agent command has its own spec, `command.spec.mjs`, run against a linux-unpacked layout (this worktree's Electron renamed `opendoc-desktop`, the test runtime in `resources/runtime`, the launchers in `resources/cli`). Point `OPENDOC_SHELL_TEST_UNPACKED` at a real `linux-unpacked` folder to test a real build instead (it is copied, never changed). Every command test uses a scratch `HOME`, and a tripwire `node`, `npm` and `npx` first on the PATH proves that no system Node is used.
 
-The AI apps screen has three test files:
+The first start and the AI apps screen have these test files:
 
 - `unit/ai-apps.test.mjs` (the module's options, the rows and badges, Connect, Disconnect, Forget, blocked, failed and absent apps, the refresh at launch and the first-run flag, all with fake `claude`, `codex` and `agy` commands in a scratch home);
 - `unit/integrations-targets.test.mjs` (the list that runs no vendor command and reads the login shell once, which Claude Code folders are found, connecting in a second folder, records from before folders were targets, ids a page may not invent, the refresh with two folders);
+- `first-run.spec.mjs` (the welcome and its folder, a creation given up or quit, the AI app step with and without one, the card to the first document) and `unit/first-run.test.mjs` (which folder is offered, and what a creation leaves);
 - `ai-apps.spec.mjs` (the screen in the app: first run, Skip, the menu item, the list showing while a fake vendor command is slow, Claude Code with two folders, Try it, the Other app page, Connect and Disconnect, a blocked result).
 
 Every one of those runs keeps the module away from the real home, config folders and login shell (`support/integrations.mjs`); the tests' own `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are scratch folders too.

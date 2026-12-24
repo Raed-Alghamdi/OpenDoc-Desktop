@@ -1,0 +1,10 @@
+/* The first step for a new workspace, where the waiting cards will be: between the page tools and the documents. */
+.first-document { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px 16px; margin: -8px 0 24px; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-raised); }
+.first-document-words h2 { margin: 0; font-size: var(--title-size); line-height: var(--title-leading); font-weight: 500; color: var(--ink); width: fit-content; max-width: 100%; }
+.first-document-words p { margin: 4px 0 0; max-width: 70ch; color: var(--muted); }
+.first-document-actions { grid-column: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.first-document-templates { max-height: min(440px, var(--available-height)); overflow-y: auto; }
+.first-document-close { grid-column: 2; grid-row: 1; align-self: start; margin: -6px -6px 0 0; }
+/* One primary at a time: while the card says what to do next, the page's own Create button steps back. */
+.main:has(.first-document) .library-heading .ui-button.primary { background: var(--surface-raised); border-color: var(--line); color: var(--ink); box-shadow: none; }
+.main:has(.first-document) .library-heading .ui-button.primary:hover { background: var(--control-hover); }

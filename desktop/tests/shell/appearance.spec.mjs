@@ -161,7 +161,7 @@ test.describe.serial('light or dark is one choice for every window', () => {
     profile = await newProfile('appearance-picker', { appearance: 'dark' });
     app = await launchApp({ profile, colorScheme: null });
     const picker = await app.firstWindow();
-    await expect(picker.getByRole('heading', { name: 'Choose a workspace' })).toBeVisible();
+    await expect(picker.getByRole('heading', { name: 'Welcome to OpenDoc Desktop' })).toBeVisible();
     expect(await dark(picker)).toBe(true);
     expect(await background(picker)).toBe('rgb(24, 24, 24)');
     expect(await nativeState()).toEqual({ source: 'dark', windows: ['#181818'] });

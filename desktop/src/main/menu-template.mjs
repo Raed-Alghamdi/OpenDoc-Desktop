@@ -73,6 +73,7 @@ export function menuTemplate({ platform = process.platform, actions, state }) {
     {
       role: 'help',
       submenu: [
+        page('get-started', 'Getting Started'),
         page('shortcuts', 'Keyboard Shortcuts', 'CmdOrCtrl+/'),
         { type: 'separator' },
         { label: 'Report a Problem…', click: () => actions.reportProblem() },

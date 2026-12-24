@@ -564,7 +564,8 @@ async function createWorkspaceByPicker(name, env = {}) {
   await mkdir(bin, { recursive: true });
   const { app, picker } = await pickerApp({ env: { PATH: bin, OPENDOC_PACKAGE_TARBALL: '', npm_config_cache: join(bin, 'no-npm-cache'), ...env } });
   await stubNative(app, { openDialog: { canceled: false, filePaths: [target] } });
-  await picker.getByRole('button', { name: /Create new workspace/ }).click();
+  await picker.getByRole('button', { name: 'Change the folder' }).click();
+  await picker.getByRole('button', { name: 'Create workspace' }).click();
   await opened(app, target);
   await libraryReady(workspaceWindow(app));
   return { app, target, bin };

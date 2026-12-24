@@ -920,6 +920,8 @@ export class DesktopShell {
     // The Import dialog reviews one pack at a time: a newer one replaces one that has not been delivered.
     this.pendingPack = { name: read.name, bytes: read.bytes };
     this.#focus();
+    // The picker asked at its start; one that is up already is told, so that it says what the pack waits for.
+    if (!this.current && this.picker && !this.picker.isDestroyed()) this.picker.webContents.send('shell:pack', read.name);
     this.#deliverPack();
   }
 

@@ -193,6 +193,22 @@ test('a pack opened while no workspace is open waits, the picker says so, and th
   } finally { await app.close(); }
 });
 
+test('a pack opened while the picker is up is named there, and what the picker shows stays', async () => {
+  const workspace = await newWorkspace('pack-picker');
+  const profile = await newProfile('pack-picker-profile', { lastWorkspace: null, recentWorkspaces: [workspace] });
+  const pack = await makePack('later.opendoc.zip', 40_000);
+  const app = await launchApp({ profile });
+  try {
+    const picker = await app.firstWindow();
+    const row = picker.locator('ul.recent .open');
+    await row.focus();
+    await expect(picker.locator('#message')).toBeEmpty();
+    await openFile(app, pack.path);
+    await expect(picker.locator('#message')).toHaveText('Create or open a workspace to review later.opendoc.zip. It opens in the Import dialog.');
+    await expect(row).toBeFocused(); // not loaded again
+  } finally { await app.close(); }
+});
+
 test('open-file that arrives before the workspace window exists is held until the page has loaded', async () => {
   const workspace = await newWorkspace('pack-early');
   const profile = await newProfile('pack-early-profile', { defaultWorkspace: workspace });

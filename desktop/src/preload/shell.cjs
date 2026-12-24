@@ -18,6 +18,8 @@ if (location.protocol === 'app:' && location.host === 'shell') {
     changeFolder: call('change-folder'),
     // How far the workspace being created is: { stage, path }, or null when that is over.
     onCreating: listener => { ipcRenderer.on('shell:creating', (_event, state) => listener(state)); },
+    // A design pack was opened while this window is up: its name.
+    onPack: listener => { ipcRenderer.on('shell:pack', (_event, name) => listener(String(name))); },
     forget: call('forget'),
     clearLock: call('clear-lock'),
     stopService: call('stop-service'),

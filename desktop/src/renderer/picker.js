@@ -187,7 +187,9 @@ get('change').addEventListener('click', () => act(async () => {
 }));
 document.addEventListener('keydown', event => { if (event.key === 'Escape' && stage && !cancel.hidden && !cancel.disabled) cancel.click(); });
 window.opendocShell.onCreating(creating);
-// A design pack that was opened before any workspace was: it opens once the user chooses one.
-void window.opendocShell.pendingPack().then(pack => { if (pack && !params.get('error')) say(`Create or open a workspace to review ${pack.name}. It opens in the Import dialog.`); });
+// A design pack that was opened while no workspace was: it opens once the user chooses one.
+const packWaits = name => say(`Create or open a workspace to review ${name}. It opens in the Import dialog.`);
+window.opendocShell.onPack(packWaits);
+void window.opendocShell.pendingPack().then(pack => { if (pack && !params.get('error')) packWaits(pack.name); });
 if (params.get('error')) void show({ ok: false, message: params.get('error'), code: params.get('code'), path: params.get('path') }, params.get('path') || undefined);
 void load();

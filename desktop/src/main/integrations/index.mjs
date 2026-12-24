@@ -230,7 +230,7 @@ export function createIntegrations(options = {}) {
     const steps = [];
     const prefix = environmentPrefix(app, target, record);
     const context = {
-      app, target, home, copyDirectory, record, steps, prefix: '', wasConnected: Boolean(existing), failureCode,
+      app, target, home, sourceDirectory, copyDirectory, record, steps, prefix: '', wasConnected: Boolean(existing), failureCode,
       async exec(label, args) {
         await mkdir(workingDirectory, { recursive: true, mode: 0o700 });
         const result = await runProgram(executable, args, { env: vendorEnv, cwd: workingDirectory, timeoutMs: commandTimeoutMs });

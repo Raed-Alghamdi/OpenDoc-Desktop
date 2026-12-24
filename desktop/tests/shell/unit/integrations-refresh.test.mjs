@@ -299,12 +299,11 @@ for (const [what, block] of [
 
 test('a skill put there by hand counts with a file of the user\'s beside it; a linked folder is replaced, and nothing is taken from where it led', async () => {
   const world = await setup();
-  await world.integrations.connect(['codex']); // so that the app has its copy to compare with
   const folder = join(world.home, '.cursor', 'skills', 'opendoc');
   await mkdir(folder, { recursive: true });
   await writeFile(join(folder, 'SKILL.md'), await readFile(world.skillFile, 'utf8'));
   await writeFile(join(folder, 'my-notes.md'), 'mine');
-  assert.equal((await world.integrations.checkApp('cursor')).status.connected, true);
+  assert.equal((await world.integrations.checkApp('cursor')).status.connected, true, 'recognised with nothing connected');
   assert.match((await world.integrations.connect(['cursor'])).results[0].summary, /put there by hand/);
 
   await rm(folder, { recursive: true });

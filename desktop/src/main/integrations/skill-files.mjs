@@ -175,8 +175,8 @@ export async function check(ctx) {
     if (result.ok) return { connected: true, own: true, summary: `The skill is in ${target}.` };
     return { connected: false, own: true, summary: result.summary };
   }
-  let wanted;
-  try { wanted = await readTree(source(ctx)); } catch { return { connected: false, summary: `${target} exists but does not hold the OpenDoc skill.` }; }
+  let wanted; // from the app itself: its copy is there only while something is connected
+  try { wanted = await readTree(join(ctx.sourceDirectory, 'skills', 'opendoc')); } catch { return { connected: false, summary: `${target} exists but does not hold the OpenDoc skill.` }; }
   return await holds(target, wanted.files)
     ? { connected: true, own: false, summary: `The skill is in ${target}, put there by hand, not by this app.` }
     : { connected: false, own: false, summary: `${target} exists but holds something else.` };

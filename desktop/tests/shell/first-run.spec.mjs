@@ -189,7 +189,7 @@ test('with no AI app the step says what one is and where to get it, and the card
     await shoot(ai, 'ai-none');
     for (const link of await ai.getByRole('link').all()) expect((await link.boundingBox()).height).toBeGreaterThanOrEqual(24);
     await ai.getByRole('link', { name: /Get Codex/ }).click();
-    await waitFor(async () => (await nativeCalls(app)).external.includes('https://developers.openai.com/codex'), { what: 'the browser to be asked' });
+    await waitFor(async () => (await nativeCalls(app)).external.includes('https://openai.com/codex'), { what: 'the browser to be asked' });
     await ai.getByRole('button', { name: 'Show all AI apps' }).click();
     await expect(ai.locator('li.app')).toHaveCount(6);
     await ai.getByRole('button', { name: 'Continue without one' }).click({ noWaitAfter: true }).catch(() => {});

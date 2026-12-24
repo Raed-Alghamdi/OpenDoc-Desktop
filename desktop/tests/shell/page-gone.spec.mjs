@@ -1,8 +1,9 @@
 // A workspace page that hangs or whose process dies. Close and quit still work, a dead page is loaded again, and unsaved
 // text edits are there afterwards. Playwright loses a page whose process died, so that page is read from the main process.
 import { expect, test } from '@playwright/test';
-import { access, readdir } from 'node:fs/promises';
+import { access, readdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import { createBackup } from '../../src/main/workspace/backup.mjs';
 import { launchApp, nativeCalls, newHome, newProfile, newWorkspace, setNative, stubNative } from './support/app.mjs';
 import { hostPid, libraryReady, slow, waitFor, waitForExit, waitForOpen } from './support/helpers.mjs';
 import { newHold } from './support/hold.mjs';
@@ -88,6 +89,40 @@ test('a quit while Close Workspace still waits for a page that hangs ends the ap
     await fileMenu(app, 'Close Workspace');
     await quit(app);
     expect(await waitForExit(child, 30_000), app.output.join('').slice(-2000)).toBe(true);
+  } finally { await leave(app); }
+});
+
+test('Open Recent on the workspace that Close Workspace still waits for leads to the picker, not out of the app', async () => {
+  const { app, page } = await start(await newProfile('hang-again-profile', { defaultWorkspace: await newWorkspace('hang-again') }));
+  try {
+    await busy(page, 60_000);
+    await fileMenu(app, 'Close Workspace');
+    await app.evaluate(({ Menu }) => { Menu.getApplicationMenu().items.find(item => item.label === 'File').submenu.items.find(item => item.label === 'Open Recent').submenu.items[0].click(); });
+    const picker = await waitFor(() => app.windows().find(window => window.url().startsWith('app://shell/picker.html')), { what: 'the picker' });
+    await expect(picker.getByRole('button', { name: /Open existing workspace/ })).toBeVisible();
+    await waitFor(() => app.windows().length === 1, { what: 'the window that hangs to go' });
+  } finally { await leave(app); }
+});
+
+test('closing the window that a restore waits for ends the app', async () => {
+  const workspace = await newWorkspace('hang-restore');
+  const { app, page } = await start(await newProfile('hang-restore-profile', { defaultWorkspace: workspace }));
+  const child = app.process();
+  try {
+    await createBackup({ root: workspace, dataDir: app.dataFolder, from: '0.6.1', to: '0.6.1' });
+    await writeFile(join(workspace, 'assets', 'later.txt'), 'later'); // something to restore
+    await setNative(app, { messageChoice: 'Restore' });
+    await fileMenu(app, 'Workspace Backups…');
+    const list = await waitFor(() => app.windows().find(window => window.url() === 'app://shell/backups.html'), { what: 'the backups window' });
+    await expect(list.getByRole('button', { name: /^Restore/ })).toBeVisible();
+    await busy(page, 60_000);
+    await list.getByRole('button', { name: /^Restore/ }).click({ noWaitAfter: true });
+    await waitFor(async () => (await nativeCalls(app)).messages.length === 1, { what: 'the question' });
+    await new Promise(accept => setTimeout(accept, 1000));
+    await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows().find(window => window.webContents.getURL().startsWith('app://opendoc')).close(); });
+    const ended = await waitForExit(child, 30_000);
+    if (!ended) child.kill('SIGKILL'); // it takes no quit any more
+    expect(ended, app.output.join('').slice(-2000)).toBe(true);
   } finally { await leave(app); }
 });
 

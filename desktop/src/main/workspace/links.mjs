@@ -3,7 +3,7 @@
 // open and repaired. They are only links: a missing, dangling or foreign link is replaced (a new link under a temporary
 // name, then a rename over the old one). A real folder or file is never removed here: the caller asks first.
 import { lstat, mkdir, readlink, realpath, rename, rm, stat, symlink } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 
 // The temporary names end in `.part`, which the sync clients' default exclude lists skip, and carry the pid so a leftover can be told from a live one (temps.mjs).
 const linkNames = (root, name) => ({ path: join(root, name), temporary: join(root, `.${name}.opendoc-${process.pid}.part`) });
@@ -61,13 +61,16 @@ export async function ensureModulesLink(root, wanted, { exact = false, replaceRe
 /**
  * `.claude/skills` against `.agents/skills`. The link is made only when `.agents/skills` is a folder and `.claude/skills`
  * is missing or a link to nothing; a real folder, or a link that works, is never replaced.
- * Returns { state: 'no-agents' | 'correct' | 'other-link' | 'real' | 'repaired', changed }.
+ * Returns { state: 'no-agents' | 'outside' | 'correct' | 'other-link' | 'real' | 'repaired', changed }.
  */
 export async function ensureSkillsLink(root) {
   const agents = join(root, '.agents', 'skills');
   try { if (!(await stat(agents)).isDirectory()) return { state: 'no-agents', changed: false }; }
   catch { return { state: 'no-agents', changed: false }; }
   const { path, temporary } = linkNames(join(root, '.claude'), 'skills');
+  // `.claude` may itself be a link, perhaps one that came with the folder: nothing is made or replaced through it outside the workspace.
+  const claude = await realOrNull(join(root, '.claude'));
+  if (claude && !claude.startsWith(`${await realpath(root)}${sep}`)) return { state: 'outside', changed: false };
   let info = null;
   try { info = await lstat(path); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   if (info && !info.isSymbolicLink()) return { state: 'real', changed: false };

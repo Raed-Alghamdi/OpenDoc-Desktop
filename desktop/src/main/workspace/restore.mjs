@@ -272,8 +272,8 @@ export function restoredNote(record, { root, readOnly, now }) {
     message: readOnly ? restoredBackupMessage(record.version) : `"${isolate(basename(root))}" is as it was on ${dateWords(record.time, now)}.`,
     detail: record.before
       ? `The files that were in the workspace just before are in ${record.before}.\n\nThat copy is a backup too: to undo this restore, restore it from Workspace Backups… in the File menu.${kept}`
-      : `The folder was made again from the backup.${kept}`,
-    show: record.before ?? undefined,
+      : record.before === null ? `The folder was made again from the backup.${kept}` : kept.trim(),
+    show: record.before || undefined,
   };
 }
 
@@ -307,7 +307,7 @@ export async function settleInterrupted(dataDir, during = run => run()) {
   } catch { return null; } // Someone else is working there: opening the workspace says so, and recovers then.
   try {
     let message; let detail;
-    const undone = await during(() => recoverRestore({ root }));
+    const undone = await during(() => recoverRestore({ root, dataDir }));
     if (undone) [message, detail] = [`The app stopped during ${about}, and has undone it.`, `The workspace is as it was before the restore began. Restore it again from Workspace Backups… in the File menu.${undone.kept ? `\n\nFiles that were changed after the app stopped were kept first: they are a backup in the same list, and in ${undone.kept}.` : ''}`];
     else if ((await readRestored(root))?.at === running.at) [message, detail] = [`The app stopped just after ${about} finished.`, 'The workspace is restored. The copy of the earlier files is in Workspace Backups.'];
     else [message, detail] = [`The app stopped before ${about} changed anything.`, 'The workspace is as it was.'];

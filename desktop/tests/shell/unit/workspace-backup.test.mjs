@@ -387,23 +387,39 @@ test('a failed rollback keeps the journal and the safety copy, says where it is,
   // A restore refuses to start on top of an unfinished one; Delete refuses to remove the copy that is needed.
   await assert.rejects(restoreBackup({ root, dataDir, name: backup.name }), /interrupted/);
   await assert.rejects(deleteBackup({ dataDir, name: safety.name, trash: async () => assert.fail('must not trash') }), /safety copy of a restore/);
-  const recovered = await recoverRestore({ root });
+  const recovered = await recoverRestore({ root, dataDir });
   assert.match(recovered.message, /undid it/);
   assert.deepEqual(await tree(), before);
   assert.equal(await exists(join(root, '.opendoc', 'restore-journal.json')), false);
   assert.deepEqual((await listBackups(dataDir)).map(item => item.manifest.kind), ['upgrade']);
-  assert.equal(await recoverRestore({ root }), null);
+  assert.equal(await recoverRestore({ root, dataDir }), null);
 });
 
 test('recovery that cannot be completed says so and keeps everything', async () => {
   const { root, dataDir, backup } = await restoring();
   await restoreBackup({ root, dataDir, name: backup.name, step: async ({ stage }) => { if (stage === 'replace' || stage.startsWith('rollback')) throw new Error('x'); } }).catch(() => {});
-  await assert.rejects(recoverRestore({ root, step: async ({ stage }) => { if (stage === 'rollback-file') throw new Error('again'); } }), error => error.code === 'rollback-failed' && /kept in/.test(error.message));
+  await assert.rejects(recoverRestore({ root, dataDir, step: async ({ stage }) => { if (stage === 'rollback-file') throw new Error('again'); } }), error => error.code === 'rollback-failed' && /kept in/.test(error.message));
   assert.equal(await exists(join(root, '.opendoc', 'restore-journal.json')), true);
   await writeFile(join(root, '.opendoc', 'restore-journal.json'), '{ nope');
-  await assert.rejects(recoverRestore({ root }), error => error.code === 'journal-damaged');
-  await writeFile(join(root, '.opendoc', 'restore-journal.json'), JSON.stringify({ plan: { add: [], mkdirs: [], rmdirs: [], remove: [], replace: [] }, beforeDirectory: join(dataDir, 'gone') }));
-  await assert.rejects(recoverRestore({ root }), error => error.code === 'journal-orphan');
+  await assert.rejects(recoverRestore({ root, dataDir }), error => error.code === 'journal-damaged');
+  await writeFile(join(root, '.opendoc', 'restore-journal.json'), JSON.stringify({ backup: 'b', before: 'gone', plan: { add: [], mkdirs: [], rmdirs: [], remove: [], replace: [] } }));
+  await assert.rejects(recoverRestore({ root, dataDir }), error => error.code === 'journal-orphan');
+});
+
+test('an interrupted restore is still undone from a journal and a safety copy as the published build writes them', async () => {
+  const { root, dataDir, backup, tree } = await restoring();
+  const before = await tree();
+  await restoreBackup({ root, dataDir, name: backup.name, step: async ({ stage }) => { if (stage === 'finish' || stage.startsWith('rollback')) throw new Error('x'); } }).catch(() => {});
+  const only = (object, keys) => Object.fromEntries(keys.map(key => [key, object[key]]));
+  const rewrite = async (file, keys) => writeFile(file, JSON.stringify(only(JSON.parse(await readFile(file, 'utf8')), keys)));
+  const journal = join(root, '.opendoc', 'restore-journal.json');
+  await rewrite(journal, ['formatVersion', 'backup', 'before', 'beforeDirectory', 'startedAt', 'plan']);
+  const { before: name } = JSON.parse(await readFile(journal, 'utf8'));
+  await rewrite(join(dataDir, 'backups', name, 'backup.json'), ['formatVersion', 'kind', 'scope', 'name', 'source', 'workspace', 'from', 'to', 'time', 'files', 'bytes', 'entries', 'restoredFrom']);
+  await assert.rejects(recoverRestore({ root }), /data folder is needed/);
+  await assert.rejects(abandonRestore({ root }), /data folder is needed/);
+  assert.match((await recoverRestore({ root, dataDir })).message, /undid it/);
+  assert.deepEqual(await tree(), before);
 });
 
 test('not enough free space for the safety copy or for the new files: nothing is touched, no journal', async () => {
@@ -477,10 +493,10 @@ for (const direction of ['folder-over-file', 'file-over-folder']) {
       const { root, dataDir, backup, tree } = await swapping(direction);
       const before = await tree();
       await assert.rejects(restoreBackup({ root, dataDir, name: backup.name, step: killAt(at) }), error => error.code === 'rollback-failed', `kill at ${at}`);
-      const recovered = await recoverRestore({ root });
+      const recovered = await recoverRestore({ root, dataDir });
       assert.match(recovered.message, /undid it/, `kill at ${at}`);
       assert.deepEqual(await tree(), before, `kill at ${at}`);
-      assert.equal(await recoverRestore({ root }), null, `kill at ${at}: a second recovery has nothing to do`);
+      assert.equal(await recoverRestore({ root, dataDir }), null, `kill at ${at}: a second recovery has nothing to do`);
       assert.equal(await exists(join(root, '.opendoc', 'restore-journal.json')), false);
       assert.deepEqual((await listBackups(dataDir)).map(item => item.manifest.kind), ['upgrade']);
     }
@@ -490,17 +506,17 @@ for (const direction of ['folder-over-file', 'file-over-folder']) {
     const counting = await swapping(direction);
     await restoreBackup({ root: counting.root, dataDir: counting.dataDir, name: counting.backup.name, step: dieAtTheEnd }).catch(() => {});
     let rollbackSteps = 0;
-    await recoverRestore({ root: counting.root, step: async () => { rollbackSteps++; } });
+    await recoverRestore({ root: counting.root, dataDir: counting.dataDir, step: async () => { rollbackSteps++; } });
     assert.ok(rollbackSteps >= 3, `rollback steps: ${rollbackSteps}`);
     for (let at = 1; at <= rollbackSteps; at++) {
       const { root, dataDir, backup, tree } = await swapping(direction);
       const before = await tree();
       await restoreBackup({ root, dataDir, name: backup.name, step: dieAtTheEnd }).catch(() => {});
       let seen = 0;
-      await assert.rejects(recoverRestore({ root, step: async () => { if (++seen === at) throw killed; } }), error => error.code === 'rollback-failed', `rollback kill at ${at}`);
-      await recoverRestore({ root }).catch(error => assert.fail(`recovery after a kill at rollback step ${at}: ${error.message}`));
+      await assert.rejects(recoverRestore({ root, dataDir, step: async () => { if (++seen === at) throw killed; } }), error => error.code === 'rollback-failed', `rollback kill at ${at}`);
+      await recoverRestore({ root, dataDir }).catch(error => assert.fail(`recovery after a kill at rollback step ${at}: ${error.message}`));
       assert.deepEqual(await tree(), before, `rollback kill at ${at}`);
-      assert.equal(await recoverRestore({ root }), null);
+      assert.equal(await recoverRestore({ root, dataDir }), null);
     }
   });
 }
@@ -513,7 +529,7 @@ test('a hidden temporary file a kill left deep in a document folder is removed b
   const dead = join(root, 'documents', 'welcome', '.index.tsx.opendoc-999999.part');
   const dead2 = join(root, 'notes', 'deep', '.kept.txt.opendoc-999999.part');
   await assert.rejects(restoreBackup({ root, dataDir, name: backup.name, step: async ({ stage, path }) => { if (stage === 'add' && path === 'notes/deep/kept.txt') { await writeFile(dead2, 'partial'); await writeFile(dead, 'partial'); throw killed; } if (stage.startsWith('rollback')) throw killed; } }), /putting the files back failed/);
-  await recoverRestore({ root });
+  await recoverRestore({ root, dataDir });
   assert.equal(await exists(dead), false);
   assert.equal(await exists(dead2), false);
   assert.deepEqual(await tree(), before);
@@ -546,14 +562,14 @@ test('abandonRestore sets the journal aside inside the safety copy, so nothing i
   const { root, dataDir, backup } = await restoring();
   await restoreBackup({ root, dataDir, name: backup.name, step: async ({ stage }) => { if (stage === 'replace' || stage.startsWith('rollback')) throw new Error('x'); } }).catch(() => {});
   const [safety] = (await listBackups(dataDir)).filter(item => item.manifest.kind === 'before-restore');
-  const { directory } = await abandonRestore({ root });
+  const { directory } = await abandonRestore({ root, dataDir });
   assert.equal(directory, safety.directory);
   assert.equal(await exists(join(root, '.opendoc', 'restore-journal.json')), false);
   assert.equal(await exists(join(safety.directory, 'abandoned-restore-journal.json')), true);
-  assert.equal(await recoverRestore({ root }), null);
+  assert.equal(await recoverRestore({ root, dataDir }), null);
   await deleteBackup({ dataDir, name: safety.name, trash: async path => rm(path, { recursive: true }) });
   await writeFile(join(root, '.opendoc', 'restore-journal.json'), '{ nope');
-  assert.equal((await abandonRestore({ root })).directory, null);
+  assert.equal((await abandonRestore({ root, dataDir })).directory, null);
   assert.equal(await exists(join(root, '.opendoc', 'restore-journal.json')), false);
   assert.equal((await readdir(join(root, '.opendoc'))).some(name => name.startsWith('restore-journal.abandoned-')), true);
 });
@@ -564,7 +580,7 @@ test('two "Open anyway" abandons in the same second keep both journals under dif
   const names = [];
   for (const body of ['{ one', '{ two', '{ three']) {
     await writeFile(join(root, '.opendoc', 'restore-journal.json'), body);
-    assert.equal((await abandonRestore({ root, now: same })).directory, null);
+    assert.equal((await abandonRestore({ root, dataDir: join(root, '..', 'data'), now: same })).directory, null);
     assert.equal(await exists(join(root, '.opendoc', 'restore-journal.json')), false);
   }
   for (const name of (await readdir(join(root, '.opendoc'))).filter(entry => entry.startsWith('restore-journal.abandoned-'))) names.push([name, await readFile(join(root, '.opendoc', name), 'utf8')]);
@@ -576,8 +592,8 @@ test('two "Open anyway" abandons in the same second keep both journals under dif
   await crash();
   const [safety] = (await listBackups(dataDir)).filter(item => item.manifest.kind === 'before-restore');
   const journal = await readFile(join(other, '.opendoc', 'restore-journal.json'), 'utf8');
-  await abandonRestore({ root: other, now: same });
+  await abandonRestore({ root: other, dataDir, now: same });
   await writeFile(join(other, '.opendoc', 'restore-journal.json'), journal);
-  await abandonRestore({ root: other, now: same });
+  await abandonRestore({ root: other, dataDir, now: same });
   assert.deepEqual((await readdir(safety.directory)).filter(name => name.startsWith('abandoned-restore-journal')).sort(), ['abandoned-restore-journal-2.json', 'abandoned-restore-journal.json']);
 });

@@ -309,7 +309,7 @@ A backup holds everything except `node_modules`, `.opendoc`, `output` and the me
 3. A copy of every file that is about to change or leave is made. It is a backup in the list, and restoring it undoes the restore, including taking away what the restore added.
 4. The files are put back and the workspace opens again. A message says where the copy is, with **Show**.
 
-A restore is all or nothing. If a file cannot be written, the disk is full or the app is stopped part way, the files go back to how they were; the next start says which happened. A file that you or an agent changed after the app stopped is kept first, as a backup of its own in the same list, so undoing does not lose it.
+A restore is all or nothing. If a file cannot be written, the disk is full or the app is stopped part way, the files go back to how they were; the next start says which happened. A file that you or an agent changed after the app stopped is kept first, as a backup of its own in the same list, so undoing does not lose it. The app undoes it only with the safety copy it made of that very folder on this device. A folder that brings the record of an interrupted restore with it, from another computer or after being renamed or moved, is not changed: you are asked whether to open it as it is.
 
 What a restore does not touch: `node_modules`, `output` (your exports), version control and sync data, and `.opendoc`, so the documents in the workspace's trash stay there.
 

@@ -8,11 +8,13 @@ import { createConfig } from '../../../src/main/config.mjs';
 
 async function fixture(t, written) {
   const folder = await mkdtemp(join(tmpdir(), 'opendoc-appearance-'));
-  t.after(() => rm(folder, { recursive: true, force: true }));
   const file = join(folder, 'config.json');
+  const config = createConfig(file);
+  // Reading waits for a save that is still under way (pageStarts does not wait for its own), so none lands in a folder being removed.
+  t.after(async () => { await config.read(); await rm(folder, { recursive: true, force: true }); });
   if (written) await writeFile(file, JSON.stringify(written));
   const theme = { themeSource: 'unset' };
-  const appearance = createAppearance({ config: createConfig(file), theme, log: () => {} });
+  const appearance = createAppearance({ config, theme, log: () => {} });
   await appearance.load();
   return { appearance, theme, saved: async () => JSON.parse(await readFile(file, 'utf8').catch(() => '{}')) };
 }

@@ -135,4 +135,19 @@ test.describe.serial('resolve and reopen comments', () => {
     await page.keyboard.press('Escape');
     await expect(edit).toBeFocused();
   });
+
+  test('the age of a comment moves on in a window where nothing else does', async () => {
+    const launcher = join(unpackedDir, 'resources', 'cli', 'opendoc');
+    await promisify(execFile)(launcher, ['comments', 'add', 'welcome', 'welcome-introduction', 'Written just now.'], { cwd: workspace, env: { PATH: '/usr/bin:/bin', HOME: profile, LANG: 'C.UTF-8' }, timeout: 240_000 });
+    const age = panel().locator('.comment-card.open', { hasText: 'Written just now.' }).locator('time');
+    await expect(age).toHaveText('now');
+    // The panel is opened again under the test's clock, so that its timers are the test's too.
+    await page.clock.install();
+    await badge(3).click();
+    await expect(panel()).toBeHidden();
+    await badge(3).click();
+    await expect(age).toHaveText('now');
+    await page.clock.fastForward('07:31'); // ages move in steps of half a minute
+    await expect(age).toHaveText('7m ago');
+  });
 });

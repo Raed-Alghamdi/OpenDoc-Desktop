@@ -5,9 +5,10 @@
 // open read-only is not written to at all, except for the `node_modules` link it cannot run without.
 import { join } from 'node:path';
 import { ensureModulesLink, ensureSkillsLink, inspectModules } from './links.mjs';
-import { adoptWorkspace, markManaged, readMarker, setFormatVersion } from './marker.mjs';
+import { adoptWorkspace, markManaged, readMarker } from './marker.mjs';
 import { readManifest, writePin } from './pin.mjs';
-import { abandonRestore, backupManifest, recoverRestore, restoreBackup } from './backup.mjs';
+import { abandonRestore, recoverRestore } from './backup.mjs';
+import { forgetRestored, markAnnounced, readRestored, restoreWorkspace, restoredNote } from './restore.mjs';
 import { cleanStaleTemps } from './temps.mjs';
 import { agentPrompt, clearPending, readPending, runChecks, runUpgrade } from './upgrade.mjs';
 import { compareFormat, decideVersion, declinedUpgradeMessage, newerFormatMessage, readPin, restoredBackupMessage } from './versions.mjs';
@@ -20,14 +21,15 @@ const unsupportedSuffix = ' Opening a workspace read-only needs a newer OpenDoc 
  * @param options.wanted { path } what node_modules must link to
  * @param options.exact true when the link must name `wanted.path` itself (the AppImage's `current` link)
  * @param options.readOnlySupport whether the runtime's service can open read-only (runtime-info.mjs)
- * @param options.upgradeWithoutAsking the config key
+ * @param options.upgradeWithoutAsking the config key; a restored workspace is asked about all the same (restore.mjs)
+ * @param options.justRestored a backup was put back just now: an older workspace opens read-only without the question
  * @param options.replaceReal(path) removes a real node_modules (the shell moves it to the trash)
  * @param options.runCli(args, { cwd }) the app's CLI
- * @param options.ui { askAdopt(root), askRealModules(root, kind), askUpgrade({ root, from, to }), remember(), progress(text), showResult(info) }
+ * @param options.ui { askAdopt(root), askRealModules(root, kind), askUpgrade({ root, from, to, restored, offerRemember }), remember(), progress(text), showResult(info) }
  * @returns { ok: true, readOnly, notes } | { ok: false, code, message, path } | { ok: false, canceled: true }
  */
 export async function prepareWorkspace(options) {
-  const { root, runtime, wanted, exact = false, readOnlySupport, upgradeWithoutAsking = false, replaceReal, runCli, ui, dataDir, registry, log = () => {}, signal, now, free, runStep } = options;
+  const { root, runtime, wanted, exact = false, readOnlySupport, upgradeWithoutAsking = false, justRestored = false, replaceReal, runCli, ui, dataDir, registry, log = () => {}, signal, now, free, runStep } = options;
   const fail = (code, message) => ({ ok: false, code, message, path: root });
   const canceled = { ok: false, canceled: true };
   const notes = [];
@@ -75,6 +77,12 @@ export async function prepareWorkspace(options) {
     if (!readOnlySupport) return fail('read-only-unsupported', decision.message + unsupportedSuffix);
     readOnly = { reason: decision.reason, message: decision.message };
   }
+  // A backup was put back here and the workspace has not been on the app's version since.
+  const restored = await readRestored(root);
+  if (justRestored && restored && decision.kind === 'upgrade') {
+    if (!readOnlySupport) return fail('read-only-unsupported', restoredBackupMessage(decision.from) + unsupportedSuffix);
+    readOnly = { reason: 'restored-backup', message: restoredBackupMessage(decision.from) };
+  }
   const pending = await readPending(root);
   const recheck = Boolean(pending) && decision.kind === 'open' && !readOnly; // the pin moved, and the checks were never settled
 
@@ -89,10 +97,10 @@ export async function prepareWorkspace(options) {
   }
   let upgrade = false;
   let remember = false;
-  if (decision.kind === 'upgrade') {
-    if (upgradeWithoutAsking) upgrade = true;
+  if (decision.kind === 'upgrade' && !readOnly) {
+    if (upgradeWithoutAsking && !restored) upgrade = true;
     else {
-      const answer = await ui.askUpgrade({ root, from: decision.from, to: decision.to, formatFrom: marker.state === 'ok' ? marker.marker.formatVersion : undefined, formatTo: runtime.workspaceFormat });
+      const answer = await ui.askUpgrade({ root, from: decision.from, to: decision.to, formatFrom: marker.state === 'ok' ? marker.marker.formatVersion : undefined, formatTo: runtime.workspaceFormat, restored: Boolean(restored), offerRemember: !upgradeWithoutAsking });
       if (answer.choice === 'cancel') return canceled;
       if (answer.choice === 'upgrade') { upgrade = true; remember = Boolean(answer.remember); }
       else {
@@ -118,6 +126,7 @@ export async function prepareWorkspace(options) {
     catch (error) { return fail('pin-failed', `The workspace's OpenDoc version could not be moved up to ${runtime.version}: ${error.message}`); }
   }
 
+  let restoredHere = false; // the result screen's Restore put the backup back just now
   /**
    * The checks failed (or an upgrade stopped): show the result screen and act on the answer. Resolves null to go on opening, or
    * a result to return. `backup` is `{ name, directory }`.
@@ -125,17 +134,15 @@ export async function prepareWorkspace(options) {
   const settle = async ({ from, to, backup, failures, stage, message, canOpen }) => {
     const answer = await ui.showResult({ root, from, to, backup, failures, stage, message, prompt: agentPrompt({ root, to, failures }), canOpen });
     if (answer.action === 'restore' && backup) {
-      let restored;
-      try { restored = await restoreBackup({ root, dataDir, name: backup.name, now, free }); }
+      let done;
+      try { done = await restoreWorkspace({ root, dataDir, name: backup.name, workspaceFormat: runtime.workspaceFormat, now, free }); }
       catch (error) { return fail('restore-failed', error.message); }
-      await clearPending(root);
-      const original = await backupManifest(dataDir, backup.name);
-      if (Number.isInteger(original?.workspaceFormat)) await setFormatVersion(root, original.workspaceFormat).catch(error => log(`could not restore the workspace format: ${error.message}`));
-      const text = restoredBackupMessage(from);
-      const where = `The files that were in the workspace just before are in ${restored.before.directory}.${restored.kept?.length ? ` Folders the backup does not have were left in place because they hold version control or sync data: ${restored.kept.join(', ')}.` : ''}`;
-      if (!readOnlySupport) return fail('restored', `${text} ${where}${unsupportedSuffix}`);
-      readOnly = { reason: 'restored-backup', message: text };
-      notes.push({ title: 'Backup restored', message: text, detail: where });
+      restoredHere = true;
+      const note = restoredNote(done.record, { root, readOnly: true });
+      if (!readOnlySupport) return fail('restored', `${restoredBackupMessage(from)} The files that were in the workspace just before are in ${done.before.directory}.${unsupportedSuffix}`);
+      await markAnnounced(root);
+      readOnly = { reason: 'restored-backup', message: restoredBackupMessage(from) };
+      notes.push(note);
       return null;
     }
     if (answer.action === 'open' && canOpen) { await clearPending(root); return null; }
@@ -155,7 +162,7 @@ export async function prepareWorkspace(options) {
       if (stopped) return stopped;
     } else {
       await clearPending(root);
-      notes.push({ title: 'Workspace upgraded', message: `This workspace is now on OpenDoc ${decision.to}. Every document was checked and reviewed.`, detail: `A copy of how it was before is in ${backup.directory}.\n\nTo go back to it later: close this workspace, open Workspace Backups… in the File menu, choose Reveal, and copy the files in its "workspace" folder over the workspace folder. Backups are never deleted by the app.` });
+      notes.push({ title: 'Workspace upgraded', message: `This workspace is now on OpenDoc ${decision.to}. Every document was checked and reviewed.`, detail: `A copy of how it was before is in ${backup.directory}.\n\nTo go back to it later, open Workspace Backups… in the File menu and choose Restore…. Backups are never deleted by the app.` });
     }
   } else if (pending && !recheck) {
     await clearPending(root); // the pin did not move: nothing was left unchecked
@@ -171,6 +178,12 @@ export async function prepareWorkspace(options) {
       await clearPending(root);
       notes.push({ title: 'Upgrade checks finished', message: `An earlier upgrade of this workspace to OpenDoc ${pending.to} was interrupted before its checks finished. They ran now and everything passed.`, detail: pending.backup ? `The backup from before that upgrade is in ${pending.backup.directory}.` : '' });
     }
+  }
+  if (restored && !restoredHere) {
+    // Said once, even when the app stopped between the restore and this open.
+    if (!restored.announced) notes.push(restoredNote(restored, { root, readOnly: Boolean(readOnly), now }));
+    if (!readOnly) await forgetRestored(root);
+    else if (!restored.announced) await markAnnounced(root);
   }
   return { ok: true, readOnly, notes, adopted: adopt && !readOnly, upgraded: upgrade };
 }

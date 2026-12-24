@@ -18,6 +18,8 @@ export interface DesktopBridge {
   agentApps?(): Promise<AgentApp[]>;
   /** Starts the agent on the prompt. Only answers to a real click or key press. */
   sendToAgent?(request: { app: AgentApp['id']; prompt: string }): Promise<{ ok: true } | { ok: false; message: string }>;
+  /** Opens the app's Settings window. */
+  openSettings?(): Promise<void>;
   /** Opens the app's "Connect AI Apps" window. */
   connectAiApps?(): Promise<void>;
   /** Shows a system notification, unless a window of the app has the focus or notifications are off. */

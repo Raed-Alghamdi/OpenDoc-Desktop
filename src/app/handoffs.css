@@ -67,6 +67,8 @@
 .handoff-card[data-state="ready"] { border-color: var(--line-strong); animation: handoff-arrive 1.4s cubic-bezier(0.16, 1, 0.3, 1); }
 .handoff-card-mark { display: grid; place-items: center; width: 20px; height: 20px; margin-top: -1px; border-radius: 50%; }
 .handoff-card[data-state="ready"] .handoff-card-mark { background: var(--accent); color: var(--on-accent); }
+.handoff-card[data-state="attention"] { border-color: var(--error-line); }
+.handoff-card[data-state="attention"] .handoff-card-mark { background: var(--error-ink); color: var(--surface-raised); font-size: var(--caption-size); font-weight: 700; line-height: 1; }
 .handoff-card-pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: handoff-pulse 1.8s ease-in-out infinite; }
 .handoff-card-body { min-width: 0; }
 .handoff-card-body p { margin: 0; }

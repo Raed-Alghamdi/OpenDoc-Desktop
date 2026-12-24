@@ -13,7 +13,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { closeSync, existsSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -128,7 +128,13 @@ check('rpm', () => {
 check('AppImage', () => {
   const name = only('.AppImage');
   assert.equal(name, 'opendoc-desktop-x86_64.AppImage');
-  return name;
+  // The program at the front of the file mounts the rest. The one with FUSE built in never names the library; electron-builder's default
+  // one loads libfuse.so.2, and without it the file does not start (Ubuntu 24.04, Fedora).
+  const front = Buffer.alloc(1 << 20);
+  const file = openSync(path.join(dist, name), 'r');
+  try { readSync(file, front); } finally { closeSync(file); }
+  assert.ok(!front.includes('libfuse.so.2'), 'the AppImage needs libfuse2: see toolsets in electron-builder.yml');
+  return `${name}, no libfuse2 needed`;
 });
 
 // What the updater reads from inside each install: the type word, the feed (app-update.yml) and, for the AUR only, the

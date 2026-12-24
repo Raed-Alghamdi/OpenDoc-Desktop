@@ -10,6 +10,7 @@ This page is the user guide. The app's package lives in [`desktop/`](../desktop/
 |---|---|
 | Install the app | [Install](#install) |
 | Know what happens when it starts | [First run](#first-run) |
+| Change a setting | [Settings](#settings) |
 | Keep it up to date | [Updates](#updates) |
 | Know which workspaces it opens | [Which workspaces open](#which-workspaces-open) |
 | Let an agent use OpenDoc | [The `opendoc` command](#the-opendoc-command) and [AI apps](#ai-apps) |
@@ -55,7 +56,7 @@ Every release also holds `latest-linux.yml` and `latest-mac.yml`: the update inf
 
 ### AppImage
 
-An AppImage needs FUSE 2. On Ubuntu 24.04: `sudo apt install libfuse2t64`. The `opendoc` command also uses `setpriv` (part of util-linux, present on most systems).
+The AppImage needs nothing installed first on a normal desktop. It uses the system's `fusermount3` or `fusermount`; if a minimal system has neither, install the package `fuse3`. The `opendoc` command also uses `setpriv` (part of util-linux, present on most systems).
 
 1. Put the file where you can write to its folder, and keep it there. The name has no version in it, so an update replaces the file in place when you quit the app.
 2. Make it executable and start it:
@@ -176,12 +177,12 @@ The packages carry no signature of their own that your package manager knows (no
 
 ## First run
 
-1. Start OpenDoc Desktop: the menu entry, `opendoc-desktop` in a terminal for a package install, or the AppImage file. With an AppImage the first start takes a few seconds longer while it copies its runtime.
+1. Start OpenDoc Desktop: the menu entry, `opendoc-desktop` in a terminal for a package install, or the AppImage file. An AppImage copies its runtime on its first start and after each update, which takes a few seconds: the window is there meanwhile, and says so when it opens your last workspace.
 2. A window titled "Choose a workspace" asks for a folder. A workspace is a folder that holds your documents, themes and templates; the app opens one at a time. Choose one of:
    - **Create new workspace...** asks for a new or empty folder, and creates the workspace there with OpenDoc's own `init` command. It needs no network and no npm: the new folder's `node_modules` is a link to the app's runtime, and its marker file `.opendoc/workspace.json` says `"managed": true`.
    - **Open existing workspace...** opens a folder that already is one. [Which workspaces open](#which-workspaces-open) says what happens when its OpenDoc version differs from the app's.
 3. The workspace opens in the window: the library of documents, the editor, comments, export. Nothing listens on a network port; the window talks to OpenDoc inside the app.
-4. The folder you opened becomes the default workspace (`defaultWorkspace` in `config.json`), which the [AI apps' skill](#ai-apps) uses. The next start opens it again. File > Open Recent switches workspace, and File > Close Workspace goes back to "Choose a workspace".
+4. The folder you opened becomes the default workspace (`defaultWorkspace` in `config.json`), which the [AI apps' skill](#ai-apps) uses; [Settings](#settings) can keep it on one workspace instead. The next start opens the one you had open. File > Open Recent switches workspace, and File > Close Workspace goes back to "Choose a workspace".
 
 If you open a folder synced from another device (it has a `package.json` pinning OpenDoc but no `.opendoc/workspace.json` yet), the app asks "Use this workspace on this device?" and adopts it when you say yes. A real `node_modules` folder in it is never deleted without asking.
 
@@ -194,9 +195,24 @@ If you open a folder synced from another device (it has a `package.json` pinning
 - Closing the window quits the app. The next start opens the workspace again.
 - Closing the workspace, closing the window or quitting while the page holds an unsaved text draft asks Leave or Stay. Stay keeps the window, the service and the draft.
 
+## Settings
+
+**Settings…** (Ctrl+, on Linux, ⌘, on macOS) opens one window with the app's settings. It is at the end of the Edit menu on Linux, in the app menu on macOS, and in the reader's **Skills, shortcuts and appearance** menu. It works with or without an open workspace. There is no Save button: a change applies at once, a change made elsewhere (a menu, a dialog, the workspace window) shows there at once, and a change that cannot be saved is undone, with the reason under its row.
+
+| Section | Setting | What it does |
+|---|---|---|
+| Appearance | Light or dark | **System**, **Light** or **Dark**, for every window of the app (see [App appearance](APPEARANCE.md#one-choice-in-the-desktop-app)). |
+| Workspaces | Workspace agents use | The workspace an agent uses when you name none. **Opened last** (the start setting) follows the workspace you opened last. **Always one** keeps one workspace, chosen from the recent ones or with **Choose folder…**, whatever you open. A folder that is gone, or is no longer a workspace, is shown as such; agents then ask you which one to use. |
+| Workspaces | Upgrade without asking | Upgrades older workspaces as they open, after a backup, without the question (see [Which workspaces open](#which-workspaces-open)). |
+| Workspaces | Backups | How many there are and how much space they take; **Show backups** opens the list (see [Backups](#backups)). |
+| Agents | AI apps | Which apps OpenDoc is connected to; **Manage…** opens [the AI apps screen](#ai-apps). Disconnect them there before you uninstall OpenDoc Desktop. |
+| Agents | The `opendoc` command | What your shell runs as `opendoc`: this app's, another one that comes first (with its place and what to do), or none. It is looked up when the window opens and by **Check again**. On macOS and for an AppImage, **Install** or **Repair** writes the command (see [The `opendoc` command](#the-opendoc-command)). |
+| Notifications | Show notifications | See [Notifications](#notifications). |
+| Updates | Check automatically, Check now | The same switch and check as the menu's. The result of **Check now** shows in the window, with the version, the build and the time of the last check, and **Restart to update** when a downloaded update waits. An install that the app does not update says how it is updated instead. |
+
 ## Updates
 
-The app checks for a new build only while it is open: once at launch, then once a day. Nothing runs while it is closed.
+The app checks for a new build only while it is open: once at launch, then once a day. Nothing runs while it is closed. The check carries nothing about you, your documents or your installation.
 
 The address it asks is this repository's releases, unless `config.json` has an `updateFeed` (https only). A release is an update when its version is higher, or when it is the same version with a higher build number.
 
@@ -230,7 +246,7 @@ The details (install type detection, redirects, failures) are in [How the update
 
 ### Turn automatic checks off
 
-1. Clear **Check for Updates Automatically**. It is in the Help menu, and in the app menu on macOS.
+1. Turn off **Check automatically** in [Settings](#settings), or clear **Check for Updates Automatically** in the Help menu (the app menu on macOS).
 2. Or set `"checkForUpdates": false` in `config.json`.
 
 **Check for Updates...** then still runs one check when you click it.
@@ -243,12 +259,12 @@ A workspace's OpenDoc version is the `opendoc` pin in its `package.json` (`npm:@
 |---|---|
 | On the same minor version, same or older patch (the app is 0.6.2, the workspace 0.6.1) | It opens normally, and the pin moves up to the app's version. You see nothing. **The pin only ever moves up.** |
 | On the same minor, a newer patch than the app (the workspace 0.6.2, the app 0.6.1) | It opens read-only with "Update the app to edit it." The app never lowers a pin: two devices on different patches would otherwise rewrite a synced file back and forth. |
-| On an older minor (0.5 against 0.6) | One dialog: **Upgrade** (a backup first), **Open read-only**, or Cancel. A box, "Upgrade my workspaces without asking from now on", removes the dialog for later releases. |
+| On an older minor (0.5 against 0.6) | One dialog: **Upgrade** (a backup first), **Open read-only**, or Cancel. A box, "Upgrade my workspaces without asking from now on (you can change this in Settings)", removes the dialog for later releases; [Settings](#settings) turns the question on again. |
 | On a newer minor than the app (another device's app upgraded it) | It opens read-only with "This workspace was upgraded by OpenDoc x.y. Update the app to edit it." |
 
 ### Read-only
 
-Read-only means a banner at the top, and no edits: documents, themes, templates, assets, comments, history and the pin cannot be changed. You can still read, preview and export.
+Read-only means a banner at the top, and no edits: documents, themes, templates, assets, comments, history and the pin cannot be changed. You can still read, search, present, preview and export. The buttons and menu items that would start something new, or send your agent to work here, are not offered. An agent you start yourself is told no by the `opendoc` command, but nothing stops it from editing a file.
 
 The `opendoc` command applies the same table: where the app would upgrade, it says "open this workspace in opendoc-desktop to upgrade it" and never tells you to run `npm install`.
 
@@ -264,7 +280,7 @@ An upgrade does this, in order:
 If all pass, the workspace opens and a message says where the backup is. If a document fails, you see which, and can choose:
 
 - **Copy prompt for your agent**, to fix it under the new version;
-- **Restore backup**: the workspace goes back to how it was and opens read-only.
+- **Restore backup**: the workspace goes back to how it was and opens read-only, as in [Restoring a backup](#restoring-a-backup).
 
 ### Backups
 
@@ -273,14 +289,27 @@ Backups are in the data folder:
 - Linux: `~/.local/share/opendoc-desktop/backups/<workspace>-<date and time>/`
 - macOS: `~/Library/Application Support/opendoc-desktop/backups/`
 
-A backup holds everything except `node_modules`, `.opendoc`, `output` and the metadata of version control and file sync. The app never deletes a backup by itself.
+A backup holds everything except `node_modules`, `.opendoc`, `output` and the metadata of version control and file sync. A link is kept as a link: what it points to outside the workspace is not in the backup. The app never deletes a backup by itself.
 
-File > Workspace Backups... lists them with their sizes, **Reveal** and **Delete** (to the trash, after a question).
+**File > Workspace Backups…** lists them by workspace, newest first, with the date, the OpenDoc version and the size. Each has **Restore…**, **Show files** and **Delete** (to the trash, after a question). A backup that is damaged, incomplete or in a newer format than the app knows says so and has no Restore.
 
-To go back to a backup outside an upgrade:
+### Restoring a backup
 
-1. Choose **Reveal** for it.
-2. Copy the files in its `workspace` folder over the workspace folder.
+**Restore…** asks once, and names what happens to your files: which documents change, which leave the workspace and which come back. If nothing differs, it says so and does nothing. Then:
+
+1. The workspace closes, if it is open here. With unsaved text edits you are asked first; **Stay** stops the restore.
+2. The app checks that nothing else is working on the folder. If OpenDoc is running for it in a browser, you can stop it from the same message.
+3. A copy of every file that is about to change or leave is made. It is a backup in the list, and restoring it undoes the restore, including taking away what the restore added.
+4. The files are put back and the workspace opens again. A message says where the copy is, with **Show**.
+
+A restore is all or nothing. If a file cannot be written, the disk is full or the app is stopped part way, the files go back to how they were; the next start says which happened. A file that you or an agent changed after the app stopped is kept first, as a backup of its own in the same list, so undoing does not lose it.
+
+What a restore does not touch: `node_modules`, `output` (your exports), version control and sync data, and `.opendoc`, so the documents in the workspace's trash stay there.
+
+- **An older OpenDoc.** A backup from before an upgrade puts the workspace back on the older version. It opens read-only, and it is never upgraded by itself, also with "upgrade without asking" on: the next time you open it, you are asked.
+- **The folder is gone.** Restore can create it again at the same place, or in another new or empty folder that you choose.
+- **The folder holds something else** (another workspace, or other files), or the workspace is on a newer OpenDoc than the app: nothing is written, and the list says why.
+- **A copy made before a restore** holds only the files that restore changed. It is put back over the rest, and it cannot create a missing folder.
 
 ### Mixed devices
 
@@ -539,9 +568,11 @@ While no OpenDoc window has the focus, the app can tell you that your agent's wo
 | --- | --- |
 | **Report is ready** | A document asked for from **Create with your agent** arrived and is marked **Final**, or rendered without errors and was not touched for two minutes (ten while it is marked **Draft**) |
 | **4 comments resolved in Report** | Every comment you copied or sent together is resolved |
+| **4 of 5 comments resolved in Report** | The agent resolved some of them and then left the document and its comments alone for ten minutes, as it does with a comment it cannot carry out |
+| **Report needs attention** | A document asked for from **Create with your agent**, or changed while you were away, has an error and was not touched for ten minutes |
 | **Report was updated** | A document's source changed while you were away, after two quiet minutes. Said once until you have been back; more than three at once are said as one |
 
-A newer notification about a document replaces the older one. Nothing is said about what happens while you are looking at the window, and nothing while the app is closed. The browser edition has none.
+A newer notification about a document replaces the older one. Nothing is said about what happens while you are looking at the window, and nothing while the app is closed. The browser edition has none. The waiting card in the library turns to **Ready** at the same moment, in both editions.
 
 To turn them off, set `"notifications": false` in the app's `config.json`. A system without a notification service shows none; the app notes that once in its log.
 
@@ -637,6 +668,8 @@ The browser edition presents too, with the same button and keys.
 
 An item with nothing to act on is gray: **Export…** without an open document, or **New Document…** without a workspace. The keys stand beside the items, and **Help > Keyboard Shortcuts** lists them all.
 
+**Edit → Settings…**, the last item of that menu (in the app menu after About on macOS), opens [Settings](#settings).
+
 Where the install updates itself, the Help menu (the app menu on macOS) also has:
 
 - **Check for Updates…**;
@@ -668,7 +701,10 @@ This is what the app puts on your disk. Linux paths follow the XDG variables whe
 What the files hold:
 
 - `config.json`, which also holds the keys of other parts of the app:
-  - `defaultWorkspace` and `recentWorkspaces` (at most 10, newest first). Opening a workspace makes it the default, because the router skill and the agents use the default.
+  - `defaultWorkspace` and `recentWorkspaces` (at most 10, newest first). Opening a workspace makes it the default, because the router skill and the agents use the default, unless `agentWorkspacePinned` is true.
+  - `agentWorkspacePinned`: true while [Settings](#settings) keeps agents on one workspace. Forgetting that workspace in "Choose a workspace" removes both keys.
+  - `upgradeWithoutAsking`: upgrade older workspaces without the question.
+  - `lastUpdateCheck`: when the last update check finished, for Settings.
   - `lastWorkspace`: what the next start opens; `null` after Close Workspace.
   - `checkForUpdates` and `updateFeed`: the update switches, see [Updates](#updates).
   - `appearance`: `system`, `light` or `dark` for every window, see [App appearance](APPEARANCE.md#one-choice-in-the-desktop-app).
@@ -676,6 +712,7 @@ What the files hold:
 - `window-state.json`: size, position and maximised state of the workspace window. A saved position off every connected display is dropped.
 - `logs/workspace-<id>.log`: what the service printed, and when the app started and restarted it. The crash screen and the Help menu link to it.
 - `backups/`: one folder per upgrade or restore (see [Backups](#backups)).
+- In a workspace: `.opendoc/workspace-id` (written at its first backup, so that a restore can tell it from another workspace in the same folder) and, after a restore until the workspace is on the app's version again, `.opendoc/restored.json`.
 - `runtime/`: an AppImage's runtime copies and the `current` link. Packages and macOS make none.
 - `integrations/` and `integrations.json`: the stable copy of the plugin files, and the record of what the AI apps screen connected (see [AI apps](#ai-apps)).
 

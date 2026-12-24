@@ -37,7 +37,7 @@ export function installNotes({ version, build, repository = '', commit = '' }) {
     '',
     '## Installing',
     '',
-    '- **AppImage:** `chmod +x opendoc-desktop-x86_64.AppImage`, then run it. It needs FUSE 2 (on Ubuntu 24.04: `sudo apt install libfuse2t64`). Keep it in a folder you can write to: updates replace the file in place. The first start copies the runtime (about 185 MB) to `~/.local/share/opendoc-desktop/runtime/` and sets up the `opendoc` command in `~/.local/bin`. The AppImage makes no menu entry.',
+    '- **AppImage:** `chmod +x opendoc-desktop-x86_64.AppImage`, then run it. It needs nothing installed first (on a minimal system without `fusermount3`, install `fuse3`). Keep it in a folder you can write to: updates replace the file in place. The first start copies the runtime (about 185 MB) to `~/.local/share/opendoc-desktop/runtime/` and sets up the `opendoc` command in `~/.local/bin`. The AppImage makes no menu entry.',
     `- **Ubuntu 24.04:** prefer the deb. It installs an AppArmor profile, so the app runs in Chromium's sandbox; the AppImage starts without that sandbox there.`,
     `- **deb:** \`sudo apt install ./opendoc-desktop_${version}-${build}_amd64.deb\``,
     `- **rpm:** \`sudo dnf install --nogpgcheck ./opendoc-desktop-${version}-${build}.x86_64.rpm\` (openSUSE: \`sudo zypper install --allow-unsigned-rpm ...\`). The flag is needed because the rpm has no signature your package manager knows; the release signature below is a separate file.`,

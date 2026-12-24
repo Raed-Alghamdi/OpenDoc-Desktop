@@ -4,7 +4,7 @@ import { menuCommandId } from './page-commands.mjs';
 import { basename } from 'node:path';
 
 /**
- * @param actions { open, create, openRecent(path), closeWorkspace(window, event), reveal, showLog, backups, importPack, connectAiApps, about, reportProblem, installCommand, checkForUpdates, setAutomaticUpdates(checked), restartToUpdate, openExternal(url), command(name, window, event) }
+ * @param actions { open, create, openRecent(path), closeWorkspace(window, event), reveal, showLog, backups, importPack, connectAiApps, about, settings, reportProblem, installCommand, checkForUpdates, setAutomaticUpdates(checked), restartToUpdate, openExternal(url), command(name, window, event) }
  * @param state { workspaceOpen: boolean, recent: string[], commands?: Set of the page commands on offer, updates?: { show, automatic, checkEnabled, restartReady, installing } }
  */
 export function menuTemplate({ platform = process.platform, actions, state }) {
@@ -17,10 +17,11 @@ export function menuTemplate({ platform = process.platform, actions, state }) {
   const about = { label: `About ${displayName}`, click: () => actions.about() };
   const updates = updateItems({ actions, state: state.updates });
   const aiApps = { label: 'Connect AI Apps…', click: () => actions.connectAiApps() };
+  const settings = { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: () => actions.settings() };
   // An item the workspace page carries out (src/app/pageCommands.ts). It is enabled while the page offers the command.
   const page = (command, label, accelerator) => ({ id: menuCommandId(command), label: plain(label), ...(accelerator ? { accelerator } : {}), enabled: state.commands?.has(command) ?? false, click: (_item, window, event) => actions.command(command, window, event) });
   return [
-    ...(mac ? [{ label: displayName, submenu: [about, ...updates, { type: 'separator' }, { label: 'Install Command-Line Tool…', click: () => actions.installCommand() }, aiApps, { type: 'separator' }, { role: 'hide', label: `Hide ${displayName}` }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit', label: `Quit ${displayName}` }] }] : []),
+    ...(mac ? [{ label: displayName, submenu: [about, { type: 'separator' }, settings, ...updates, { type: 'separator' }, { label: 'Install Command-Line Tool…', click: () => actions.installCommand() }, aiApps, { type: 'separator' }, { role: 'hide', label: `Hide ${displayName}` }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit', label: `Quit ${displayName}` }] }] : []),
     {
       label: 'File',
       submenu: [
@@ -50,6 +51,7 @@ export function menuTemplate({ platform = process.platform, actions, state }) {
         page('find-next', 'Find Next', 'CmdOrCtrl+G'),
         page('find-previous', 'Find Previous', 'CmdOrCtrl+Shift+G'),
         page('search', 'Search All Documents…', 'CmdOrCtrl+Shift+F'),
+        ...(mac ? [] : [{ type: 'separator' }, settings]),
       ],
     },
     {
@@ -86,7 +88,7 @@ export function menuTemplate({ platform = process.platform, actions, state }) {
 /**
  * The update items (UpdateController.menuState): a manual check, the switch for the daily check, and "Restart to Update" while a
  * downloaded update waits. Nothing for an install the app does not update (a package manager's, or a development run).
- * In the app menu on macOS, in Help elsewhere (the shell has no settings page).
+ * In the app menu on macOS, in Help elsewhere. Settings has the same switch and check.
  */
 function updateItems({ actions, state }) {
   if (!state?.show) return [];

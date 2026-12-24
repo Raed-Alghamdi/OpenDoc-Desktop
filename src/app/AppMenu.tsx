@@ -3,6 +3,7 @@ import { Menu } from '@base-ui/react/menu';
 import { Popover } from '@base-ui/react/popover';
 import type { Appearance } from './appearance';
 import { AppearanceSubmenu } from './AppearanceControl';
+import { desktopBridge } from './desktopBridge';
 import { openShortcuts } from './ShortcutsDialog';
 import { SkillIndexPopup } from './SkillIndex';
 import { IconButton } from './ui';
@@ -17,6 +18,8 @@ export function AppMenu({ appearance, onAppearanceChange }: { appearance: Appear
   const [skills, setSkills] = useState(false);
   const showSkills = useRef(false);
   const showShortcuts = useRef(false);
+  // Only the desktop app has a Settings window.
+  const openSettings = desktopBridge()?.openSettings;
   return <>
     <Menu.Root onOpenChangeComplete={open => {
       // Open the reference once the menu has closed and returned focus to its button.
@@ -30,6 +33,7 @@ export function AppMenu({ appearance, onAppearanceChange }: { appearance: Appear
           <Menu.Item className="ui-menu-item" onClick={() => { showShortcuts.current = true; }}><Icon name="keyboard" size={16} /><span>Keyboard shortcuts</span></Menu.Item>
           <Menu.Separator className="ui-menu-separator" />
           <AppearanceSubmenu value={appearance} onChange={onAppearanceChange} />
+          {openSettings && <Menu.Item className="ui-menu-item" onClick={() => void openSettings()}><Icon name="settings" size={16} /><span>Settings…</span></Menu.Item>}
         </Menu.Popup>
       </Menu.Positioner></Menu.Portal>
     </Menu.Root>

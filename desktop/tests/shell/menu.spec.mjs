@@ -123,6 +123,9 @@ test.describe.serial('menus', () => {
     const dialog = (await nativeCalls(app)).opens.at(-1);
     expect(dialog.properties).toEqual(expect.arrayContaining(['openDirectory', 'createDirectory']));
     expect(dialog.message).toMatch(/new or empty/);
+    // Linux shows the title and not the message, and the dialog starts beside the open workspace.
+    expect(dialog.title).toMatch(/new or empty/);
+    expect(dialog.defaultPath).toBe(workDir);
   });
 
   test('New Workspace in a folder with files says so, without a command line', async () => {

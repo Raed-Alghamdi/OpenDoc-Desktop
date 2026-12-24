@@ -760,13 +760,23 @@ export class DesktopShell {
     finally { this.reporting = false; }
   }
 
+  /** Where the workspace dialogs start: beside the workspace of last time, else in Documents. */
+  async #workspaceFolder() {
+    const { recentWorkspaces } = await this.config.read();
+    const last = this.current?.root ?? (Array.isArray(recentWorkspaces) ? recentWorkspaces.find(item => typeof item === 'string') : undefined);
+    const beside = last ? dirname(last) : null;
+    // A disk that does not answer must not keep the dialog from opening.
+    const there = beside && await Promise.race([stat(beside).then(info => info.isDirectory(), () => false), new Promise(accept => setTimeout(accept, 1000, false))]);
+    return there ? beside : app.getPath('documents');
+  }
+
   async #chooseExisting() {
-    const choice = await ask('showOpenDialog', this.#parent(), { title: 'Open a workspace', buttonLabel: 'Open', properties: ['openDirectory'] });
+    const choice = await ask('showOpenDialog', this.#parent(), { title: 'Open a workspace', buttonLabel: 'Open', defaultPath: await this.#workspaceFolder(), properties: ['openDirectory'] });
     return choice.canceled || !choice.filePaths[0] ? { canceled: true } : { path: choice.filePaths[0] };
   }
 
   async #chooseNew() {
-    const choice = await ask('showOpenDialog', this.#parent(), { title: 'Create a new workspace', message: 'Choose a new or empty folder.', buttonLabel: 'Create here', properties: ['openDirectory', 'createDirectory'] });
+    const choice = await ask('showOpenDialog', this.#parent(), { title: 'New workspace: choose a new or empty folder', message: 'Choose a new or empty folder.', buttonLabel: 'Create here', defaultPath: await this.#workspaceFolder(), properties: ['openDirectory', 'createDirectory'] });
     return choice.canceled || !choice.filePaths[0] ? { canceled: true } : { path: choice.filePaths[0] };
   }
 

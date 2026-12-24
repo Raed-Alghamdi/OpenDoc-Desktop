@@ -3,7 +3,7 @@
 // Notification is replaced by a recorder; the virtual display has no notification service.
 import { expect, test } from '@playwright/test';
 import { execFile } from 'node:child_process';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { launchApp, newProfile, newWorkspace, readConfig, stubNative } from './support/app.mjs';
@@ -36,6 +36,9 @@ test.describe.serial('say when the work is back', () => {
     await expect.poll(focused).toBe(true);
     await pageHears('focus');
   };
+
+  /** True all the time for longer than the service needs to see that a file is gone and tell the page. */
+  const stays = async check => { for (const end = Date.now() + 3000; Date.now() < end; await page.waitForTimeout(150)) await check(); };
 
   test.beforeAll(async () => {
     workspace = await newWorkspace('notifications');
@@ -100,6 +103,65 @@ test.describe.serial('say when the work is back', () => {
     await page.evaluate(() => { location.hash = '#library'; });
     await expect(page.locator('.document-card-link', { hasText: name })).toBeVisible(slow);
     await expect(card).toHaveCount(0);
+  });
+
+  // Codex rewrites a file by deleting it and adding it again once it has the new text, which takes it a while.
+  test('a document whose file is away for a while keeps its card and is said when it is done', async () => {
+    await page.evaluate(() => { location.hash = '#library'; });
+    await page.locator('[data-create-trigger]').first().click();
+    await page.getByRole('dialog').getByRole('button', { name: /^Copy prompt/ }).click();
+    await page.keyboard.press('Escape');
+    const card = page.locator('.handoff-card');
+    await expect(card).toContainText('Waiting for your agent');
+    await leave();
+    const before = (await notes()).length;
+    await opendoc('create', 'staff-guide', '--project', 'getting-started', '--title', 'Staff guide');
+    await expect(card).toContainText('Your agent is writing Staff guide', slow);
+    const file = join(workspace, 'documents', 'staff-guide', 'index.tsx');
+    const source = await readFile(file, 'utf8');
+    await rm(file);
+    await stays(async () => {
+      expect(await card.innerText()).toContain('Your agent is writing Staff guide');
+      expect(await page.locator('.document-card-link', { hasText: 'Staff guide' }).count()).toBe(1);
+    });
+    await writeFile(file, source);
+    await opendoc('tags', 'status', 'staff-guide', 'final');
+    await expect.poll(async () => (await notes()).slice(before), slow).toEqual([{ title: 'Staff guide is ready', body: 'Click to open it.' }]);
+    await expect(card).toContainText('Ready: Staff guide');
+    await comeBack();
+    await card.getByRole('button', { name: 'Open' }).or(card.getByRole('link', { name: 'Open' })).click();
+    await expect(page.locator('button[data-text-target]').first()).toBeAttached(slow);
+  });
+
+  test('a reader keeps the page and an unsent comment while the file is away', async () => {
+    await page.evaluate(() => { location.hash = '#document/welcome'; });
+    await page.getByRole('button', { name: 'Go to page 3' }).click(slow);
+    const number = page.getByRole('textbox', { name: 'Page number' });
+    await expect(number).toHaveValue('3');
+    await page.locator('[aria-label^="Page 3 of"] button[data-text-target][aria-label^="Paragraph"]').first().click(slow);
+    await page.getByRole('button', { name: 'Comment on selection' }).click();
+    const box = page.getByLabel('Comment', { exact: true });
+    await box.fill('Say this in one sentence.');
+    const file = join(workspace, 'documents', 'welcome', 'index.tsx');
+    const source = await readFile(file, 'utf8');
+    await rm(file);
+    await stays(async () => {
+      expect(await page.getByText('Document not found').count()).toBe(0);
+      expect(await box.inputValue()).toBe('Say this in one sentence.');
+      expect(await number.inputValue()).toBe('3');
+    });
+    if (shots) await page.screenshot({ path: join(shots, 'reader-file-away.png') });
+    await writeFile(file, source);
+    await expect(page.getByRole('button', { name: 'Add comment' })).toBeEnabled(slow);
+    await expect(box).toHaveValue('Say this in one sentence.');
+    await expect(number).toHaveValue('3');
+    await page.getByRole('button', { name: 'Add comment' }).click();
+    await expect(page.getByRole('button', { name: /^Comments, 1 open/ })).toBeVisible(slow);
+    const saved = JSON.parse(await readFile(join(workspace, 'documents', 'welcome', 'comments.json'), 'utf8'));
+    const [comment] = Array.isArray(saved) ? saved : saved.comments;
+    expect(comment.text).toBe('Say this in one sentence.');
+    await opendoc('comments', 'resolve', 'welcome', comment.id);
+    await expect(page.getByRole('button', { name: /^Comments, 1 open/ })).toHaveCount(0, slow);
   });
 
   test('a round of comments is said when all of them are resolved', async () => {

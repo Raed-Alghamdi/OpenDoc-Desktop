@@ -15,6 +15,9 @@ import { documentName, getBlock, type DocumentState, type WorkspaceContext, type
 import { getEditableSelection, getTextTarget, resolveCommentStatus } from '../shared/anchors';
 import type { ManualEditSummary } from '../shared/selection';
 
+/** How long a document stays listed while its folder is there but its `index.tsx` is not. */
+export const rewriteGraceMs = 10 * 60_000;
+
 export class Workspace extends EventEmitter {
   states = new Map<string, DocumentState>();
   outputs = new Map<string, { directory: string; artifact: RenderArtifact }[]>();
@@ -25,17 +28,30 @@ export class Workspace extends EventEmitter {
   private scheduled = new Set<string>();
   private dependencies = new Map<string, DocumentDependencies>();
   private debounce?: ReturnType<typeof setTimeout>;
+  /** Listed documents that have lost their `index.tsx` but not their folder, and since when. */
+  private rewriting = new Map<string, number>();
+  private rewriteTimer?: ReturnType<typeof setTimeout>;
   private contextWrites = Promise.resolve();
   private closed = false;
-  constructor(public root: string, public timeoutMs = 30_000) { super(); }
+  constructor(public root: string, public timeoutMs = 30_000, public graceMs = rewriteGraceMs) { super(); }
   list() { return [...this.states.values()].sort((a, b) => documentName(a).localeCompare(documentName(b))); }
   async discover() {
     const manifest = await readProjects(this.root);
     const entries = await readdir(resolve(this.root, 'documents'), { withFileTypes: true }).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
     const found = new Set<string>();
+    const rewriting = new Map<string, number>();
+    const now = Date.now();
     for (const dir of entries) {
       if (!dir.isDirectory() || !validId(dir.name)) continue;
-      try { await access(resolve(this.root, 'documents', dir.name, 'index.tsx')); await documentEntry(this.root, dir.name); } catch { continue; }
+      try { await access(resolve(this.root, 'documents', dir.name, 'index.tsx')); await documentEntry(this.root, dir.name); }
+      catch (error) {
+        // An agent may rewrite a file by deleting it and adding it again once it has thought of the new text, a minute or
+        // more later. Whoever deletes a document takes the folder away. So while the folder is there, the document is
+        // being rewritten: it keeps its place, its last render and whoever is reading it, for a while.
+        const since = this.rewriting.get(dir.name) ?? now;
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT' && this.states.has(dir.name) && now - since < this.graceMs) rewriting.set(dir.name, since);
+        continue;
+      }
       found.add(dir.name);
       if (!this.states.has(dir.name)) this.states.set(dir.name, { id: dir.name, status: 'rendering', revision: 0 });
       const state = this.states.get(dir.name)!;
@@ -46,7 +62,14 @@ export class Workspace extends EventEmitter {
       this.states.get(dir.name)!.projectId = Object.hasOwn(manifest.assignments, dir.name) ? manifest.assignments[dir.name] : null;
       this.states.get(dir.name)!.name = manifest.names && Object.hasOwn(manifest.names, dir.name) ? manifest.names[dir.name] : undefined;
     }
-    for (const id of this.states.keys()) if (!found.has(id)) {
+    for (const id of rewriting.keys()) if (!this.rewriting.has(id)) { this.stale(id); this.pending.delete(id); }
+    this.rewriting = rewriting;
+    clearTimeout(this.rewriteTimer);
+    if (rewriting.size && !this.closed) {
+      this.rewriteTimer = setTimeout(() => { void this.refreshProjects().catch(error => this.emit('workspace-error', error)); }, Math.max(0, Math.min(...rewriting.values()) + this.graceMs - now));
+      this.rewriteTimer.unref();
+    }
+    for (const id of this.states.keys()) if (!found.has(id) && !rewriting.has(id)) {
       this.states.delete(id); this.pending.delete(id); this.scheduled.delete(id); this.dependencies.delete(id);
       for (const out of this.outputs.get(id) ?? []) await rm(out.directory, { recursive: true, force: true });
       this.outputs.delete(id);
@@ -238,7 +261,7 @@ export class Workspace extends EventEmitter {
     return this.contextWrites;
   }
   async close() {
-    this.closed = true; clearTimeout(this.debounce); this.pending.clear(); this.scheduled.clear();
+    this.closed = true; clearTimeout(this.debounce); clearTimeout(this.rewriteTimer); this.pending.clear(); this.scheduled.clear();
     while (this.running.size) await new Promise(r => setTimeout(r, 30));
     await this.contextWrites;
     await Promise.all([...this.outputs.values()].flat().map(output => rm(output.directory, { recursive: true, force: true })));

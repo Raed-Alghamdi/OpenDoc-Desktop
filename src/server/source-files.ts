@@ -41,3 +41,13 @@ export function sourceUpdatedAt(files: readonly SourceFile[]): string | undefine
   for (const file of files) if (!feedbackFile(file.name) && file.mtimeMs > latest) latest = file.mtimeMs;
   return Number.isFinite(latest) ? new Date(latest).toISOString() : undefined;
 }
+
+/**
+ * When a document was last edited. An agent may rewrite one by deleting its `index.tsx` and adding it again a while later;
+ * until then the delete is the last edit, and the folder's own time says when that was.
+ */
+export async function documentUpdatedAt(root: string, id: string, files: readonly SourceFile[]): Promise<string | undefined> {
+  const folder = resolve(root, 'documents', id), entry = resolve(folder, 'index.tsx');
+  if (files.some(file => file.path === entry) || await lstat(entry).then(() => true, () => false)) return sourceUpdatedAt(files);
+  return lstat(folder).then(info => new Date(info.mtimeMs).toISOString(), () => undefined);
+}

@@ -1,7 +1,7 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { fixture, projectRoot, source } from './helpers';
@@ -11,6 +11,8 @@ import { runDocumentsCli } from '../src/server/documents-cli';
 import { listDocuments, showDocument, staticMeta } from '../src/server/document-listing';
 import { changeItemTags, setDocumentStatus } from '../src/server/tags';
 import { createProject } from '../src/server/projects';
+import { createFromTemplate } from '../src/server/templates';
+import { deleteDocument, listTrash } from '../src/server/documents';
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAIAAABwJOjsAAAAOUlEQVR4nO3NQQEAIAwDsVIzqMEF/jXw3QzcHjQGsvY9muCRVYlBJrMqMcZc1SXGmKu6xBhzlT6PH78GAQA/IUyuAAAAAElFTkSuQmCC', 'base64');
 
@@ -39,8 +41,25 @@ test('staticMeta reads plain string properties of the meta export and nothing el
   assert.deepEqual(staticMeta('a.tsx', "export const meta: DocumentMeta = { title: 'Annual report', description: \"Numbers\", kind: `report`, theme: theme.id };"), { title: 'Annual report', description: 'Numbers', kind: 'report' });
   assert.deepEqual(staticMeta('a.tsx', "export const meta = { title: 'A', } as const satisfies DocumentMeta;"), { title: 'A' });
   assert.deepEqual(staticMeta('a.tsx', 'const meta = { title: "Not exported" }; export const other = { title: "No" };'), {});
+  assert.deepEqual(staticMeta('a.tsx', 'const title = "محضر"; const kind = "report" as const; export const meta = { title, kind: kind };'), { title: 'محضر', kind: 'report' });
+  assert.deepEqual(staticMeta('a.tsx', 'let title = "Changes"; export const meta = { title };'), {}, 'only a constant is followed');
   assert.deepEqual(staticMeta('a.tsx', 'export const meta = { title: `Q${n}`, description: String(1) };'), {}, 'a computed value is not guessed');
   assert.deepEqual(staticMeta('a.tsx', 'export const meta = {{{'), {}, 'broken source gives nothing');
+});
+
+test('a document made from any template is listed, and kept in Trash, under the name it was given', async t => {
+  const f = await fixture();
+  t.after(f.cleanup);
+  await cp(resolve(projectRoot, 'templates'), resolve(f.root, 'templates'), { recursive: true });
+  const title = 'محضر اجتماع اللجنة';
+  for (const template of await readdir(resolve(f.root, 'templates'), { withFileTypes: true })) {
+    if (!template.isDirectory() || !(await readdir(resolve(f.root, 'templates', template.name))).includes('template.json')) continue;
+    const id = `from-${template.name}`;
+    await createFromTemplate(f.root, template.name, { id, title, projectId: 'test-project' });
+    assert.equal((await showDocument(f.root, id)).title, title, template.name);
+    await deleteDocument(f.root, id);
+    assert.equal((await listTrash(f.root)).find(entry => entry.id === id)?.title, title, template.name);
+  }
 });
 
 test('documents list gives each document with the fields an agent needs, without rendering', async t => {

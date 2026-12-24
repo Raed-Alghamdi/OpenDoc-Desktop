@@ -7,7 +7,7 @@ import ts from 'typescript';
 import { atomicWrite } from './files';
 import { validId } from './render';
 import { documentDisplayName, ProjectError, requireProject, withProjects } from './projects';
-import { staticMeta } from './document-listing';
+import { statedTitle } from './document-listing';
 import { historyFolder } from './history-paths';
 import { forgetDocumentTags, readTagsFile, restoreDocumentTags } from './tags';
 import type { DocumentStatus } from '../shared/tags';
@@ -187,7 +187,7 @@ export async function deleteDocument(root: string, id: string, title?: string) {
     const trash = resolve(await trashFolder(root), restoreId);
     await mkdir(trash);
     const { tags, status } = await documentTags(root, id);
-    const stated = async () => staticMeta('index.tsx', await readFile(resolve(source, 'index.tsx'), 'utf8')).title;
+    const stated = async () => statedTitle(source, await readFile(resolve(source, 'index.tsx'), 'utf8'));
     const shown = oneLine(manifest.names && Object.hasOwn(manifest.names, id) ? manifest.names[id] : title ?? await stated().catch(() => undefined));
     const projectName = oneLine(manifest.projects.find(project => project.id === manifest.assignments[id])?.name);
     const receipt: TrashReceipt = { id, title: shown, projectName, format: manifest.formats && Object.hasOwn(manifest.formats, id) ? manifest.formats[id] : 'document', projectId: Object.hasOwn(manifest.assignments, id) ? manifest.assignments[id] : null, name: manifest.names && Object.hasOwn(manifest.names, id) ? manifest.names[id] : undefined, ...(tags?.length ? { tags } : {}), ...(status ? { status } : {}), ...(tags?.length || status ? { tagsVersion: 2 as const } : {}), deletedAt: new Date().toISOString() };

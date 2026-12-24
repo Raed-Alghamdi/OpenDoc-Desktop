@@ -235,13 +235,13 @@ export async function prepareOpenDocService(options: { root: string; production:
       }
       if (documentRoute && req.method === 'DELETE') {
         const id = documentRoute[1];
-        const removed = await edits.withDocument(id, () => withCommentLock(root, id, () => deleteDocument(root, id, workspace.states.get(id)?.artifact?.meta.title)));
+        const removed = await edits.withDocument(id, () => withCommentLock(root, id, () => deleteDocument(root, id, workspace.states.get(id)?.artifact?.meta.title ?? workspace.states.get(id)?.title)));
         await workspace.refreshProjects(); json(res, removed); return;
       }
       const duplicateRoute = url.pathname.match(/^\/api\/documents\/([a-z0-9-]+)\/duplicate$/);
       if (duplicateRoute && req.method === 'POST') {
         const id = duplicateRoute[1];
-        const copied = await edits.withDocument(id, () => withCommentLock(root, id, () => duplicateDocument(root, id, workspace.states.get(id)?.artifact?.meta.title ?? id)));
+        const copied = await edits.withDocument(id, () => withCommentLock(root, id, () => duplicateDocument(root, id, workspace.states.get(id)?.artifact?.meta.title ?? workspace.states.get(id)?.title ?? id)));
         await workspace.refreshProjects(); workspace.invalidate(copied.id); json(res, copied, 201); return;
       }
       if (handleSearchRequest(() => workspace.states.values(), req, res, url, json)) return;

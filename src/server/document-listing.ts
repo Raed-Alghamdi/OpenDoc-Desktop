@@ -75,6 +75,20 @@ export interface DocumentDetails extends DocumentListing {
 
 const entryPath = (id: string) => `documents/${id}/index.tsx`;
 
+/**
+ * The title to show for a document that has not rendered yet, so that it can be found by name from the first moment: the one
+ * its source states, else the `title` of the `data.json` beside it, where the data templates (Invoice, Quotation, Monthly
+ * report) take theirs from. Nothing is run, and the render's own answer replaces it.
+ */
+export async function savedTitle(root: string, id: string) {
+  const authored = staticMeta(entryPath(id), await smallText(resolve(root, entryPath(id)), 512_000)).title;
+  if (authored?.trim()) return authored;
+  try {
+    const { title } = JSON.parse(await smallText(resolve(root, 'documents', id, 'data.json'), 512_000)) as { title?: unknown };
+    return typeof title === 'string' && title.trim() ? title : undefined;
+  } catch { return undefined; }
+}
+
 /** A regular file's text, or nothing for a link, a folder or a file over the limit. */
 async function smallText(file: string, limit: number) {
   const info = await lstat(file).catch(() => undefined);

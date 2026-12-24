@@ -15,6 +15,10 @@ export class WorkspaceLockError extends Error {
   }
 }
 
+/** A folder, or a disk, that cannot be written. */
+export const unwritable = error => ['EACCES', 'EPERM', 'EROFS'].includes(error?.code);
+export const unwritableMessage = root => `OpenDoc cannot write in \u2068${root}\u2069, so it cannot open it. The folder or its disk is read-only: change its permissions, or copy the workspace to a folder you can write in and open the copy.`;
+
 const lockFile = root => resolve(root, '.opendoc/update.lock');
 
 function recordedPid(text) {

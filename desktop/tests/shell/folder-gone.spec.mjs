@@ -1,6 +1,7 @@
-// The open workspace's folder is renamed or moved away while the app has it (a removed drive, a sync client): the picker says
+// What can be wrong with the folder itself: it cannot be written, or the open one is renamed or moved away while the app has it (a removed drive, a sync client): the picker says
 // so, nothing is made at the old path, and the workspace opens again, with its unsaved edit, when the folder is back.
 import { expect, test } from '@playwright/test';
+import { spawnSync } from 'node:child_process';
 import { access, readdir, rename } from 'node:fs/promises';
 import { launchApp, newProfile, newWorkspace, stubNative, nativeCalls } from './support/app.mjs';
 import { isWorkspaceUrl, libraryReady, waitFor, waitForOpen } from './support/helpers.mjs';
@@ -52,5 +53,22 @@ test('a folder that moves away is said, gets no stand-in, and opens again when i
     const back = await workspacePage(app);
     await expect.poll(() => back.evaluate(() => Object.keys(sessionStorage).some(key => key.startsWith('opendoc:text-draft:'))), { timeout: 60_000 }).toBe(true);
   } finally { await app.close(); }
+  expect(await waitForNoElectron(5000)).toEqual([]);
+});
+
+test('a folder that cannot be written is refused in a sentence that says what to do', async () => {
+  const workspace = await newWorkspace('unwritable');
+  const app = await launchApp({ profile: await newProfile('unwritable-profile') });
+  try {
+    spawnSync('chmod', ['-R', 'a-w', workspace]);
+    await stubNative(app, { openDialog: { canceled: false, filePaths: [workspace] } });
+    const chooser = await picker(app);
+    await chooser.getByRole('button', { name: /Open existing workspace/ }).click();
+    await expect(chooser.getByText('copy the workspace to a folder you can write in')).toBeVisible();
+    await expect(chooser.getByText(/EACCES|\.part/)).toHaveCount(0);
+  } finally {
+    spawnSync('chmod', ['-R', 'u+w', workspace]);
+    await app.close();
+  }
   expect(await waitForNoElectron(5000)).toEqual([]);
 });

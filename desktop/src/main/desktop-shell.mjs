@@ -15,7 +15,7 @@ import { createDraftKeeper, readDraftsScript } from './drafts.mjs';
 import { createFolderWorkspace, proposeFolder, suggestFolder } from './first-run.mjs';
 import { clearStaleDesktopRecord, removeDesktopRecord, writeDesktopRecord } from './desktop-record.mjs';
 import { appVersion, environment, serviceOrigin } from './identity.mjs';
-import { acquireWorkspaceLock, clearStaleWorkspaceLock, WorkspaceLockError } from './lock.mjs';
+import { acquireWorkspaceLock, clearStaleWorkspaceLock, WorkspaceLockError, unwritable, unwritableMessage } from './lock.mjs';
 import { installMenu, updateMenuCommands } from './menu.mjs';
 import { createNotifier } from './notices.mjs';
 import { createPackInbox, readPackFile } from './pack-import.mjs';
@@ -346,6 +346,7 @@ export class DesktopShell {
       try { lock = await acquireWorkspaceLock(root); }
       catch (error) {
         if (error instanceof WorkspaceLockError) return { ok: false, code: error.code, message: error.message, path: root };
+        if (unwritable(error)) return { ok: false, code: 'not-writable', message: unwritableMessage(root), path: root };
         throw error;
       }
       opening.lock = lock;

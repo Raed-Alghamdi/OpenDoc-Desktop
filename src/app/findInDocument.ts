@@ -1,59 +1,22 @@
-/**
- * Find in a document: where a query stands in the whole render, from the render's own data rather than from what has been drawn.
- * The text of a block is the text of its text targets (the authored words, without the line breaks and hyphens the layout added);
- * a block that has none gives its own text. A block's children carry their own text, so nothing is counted twice.
- */
+/** Find in a document: where a query stands in the whole render. What there is to look through is in shared/documentText.ts. */
+import { documentTexts, linesFor, pageOfRange, type DocumentText } from '../shared/documentText';
 import { findMatches, foldText, type FoldedText } from '../shared/textMatch';
 import type { RenderArtifact } from '../shared/types';
-import type { TextTarget } from '../shared/selection';
 
-export interface FindUnit {
-  /** Names the same words in a later render: the text target, or the block. */
-  key: string;
-  blockId: string;
-  text: string;
-  folded: FoldedText;
-  target?: TextTarget;
-  /** The page of a block without text targets. */
-  page: number;
-}
+export interface FindUnit extends DocumentText { folded: FoldedText }
 /** A match: `unit.text.slice(start, end)`, first seen on `page`. */
 export interface FindMatch { unit: FindUnit; start: number; end: number; page: number }
 /** In the page's own points, from its top left corner. */
 export interface FindBox { x: number; y: number; width: number; height: number }
 
 export function findUnits(artifact: RenderArtifact): FindUnit[] {
-  const units: FindUnit[] = [];
-  const written = new Set<string>();
-  const pageOf = new Map<string, number>();
-  artifact.pages.forEach((page, index) => { for (const fragment of page.fragments) if (!pageOf.has(fragment.id)) pageOf.set(fragment.id, index + 1); });
-  for (const target of artifact.textTargets ?? []) {
-    written.add(target.blockId);
-    // The layout cannot name the lines of some text, such as words a style sets in capitals: its block places it then.
-    // Text whose block is on no page cannot be shown, so it is not a match.
-    const page = target.lines[0]?.page ?? pageOf.get(target.blockId);
-    if (page) units.push({ key: `text:${target.id}`, blockId: target.blockId, text: target.text, folded: foldText(target.text), target, page });
-  }
-  for (const block of Object.values(artifact.blocks)) {
-    const page = pageOf.get(block.id);
-    if (!block.text || written.has(block.id) || !page) continue;
-    units.push({ key: `block:${block.id}`, blockId: block.id, text: block.text, folded: foldText(block.text), page });
-  }
-  return units;
-}
-
-/** The layout's lines that hold part of a range of a text target. A repeated table header has a copy on each of its pages. */
-export function linesFor(target: TextTarget, start: number, end: number) {
-  return target.lines.filter(line => line.start < end && line.end > start);
+  return documentTexts(artifact).map(unit => ({ ...unit, folded: foldText(unit.text) }));
 }
 
 /** Every match, by page, and within a page in the order the document was written, which follows its columns. */
 export function findInUnits(units: FindUnit[], query: string): FindMatch[] {
   const matches: FindMatch[] = [];
-  for (const unit of units) for (const { start, end } of findMatches(unit.folded, query)) {
-    const page = (unit.target && (linesFor(unit.target, start, end)[0] ?? unit.target.lines.at(-1))?.page) || unit.page;
-    matches.push({ unit, start, end, page });
-  }
+  for (const unit of units) for (const { start, end } of findMatches(unit.folded, query)) matches.push({ unit, start, end, page: pageOfRange(unit, start, end) });
   return matches.sort((a, b) => a.page - b.page);
 }
 

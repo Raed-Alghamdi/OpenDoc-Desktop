@@ -164,8 +164,31 @@ test.describe.serial('the Settings window', () => {
     await waitFor(() => shellPages(app, 'ai-apps.html')[0], { what: 'the AI apps window' });
     await shellPages(app, 'ai-apps.html')[0].close();
     await expect(settings.locator('#command-text')).toHaveText('Not checked in a development copy.');
-    await expect(role('button', { name: 'Check the opendoc command again' })).toBeVisible();
+    await expect(role('button', { name: 'Check again for the opendoc command' })).toBeVisible();
     await expect(settings.locator('#command-action')).toBeHidden();
+  });
+
+  test('while it loads and when it cannot be read, no row is blank or dead, and Try again keeps the keyboard', async () => {
+    const answer = mode => app.evaluate(({ ipcMain }, mode) => {
+      const handlers = globalThis.__settingsRead ??= ipcMain._invokeHandlers.get('shell:settings');
+      ipcMain.removeHandler('shell:settings');
+      ipcMain.handle('shell:settings', mode === 'real' ? handlers : mode === 'wait' ? () => new Promise(() => {}) : () => { throw new Error('EIO: i/o error, read'); });
+    }, mode);
+    try {
+      await answer('wait');
+      await settings.reload();
+      for (const id of ['#workspace-name', '#backups-text', '#update-note']) await expect(settings.locator(id)).toHaveText('Looking…');
+      await answer('fail');
+      await settings.reload();
+      await expect(settings.getByRole('alert')).toContainText('Settings could not be read: EIO: i/o error, read');
+      await expect(settings.getByRole('alert')).not.toContainText('remote method');
+      await expect(settings.locator('.section').first()).toBeHidden();
+    } finally { await answer('real'); }
+    await role('button', { name: 'Try again' }).focus();
+    await settings.keyboard.press('Enter');
+    await expect(radio('Dark')).toBeFocused();
+    await expect(settings.getByRole('alert')).toBeHidden();
+    await expect(settings.getByRole('group', { name: 'Appearance' })).toHaveAccessibleDescription(/every window/);
   });
 
   test('a workspace that stays is kept while others are opened, and "Opened last" follows again', async () => {
@@ -302,7 +325,7 @@ test('the command row names another opendoc that comes first, and installs or re
     await waitForOpen(workspace);
     const settings = await openSettings(app);
     const text = settings.locator('#command-text');
-    const check = settings.getByRole('button', { name: 'Check the opendoc command again' });
+    const check = settings.getByRole('button', { name: 'Check again for the opendoc command' });
     await expect(text).toHaveText('Another one comes first, so agents run that one.');
     await expect(settings.locator('#command-path')).toContainText('bin/opendoc');
     await expect(settings.locator('#command-advice')).toContainText('does not change or delete it');

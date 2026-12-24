@@ -51,7 +51,10 @@ export function createSettings({ config, appearance, setAppearance, updates, com
       const found = await listBackups();
       const bytes = found.reduce((sum, item) => sum + (Number(item.manifest.bytes) || 0), 0);
       return { count: found.length, size: found.length ? humanBytes(bytes) : null };
-    } catch (error) { return { problem: String(error.message) }; }
+    } catch (error) {
+      // The system's own message names a system call; the row says it in words where it can.
+      return { problem: error.code === 'EACCES' || error.code === 'EPERM' ? 'permission denied' : String(error.message).split('\n')[0].replace(/\.$/, '') };
+    }
   }
 
   /** Every row that answers at once. The AI apps and the command ask the user's shell, so they have calls of their own. */

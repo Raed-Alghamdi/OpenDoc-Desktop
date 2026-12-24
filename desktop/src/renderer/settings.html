@@ -19,9 +19,9 @@
     <h2 id="h-appearance">Appearance</h2>
     <div class="rows">
       <div class="row">
-        <div class="row-text"><span class="row-label">Light or dark</span><span class="row-description">For every window of the app. Documents keep their own colors.</span></div>
+        <div class="row-text"><span class="row-label">Light or dark</span><span id="appearance-description" class="row-description">For every window of the app. Documents keep their own colors.</span></div>
         <div class="row-control">
-          <fieldset class="segmented" id="appearance" disabled>
+          <fieldset class="segmented" id="appearance" aria-describedby="appearance-description" disabled>
             <legend class="sr-only">Appearance</legend>
             <label><input type="radio" name="appearance" value="system"><span>System</span></label>
             <label><input type="radio" name="appearance" value="light"><span>Light</span></label>
@@ -37,16 +37,16 @@
     <h2 id="h-workspaces">Workspaces</h2>
     <div class="rows">
       <div class="row">
-        <div class="row-text"><span class="row-label">Workspace agents use</span><span class="row-description">When you ask an agent for a document without naming a workspace, it goes here.</span></div>
+        <div class="row-text"><span class="row-label">Workspace agents use</span><span id="workspace-description" class="row-description">When you ask an agent for a document without naming a workspace, it goes here.</span></div>
         <div class="row-control">
-          <fieldset class="segmented" id="workspace-mode" disabled>
+          <fieldset class="segmented" id="workspace-mode" aria-describedby="workspace-description" disabled>
             <legend class="sr-only">Workspace agents use</legend>
             <label><input type="radio" name="workspace-mode" value="last"><span>Opened last</span></label>
             <label><input type="radio" name="workspace-mode" value="pinned"><span>Always one</span></label>
           </fieldset>
         </div>
         <div class="row-extra">
-          <p id="workspace-name" class="row-label"></p>
+          <p id="workspace-name" class="row-label">Looking&hellip;</p>
           <p id="workspace-path" class="row-description mono"></p>
           <p id="workspace-warning" class="notice" data-kind="warning" hidden></p>
           <div id="workspace-choose" class="actions" hidden>
@@ -62,7 +62,7 @@
         <div id="upgrade-message" class="row-extra row-message" role="status"></div>
       </div>
       <div class="row">
-        <div class="row-text"><span class="row-label">Backups</span><span id="backups-text" class="row-description"></span></div>
+        <div class="row-text"><span class="row-label">Backups</span><span id="backups-text" class="row-description">Looking&hellip;</span></div>
         <div class="row-control"><button id="backups" type="button">Show backups</button></div>
       </div>
     </div>
@@ -80,7 +80,7 @@
         <div class="row-text"><span class="row-label">The <span class="mono">opendoc</span> command</span><span id="command-text" class="row-description" role="status">Looking&hellip;</span></div>
         <div class="row-control">
           <button id="command-action" type="button" hidden></button>
-          <button id="command-check" type="button" aria-label="Check the opendoc command again">Check again</button>
+          <button id="command-check" type="button" aria-label="Check again for the opendoc command">Check again</button>
         </div>
         <div id="command-details" class="row-extra" hidden>
           <p id="command-path" class="mono"></p>
@@ -111,7 +111,7 @@
         <div id="automatic-message" class="row-extra row-message" role="status"></div>
       </div>
       <div class="row">
-        <div class="row-text"><span id="version" class="row-label"></span><span id="update-note" class="row-description"></span></div>
+        <div class="row-text"><span id="version" class="row-label">Version</span><span id="update-note" class="row-description">Looking&hellip;</span></div>
         <div class="row-control">
           <button id="release" type="button" hidden></button>
           <button id="restart" type="button" class="primary" hidden>Restart to update</button>

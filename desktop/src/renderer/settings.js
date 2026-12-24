@@ -3,6 +3,8 @@
 const api = window.opendocShell;
 const $ = id => document.getElementById(id);
 const radios = name => [...document.querySelectorAll(`input[name="${name}"]`)];
+/** What went wrong, without the words Electron puts before an error that crossed from the main process. */
+const reasonOf = error => String(error.message).replace(/^Error invoking remote method '[^']*': (\w*Error: )?/, '');
 
 let state = null;
 let reading = 0; // raised by each read and change, so an older answer never overwrites a newer one
@@ -60,7 +62,7 @@ function drawWorkspace({ mode, current, choices }) {
 }
 
 function drawBackups({ count, size, problem }) {
-  $('backups-text').textContent = problem ? `Could not be read: ${problem}`
+  $('backups-text').textContent = problem ? `Could not be read: ${problem}.`
     : count === 0 ? 'None yet. One is made before an upgrade.'
       : `${count} ${count === 1 ? 'backup' : 'backups'}, ${size}.`;
 }
@@ -68,7 +70,7 @@ function drawBackups({ count, size, problem }) {
 const releases = 'Open the releases page';
 
 function howUpdated({ type, reason }) {
-  if (type === 'managed') return { note: 'Your package manager updates this app. Update your system as usual, for the AUR package with yay -Syu.' };
+  if (type === 'managed') return { note: 'Your package manager updates this app. Update your system as usual (for the AUR package: yay\u00a0-Syu).' };
   // The updater starts after the first workspace is open: until then nothing is known about this copy.
   if (reason === 'not started') return { note: 'Looking…' };
   if (reason?.startsWith('a development run')) return { note: 'This is a development copy. It does not update itself: update its source code.' };
@@ -103,7 +105,7 @@ function drawUpdates(updates) {
   else if (installing) say('update', 'Installing the update…');
   else if (downloading) say('update', `Downloading ${downloading}…`);
   else if (checking || updates.checking) say('update', 'Checking…');
-  else if (ready) say('update', `${ready.label} is downloaded.${ready.atQuit ? ' It is installed when you quit OpenDoc Desktop, and the next start runs it.' : ' Restart to install it.'}${from}`);
+  else if (ready) say('update', `Version ${ready.label} is downloaded.${ready.atQuit ? ' It is installed when you quit OpenDoc Desktop, and the next start runs it.' : ' Restart to install it.'}${from}`);
   else if (available) say('update', `A new version is available: ${available.label}. ${available.reason}`);
   else say('update', checked.message, !checked.ok);
 }
@@ -128,21 +130,28 @@ async function read() {
   try {
     const next = await api.settings();
     if (mine !== reading) return;
+    const retried = $('problem').contains(document.activeElement);
     $('problem').hidden = true;
+    for (const section of document.querySelectorAll('.section')) section.hidden = false;
     draw(next);
+    if (retried) radios('appearance').find(radio => radio.checked)?.focus();
   } catch (error) {
     if (mine !== reading) return;
-    $('problem').querySelector('p').textContent = `Settings could not be read: ${error.message}`;
+    $('problem').querySelector('p').textContent = `Settings could not be read: ${reasonOf(error)}`;
     $('problem').hidden = false;
+    // With nothing ever read there is nothing to show: rows of dead controls would only be in the way.
+    if (!state) for (const section of document.querySelectorAll('.section')) section.hidden = true;
   }
 }
 
 let looking = 0;
 async function readApps() {
   const mine = ++looking;
-  const { connected, attention, problem } = await api.settingsAiApps();
+  let found;
+  try { found = await api.settingsAiApps(); } catch (error) { found = { connected: [], attention: [], problem: `Could not be checked: ${reasonOf(error)}` }; }
+  const { connected, attention, problem } = found;
   if (mine !== looking) return;
-  const parts = [connected.length ? `Connected: ${connected.join(', ')}.` : 'None connected.'];
+  const parts = connected.length ? [`Connected: ${connected.join(', ')}.`] : problem ? [] : ['None connected.'];
   if (attention.length) parts.push(`Needs attention: ${attention.join(', ')}.`);
   if (problem) parts.push(problem);
   const text = parts.join(' ');
@@ -156,7 +165,7 @@ async function readCommand() {
   busy(button, true);
   $('command-text').textContent = 'Looking…';
   let command;
-  try { command = await api.settingsCommand(); } catch (error) { command = { state: 'failed', message: error.message }; }
+  try { command = await api.settingsCommand(); } catch (error) { command = { state: 'failed', message: reasonOf(error) }; }
   busy(button, false);
   const text = {
     ours: `This app’s, version ${command.version}.`,
@@ -170,6 +179,7 @@ async function readCommand() {
   details.hidden = !command.path;
   if (command.path) pathText($('command-path'), command.path);
   $('command-advice').textContent = command.state === 'other' ? `${command.what} ${command.remedy} The app does not change or delete it.` : '';
+  $('command-advice').hidden = command.state !== 'other';
   const action = $('command-action');
   if (command.action) action.textContent = command.action === 'repair' ? 'Repair' : 'Install';
   hide(action, !command.action, button);
@@ -182,7 +192,7 @@ async function change(row, run) {
   const mine = ++reading;
   say(row, '');
   let result;
-  try { result = await run(); } catch (error) { result = { ok: false, message: `Not saved: ${error.message}` }; }
+  try { result = await run(); } catch (error) { result = { ok: false, message: `Not saved: ${reasonOf(error)}` }; }
   if (!result.ok) say(row, result.message, true);
   if (mine !== reading) return result; // a later change is on its way and brings the newer state
   if (result.state) draw(result.state);
@@ -227,7 +237,7 @@ $('check').addEventListener('click', async () => {
   drawUpdates(state.updates);
   const mine = ++reading;
   let result;
-  try { result = await api.settingsCheckUpdates(); } catch (error) { result = { ok: false, message: `Could not check: ${error.message}` }; }
+  try { result = await api.settingsCheckUpdates(); } catch (error) { result = { ok: false, message: `Could not check: ${reasonOf(error)}` }; }
   checking = false;
   checked = result;
   if (result.state && mine === reading) draw(result.state);

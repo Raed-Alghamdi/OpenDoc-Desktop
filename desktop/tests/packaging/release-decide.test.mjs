@@ -193,6 +193,15 @@ test('the report says what happened and what to do next', () => {
   assert.match(stopped.body, /no release to draft/);
 });
 
+test('the report names what the window lacks, and says nothing when it lacks nothing', () => {
+  const decision = row({ kind: 'patch', gate: 'true' });
+  const window = '- `opendoc documents merge` is new: the window has nothing for it, and no reason is written.\n';
+  const report = finalReport(decision, { promotion: 'success', publication: 'success', window });
+  assert.match(report.body, /window lacks[^\n]*\n- `opendoc documents merge` is new/);
+  assert.equal(report.fail, false);
+  assert.ok(!finalReport(decision, { promotion: 'success', publication: 'success' }).body.includes('window'));
+});
+
 test('a publication whose merge could not move into the branch, or that failed, is held back as a draft, and the run fails', () => {
   const decision = row({ kind: 'patch', gate: 'true' });
   assert.equal(decision.publish, true);

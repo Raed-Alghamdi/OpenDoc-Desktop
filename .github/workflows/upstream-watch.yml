@@ -236,6 +236,14 @@ jobs:
           else
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
           fi
+      # Commands the new release brought and the window lacks (tests/window-parity.test.ts). Most runs have none, so no artifact.
+      - name: Fetch what the window lacks
+        if: needs.verify.result != 'skipped'
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: window-warnings
+          path: ${{ runner.temp }}/window
       - name: Write the report
         id: report
         env:
@@ -247,6 +255,7 @@ jobs:
         run: |
           detail=()
           if [ -n "${DETAIL//[[:space:]]/}" ]; then detail=(--detail "$DETAIL"); fi
+          if [ -f "$RUNNER_TEMP/window/window-warnings.md" ]; then detail+=(--window "$RUNNER_TEMP/window/window-warnings.md"); fi
           node desktop/release/decide.mjs report --decision "$RUNNER_TEMP/decision.json" --promotion "$PROMOTE" --publication "$PUBLISH" \
             --out-dir "$RUNNER_TEMP/report" --owner "$OWNER" --run-url "$RUN_URL" --target "$TARGET_BRANCH" \
             --candidate-branch "$CANDIDATE_BRANCH" "${detail[@]}"

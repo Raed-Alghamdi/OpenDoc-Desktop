@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import ts from 'typescript';
 import { projectRoot } from './helpers';
@@ -18,6 +18,10 @@ import { commandsFor } from '../src/cli/registry';
 // JSON body. A path or method kept in a `const`, chosen by a condition, or built by a small local function is
 // followed; choices that hang on the same condition are made together. A request counts only while something leads
 // to it from what `main.tsx` runs: a view taken off the page, or a handler whose button is gone, leaves no request.
+//
+// The daily job that merges a new OpenDoc release must not stop because the release brought a command. There,
+// verify.yml names a file in `OPENDOC_WINDOW_WARNINGS`: a command on neither list, and a gap that has been filled,
+// are then warnings on the run and lines in that file, which the job puts in its report. Everything else fails.
 
 /** `call` is `METHOD /api/path` as the file's own code makes it; `body` is a key that tells commands on one route apart. */
 interface Call { file: string; call: string; body?: string }
@@ -409,14 +413,22 @@ export function compare(commands: string[], mapped: Record<string, Call | Call[]
   return { unlisted, wrong, arrived };
 }
 
+/** What fails the check, and what it only says. `warnOnly` is the daily job: see the top of this file. */
+export function judge({ unlisted, wrong, arrived }: ReturnType<typeof compare>, warnOnly: boolean) {
+  const later = [...unlisted.map(command => `\`opendoc ${command}\` is new: the window has nothing for it, and no reason is written.`), ...arrived];
+  return warnOnly ? { failures: wrong, warnings: later } : { failures: [...wrong, ...later], warnings: [] };
+}
+
 const commands = commandsFor('normal').map(command => command.path.join(' '));
 const requests = scanRequests(windowSources());
 
 test('every command is in the window, or has a reason not to be', () => {
-  const { unlisted, wrong, arrived } = compare(commands, inWindow, notInWindow, requests);
-  assert.deepEqual(wrong, []);
-  assert.deepEqual(arrived, []);
-  assert.deepEqual(unlisted, [], 'add each command to `inWindow` (the window’s own request for it) or to `notInWindow` (why it needs none)');
+  const file = process.env.OPENDOC_WINDOW_WARNINGS;
+  const { failures, warnings } = judge(compare(commands, inWindow, notInWindow, requests), Boolean(file));
+  // GitHub reads this from the output of the run.
+  for (const warning of warnings) console.log(`::warning title=The window lacks a command::${warning}`);
+  if (file && warnings.length) writeFileSync(file, warnings.map(warning => `- ${warning}\n`).join(''));
+  assert.deepEqual(failures, [], 'add each command to `inWindow` in tests/window-parity.test.ts (the window’s own request for it) or to `notInWindow` (why it needs none)');
 });
 
 test('the reasons are sentences a person can judge', () => {
@@ -427,10 +439,12 @@ test('the reasons are sentences a person can judge', () => {
 });
 
 test('the check fails for each way the lists can go wrong', () => {
+  // Only the listed commands: in the daily job a release's new command must not turn this test red either.
+  const listed = commands.filter(command => command in inWindow || command in notInWindow);
   const run = (change: { commands?: string[]; mapped?: typeof inWindow; reasons?: typeof notInWindow; requests?: Request[] }) =>
-    compare(change.commands ?? commands, change.mapped ?? inWindow, change.reasons ?? notInWindow, change.requests ?? requests);
+    compare(change.commands ?? listed, change.mapped ?? inWindow, change.reasons ?? notInWindow, change.requests ?? requests);
   // A command on neither list.
-  assert.deepEqual(run({ commands: [...commands, 'documents merge'] }).unlisted, ['documents merge']);
+  assert.deepEqual(run({ commands: [...listed, 'documents merge'] }).unlisted, ['documents merge']);
   // A mapped request that is gone: the route stays, and other requests of the same file still do.
   const without = requests.filter(request => !(request.file === 'src/app/commentStatus.ts' && request.method === 'PATCH'));
   assert.deepEqual(run({ requests: without }).wrong.map(line => line.split(':')[0]), ['“comments resolve”', '“comments reopen”']);
@@ -439,12 +453,22 @@ test('the check fails for each way the lists can go wrong', () => {
   assert.match(run({ requests: noText }).wrong.join(), /comments edit.*with “text”/);
   // A reason whose command is gone, and the same for a mapping.
   assert.match(run({ reasons: { ...notInWindow, 'documents merge': 'Agents only: there is no such command any more.' } }).wrong.join(), /“documents merge” is on notInWindow/);
-  assert.match(run({ commands: commands.filter(command => command !== 'media list') }).wrong.join(), /“media list” is on inWindow/);
+  assert.match(run({ commands: listed.filter(command => command !== 'media list') }).wrong.join(), /“media list” is on inWindow/);
   // A command on both lists.
   assert.deepEqual(run({ reasons: { ...notInWindow, 'media list': 'Agents only: and yet the window lists media.' } }).wrong, ['“media list” is on both lists: keep one.']);
   // Something that was missing and has arrived.
   const imported = { file: 'src/app/MaterialsBrowser.tsx', method: 'POST', path: '/api/materials/*/import', keys: [] };
   assert.match(run({ requests: [...requests, imported] }).arrived.join(), /“media import” is in the window now/);
+});
+
+test('in the daily job a new command is a warning, and the rest still fails', () => {
+  const found = { unlisted: ['documents merge'], wrong: ['a mapping is gone'], arrived: ['a gap is filled'] };
+  assert.deepEqual(judge(found, false).warnings, []);
+  assert.equal(judge(found, false).failures.length, 3);
+  const daily = judge(found, true);
+  assert.deepEqual(daily.failures, ['a mapping is gone']);
+  assert.match(daily.warnings[0], /`opendoc documents merge` is new/);
+  assert.equal(daily.warnings[1], 'a gap is filled');
 });
 
 test('the scan follows the ways the window writes a request, and only code that runs', () => {

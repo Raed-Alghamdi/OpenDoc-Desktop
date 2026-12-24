@@ -11,7 +11,7 @@
 //        --desktop <result> --minor-published <true|false> --rehearsal <true|false> --out <decision.json>
 //   node desktop/release/decide.mjs notes --decision <decision.json> --out <release-notes.md> [--commit <sha>] [--upstream-sha <sha>] [--repository <owner/name>]
 //   node desktop/release/decide.mjs report --decision <decision.json> --promotion <success|failure|skipped> --publication <success|failure|skipped>
-//        --out-dir <folder> [--run-url ...] [--owner ...] [--target ...] [--candidate-branch ...] [--detail ...]
+//        --out-dir <folder> [--run-url ...] [--owner ...] [--target ...] [--candidate-branch ...] [--detail ...] [--window <file of warnings>]
 // Results are GitHub's: success, failure, cancelled or skipped. Anything but success counts as red. With $GITHUB_OUTPUT set, the
 // answers are also written there.
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -165,7 +165,7 @@ export function releaseNotes({ version, build, kind, upstreamSha, commit, reposi
 
 // What happened after the merge and the publication were tried. `promotion` is how moving the merge into the target branch ended and
 // `publication` how publishing the draft ended (success, failure or skipped). A publication that did not happen in full is a draft.
-export function finalReport(decision, { promotion = 'skipped', publication = 'skipped', runUrl = '', owner = '', target = 'roadmap', candidateBranch = '', detail = '' } = {}) {
+export function finalReport(decision, { promotion = 'skipped', publication = 'skipped', runUrl = '', owner = '', target = 'roadmap', candidateBranch = '', detail = '', window = '' } = {}) {
   const heldBy = !decision.publish ? '' : promotion !== 'success' ? 'promotion-failed' : publication !== 'success' ? 'publication-failed' : '';
   const held = heldBy !== '';
   const outcome = held ? 'draft' : decision.outcome;
@@ -196,6 +196,7 @@ export function finalReport(decision, { promotion = 'skipped', publication = 'sk
     else body.push(`- ${REASON_TEXT[reason]}`);
   }
   if (detail) body.push('', detail);
+  if (window.trim()) body.push('', 'The window lacks something the command line has (`tests/window-parity.test.ts` lists what has what):', window.trim());
   body.push('', `Checks: verify ${decision.verifyResult ?? 'n/a'}, installers and smoke test ${decision.desktopResult ?? 'n/a'}.`);
   if (runUrl) body.push(`Run: ${runUrl}`);
   if (candidateBranch && promotion !== 'success') body.push(`The merged candidate is on the branch \`${candidateBranch}\`.`);
@@ -224,7 +225,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     args: rest,
     strict: true,
     options: Object.fromEntries(['kind', 'version', 'build', 'tag', 'gate', 'verify', 'desktop', 'minor-published', 'rehearsal', 'out', 'decision', 'promotion', 'out-dir',
-      'run-url', 'owner', 'target', 'candidate-branch', 'detail', 'commit', 'upstream-sha', 'publication', 'repository'].map((name) => [name, { type: 'string' }])),
+      'run-url', 'owner', 'target', 'candidate-branch', 'detail', 'commit', 'upstream-sha', 'publication', 'repository', 'window'].map((name) => [name, { type: 'string' }])),
   });
   if (command === 'decide') {
     const decision = decideRelease({
@@ -242,6 +243,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const decision = JSON.parse(readFileSync(values.decision, 'utf8'));
     const report = finalReport(decision, {
       promotion: values.promotion, publication: values.publication, runUrl: values['run-url'], owner: values.owner, target: values.target, candidateBranch: values['candidate-branch'], detail: values.detail,
+      window: values.window && readFileSync(values.window, 'utf8'),
     });
     mkdirSync(values['out-dir'], { recursive: true });
     writeFileSync(path.join(values['out-dir'], 'issue.md'), report.body);

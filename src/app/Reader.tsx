@@ -24,6 +24,7 @@ import { api, ApiError, failureMessage } from "./api";
 import { ExportMenu } from "./ExportMenu";
 import { getBlock, documentFormat, documentName, type Comment, type CommentTarget, type DocumentState } from "../shared/types";
 import { PageNumberInput } from "./PageNumberInput";
+import { useWheelZoom, zoomItems } from "./readerZoom";
 import { commentDraftKey, componentCommentDraftKey, multiCommentDraftKey, commentDrafts, type CommentDrafts } from "./commentDrafts";
 import { commentBlockIds, commentPlaces, selectionsByPlace } from "./commentPlaces";
 import type { DocumentSelection, TextAnchor } from "../shared/selection";
@@ -189,6 +190,7 @@ export function Reader({
     zoom === "fit"
       ? Math.max(120, Math.min(availableWidth - pageGutter * 2, 920))
       : 595.28 * Number(zoom);
+  useWheelZoom(scroll, width / (pages[0]?.width ?? 595.28), setZoom);
   const safePage = Math.min(page, pages.length || 1);
   const pageWidth = (index: number) => zoom === "fit" ? width : (pages[index]?.width ?? 595.28) * Number(zoom);
   const widestPage = zoom === "fit" ? width : Math.max(...pages.map((item) => item.width), 595.28) * Number(zoom);
@@ -848,9 +850,7 @@ export function Reader({
       <PageNumberInput label={`${pageLabel} number`} page={safePage} count={pages.length} onNavigate={goPage} />
       <IconButton label={`Next ${pageLabel.toLowerCase()}`} disabled={safePage >= pages.length} onClick={() => goPage(safePage + 1)}><Icon name="right" size={14} /></IconButton>
     </div>
-    <SelectControl label="Zoom" value={zoom} onValueChange={setZoom} items={[
-      { value: 'fit', label: 'Fit width' }, { value: '0.75', label: '75%' }, { value: '1', label: '100%' }, { value: '1.25', label: '125%' }, { value: '1.5', label: '150%' },
-    ]} />
+    <SelectControl label="Zoom" value={zoom} onValueChange={setZoom} items={zoomItems} />
   </>;
   return (
     <div className="reader">

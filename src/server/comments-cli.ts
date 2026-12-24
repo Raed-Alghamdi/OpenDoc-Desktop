@@ -1,3 +1,4 @@
+import { opendocCommand } from '../shared/command';
 import { readComments, changeComment, editComment, addComment, deleteComment, restoreComment, recentlyDeletedComments } from './comments';
 import { codedError } from '../cli/errors';
 import { ownerFailure, workspaceSession } from '../cli/owner';
@@ -147,7 +148,7 @@ export async function runCommentsCli(args: string[], root = process.cwd(), optio
     const comment = (await readComments(root, doc)).find(c => c.id === target && c.status !== 'deleted');
     if (!comment) throw new Error('Comment not found.');
     const comments = await deleteComment(root, doc, target, comment.version);
-    console.log(values.json ? JSON.stringify(comments.find(c => c.id === target), null, 2) : `Deleted ${target}\nRestore with: npx opendoc comments restore ${doc} ${target}`);
+    console.log(values.json ? JSON.stringify(comments.find(c => c.id === target), null, 2) : `Deleted ${target}\nRestore with: ${opendocCommand()} comments restore ${doc} ${target}`);
   } else if (action === 'restore' && target && positionals.length === 3) {
     // Deleted feedback keeps its record; restoring returns it with its identity, anchor, and history.
     const comment = (await readComments(root, doc)).find(c => c.id === target);

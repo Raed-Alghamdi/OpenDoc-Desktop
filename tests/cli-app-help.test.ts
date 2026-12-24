@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { inAppWords } from '../src/cli/app-help';
-import { usageFor } from '../src/cli/main';
+import { main, usageFor } from '../src/cli/main';
 import { projectRoot } from './helpers';
 
 /** A folder with a workspace in it whose installed application is this checkout, and an empty one beside it. */
@@ -30,7 +30,7 @@ function printed(asApp: boolean, args: string[], cwd: string) {
 
 test('the command itself says opendoc when the app runs it: in its help, in one command\'s help and in an error', async t => {
   const { workspace, empty } = await folders(t);
-  for (const [args, cwd] of [[['--help'], empty], [['stop', '--help'], workspace], [['list'], empty]] as const) {
+  for (const [args, cwd] of [[['--help'], empty], [['stop', '--help'], workspace], [['documents', 'list'], empty]] as const) {
     const app = printed(true, [...args], cwd), npm = printed(false, [...args], cwd);
     assert.match(npm, /npx /, `${args.join(' ')} from npm`);
     assert.match(app, /\bopendoc \w/, args.join(' '));
@@ -50,4 +50,17 @@ test('run by the desktop app, help names a command that exists there and keeps i
 
 test('run from npm, nothing is changed', () => {
   assert.equal(inAppWords(usageFor('normal'), 'npx opendoc'), usageFor('normal'));
+});
+
+test('a workspace folder that is not there and a mistyped command are said in words, also outside a workspace', async t => {
+  const folder = await mkdtemp(resolve(tmpdir(), 'opendoc-words-'));
+  const before = process.cwd(), exit = process.exitCode, errors: string[] = [];
+  t.mock.method(console, 'error', (line: string) => { errors.push(line); });
+  t.after(async () => { process.chdir(before); process.exitCode = exit; await rm(folder, { recursive: true, force: true }); });
+  process.chdir(folder);
+  const missing = resolve(folder, 'nope');
+  await main(['--workspace', missing, 'documents', 'list']);
+  await main(['frobnicate']);
+  assert.equal(errors[0], `The folder ${missing} was not found.`);
+  assert.match(errors[1], /^Unknown command: frobnicate\./);
 });

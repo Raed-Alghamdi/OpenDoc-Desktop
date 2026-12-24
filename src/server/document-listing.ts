@@ -29,6 +29,16 @@ export function staticMeta(file: string, text: string): DocumentMetaText {
   const found: DocumentMetaText = {};
   const unwrap = (node: ts.Expression): ts.Expression =>
     ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isTypeAssertionExpression(node) ? unwrap(node.expression) : node;
+  // `const title = "…"` at the top, which the meta names (`{ title }`), is how the templates write it.
+  const constants = new Map<string, string>();
+  const literal = (node: ts.Expression) => ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) ? node.text : undefined;
+  for (const statement of tree.statements) {
+    if (!ts.isVariableStatement(statement) || !(statement.declarationList.flags & ts.NodeFlags.Const)) continue;
+    for (const { name, initializer } of statement.declarationList.declarations) {
+      const value = initializer && literal(unwrap(initializer));
+      if (ts.isIdentifier(name) && value !== undefined) constants.set(name.text, value);
+    }
+  }
   for (const statement of tree.statements) {
     if (!ts.isVariableStatement(statement) || !statement.modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.ExportKeyword)) continue;
     for (const declaration of statement.declarationList.declarations) {
@@ -36,10 +46,12 @@ export function staticMeta(file: string, text: string): DocumentMetaText {
       const object = unwrap(declaration.initializer);
       if (!ts.isObjectLiteralExpression(object)) continue;
       for (const property of object.properties) {
-        if (!ts.isPropertyAssignment(property) || !(ts.isIdentifier(property.name) || ts.isStringLiteral(property.name))) continue;
-        const key = property.name.text;
-        const value = unwrap(property.initializer);
-        if ((key === 'title' || key === 'description' || key === 'kind') && (ts.isStringLiteral(value) || ts.isNoSubstitutionTemplateLiteral(value))) found[key] = value.text;
+        const shorthand = ts.isShorthandPropertyAssignment(property);
+        if (!shorthand && (!ts.isPropertyAssignment(property) || !(ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)))) continue;
+        const key = (property.name as ts.Identifier | ts.StringLiteral).text;
+        const node = shorthand ? property.name as ts.Identifier : unwrap((property as ts.PropertyAssignment).initializer);
+        const value = ts.isIdentifier(node) ? constants.get(node.text) : literal(node);
+        if ((key === 'title' || key === 'description' || key === 'kind') && value !== undefined) found[key] = value;
       }
     }
   }
@@ -75,6 +87,19 @@ export interface DocumentDetails extends DocumentListing {
 
 const entryPath = (id: string) => `documents/${id}/index.tsx`;
 
+/**
+ * The title the saved files state: the source's own, or for a template that is bound to its `data.json` (invoice, quotation,
+ * monthly report) the title in that file.
+ */
+export async function statedTitle(folder: string, text: string) {
+  const stated = staticMeta('index.tsx', text).title;
+  if (stated !== undefined || !/\.\.\.bound\.meta\b/.test(text) || !/from ['"]\.\/data\.json['"]/.test(text)) return stated;
+  try {
+    const { title } = JSON.parse(await smallText(resolve(folder, 'data.json'), 128_000)) as { title?: unknown };
+    return typeof title === 'string' ? title : undefined;
+  } catch { return undefined; }
+}
+
 /** A regular file's text, or nothing for a link, a folder or a file over the limit. */
 async function smallText(file: string, limit: number) {
   const info = await lstat(file).catch(() => undefined);
@@ -96,6 +121,8 @@ async function describe(root: string, id: string, shared: { projects: Awaited<Re
   const files = await sourceFiles(root, 'documents', id).catch(() => []);
   const text = await smallText(resolve(root, entryPath(id)), 512_000);
   const meta = staticMeta(entryPath(id), text);
+  const title = await statedTitle(resolve(root, 'documents', id), text);
+  if (title !== undefined) meta.title = title;
   const name = projects.names && Object.hasOwn(projects.names, id) ? projects.names[id] : null;
   const projectId = Object.hasOwn(projects.assignments, id) ? projects.assignments[id] : null;
   const details = detailsOf(tags, 'documents', id);

@@ -11,9 +11,22 @@ import { abandonRestore, recoverRestore } from './backup.mjs';
 import { forgetRestored, markAnnounced, readRestored, restoreWorkspace, restoredNote } from './restore.mjs';
 import { cleanStaleTemps } from './temps.mjs';
 import { agentPrompt, clearPending, readPending, runChecks, runUpgrade } from './upgrade.mjs';
-import { compareFormat, decideVersion, declinedUpgradeMessage, newerFormatMessage, readPin, restoredBackupMessage } from './versions.mjs';
+import { compareFormat, decideVersion, declinedUpgradeMessage, newerFormatMessage, notAWorkspaceMessage, readPin, restoredBackupMessage } from './versions.mjs';
 
 const unsupportedSuffix = ' Opening a workspace read-only needs a newer OpenDoc service than the one in this app, so it was not opened.';
+
+/**
+ * For a workspace that is open read-only for want of an upgrade: what to ask when the user opens it again, or null.
+ */
+export async function upgradeQuestion(root, runtime) {
+  const marker = await readMarker(root);
+  const pin = readPin((await readManifest(root))?.manifest);
+  if (!pin.ok) return null;
+  const format = marker.state === 'ok' ? marker.marker.formatVersion : undefined;
+  const older = Number.isInteger(format) && compareFormat(format, runtime.workspaceFormat) === 'older';
+  if (!older && decideVersion(pin.version, runtime.version).kind !== 'upgrade') return null;
+  return { root, from: pin.version, to: runtime.version, formatFrom: format, formatTo: runtime.workspaceFormat, restored: Boolean(await readRestored(root)) };
+}
 
 /**
  * @param options.root the workspace folder (real path)
@@ -58,7 +71,7 @@ export async function prepareWorkspace(options) {
   let format = 'equal';
   if (marker.state === 'none') {
     if (pin?.code === 'headless') return fail('headless', pin.message);
-    if (!pin?.ok) return fail('not-a-workspace', `${root} is not an OpenDoc workspace. A workspace has a package.json that pins OpenDoc and, on this device, a .opendoc/workspace.json file; create a new one instead.`);
+    if (!pin?.ok) return fail('not-a-workspace', notAWorkspaceMessage(root));
   } else {
     if (marker.marker.edition !== undefined && marker.marker.edition !== runtime.edition) return fail('headless', `This workspace is of the ${marker.marker.edition} edition of OpenDoc, and OpenDoc Desktop opens workspaces of the ${runtime.edition} edition only. Edition switching is not an update, so nothing was changed.`);
     if (!Number.isInteger(marker.marker.formatVersion)) return fail('unsupported-format', `This workspace does not say which workspace format it uses (${marker.marker.formatVersion ?? 'missing'}), so the app cannot open it. Nothing was changed.`);

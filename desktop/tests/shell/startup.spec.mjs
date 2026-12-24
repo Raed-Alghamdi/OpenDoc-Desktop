@@ -47,7 +47,7 @@ test.describe('startup', () => {
       const picker = await app.firstWindow();
       expect(picker.url()).toBe('app://shell/picker.html');
       await expect(welcome(picker)).toBeVisible();
-      expect(await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.find(item => item.label === 'File').submenu.items.find(item => item.label === 'Reveal Workspace').enabled)).toBe(false);
+      expect(await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.find(item => item.label === 'File').submenu.items.find(item => item.label === 'Show Workspace Folder').enabled)).toBe(false);
       await picker.getByRole('button', { name: /Open existing workspace/ }).click();
       await waitFor(() => app.windows().some(page => isWorkspaceUrl(page.url())), { timeout: 120_000, what: 'the workspace window' });
       const page = app.windows().find(item => isWorkspaceUrl(item.url()));

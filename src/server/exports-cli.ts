@@ -1,3 +1,4 @@
+import { opendocCommand } from '../shared/command';
 import { parseArgs } from 'node:util';
 import { codedError } from '../cli/errors';
 import { ExportError, ExportStore } from './exports';
@@ -43,7 +44,7 @@ export async function runExportHistoryCli(args: string[], root = process.cwd(), 
     // The name is for the message only; an entry that is no longer available is removed by its ID.
     const filename = await store.get(target).then(value => value?.filename, () => undefined);
     await store.remove(target);
-    print({ id: target, ...(filename ? { filename } : {}), removed: true }, `Removed ${filename ?? target}\nRestore with: npx opendoc export history restore ${target}`);
+    print({ id: target, ...(filename ? { filename } : {}), removed: true }, `Removed ${filename ?? target}\nRestore with: ${opendocCommand()} export history restore ${target}`);
   } else if (action === 'restore') {
     const result = await store.restore(target);
     print(result, `Restored ${result.filename}`);

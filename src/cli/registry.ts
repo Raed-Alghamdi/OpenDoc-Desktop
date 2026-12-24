@@ -276,7 +276,7 @@ export const commandRegistry: Entry[] = [
   ] },
   { path: ['context'], summary: 'Show what the OpenDoc app has selected.', editions: ['normal'] },
   { path: ['status'], summary: 'Show whether OpenDoc is running for this workspace.', editions: ['normal'] },
-  { path: ['stop'], summary: 'Stop the OpenDoc service started with opendoc start; it does not stop opendoc-desktop.', editions: ['normal'] },
+  { path: ['stop'], summary: 'Stop the OpenDoc service started with opendoc start; it does not stop OpenDoc Desktop.', editions: ['normal'] },
 ];
 
 /** Options of every command: where the CLI reads them is main.ts, not each command's parser. */

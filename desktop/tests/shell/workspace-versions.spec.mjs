@@ -4,7 +4,7 @@
 // tmp/shell-tests, never in the real data folder.
 import { expect, test } from '@playwright/test';
 import { createRequire } from 'node:module';
-import { lstat, mkdir, readFile, readdir, readlink, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, readlink, realpath, rm, symlink, writeFile, chmod } from 'node:fs/promises';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -314,8 +314,8 @@ test.describe.serial('a folder the app opened without a marker is left as it was
 
 const patchMessage = 'This workspace is on OpenDoc 0.6.9, newer than the 0.6.1 in this app. Update the app to edit it.';
 const minorMessage = 'This workspace was upgraded by OpenDoc 0.7. Update the app to edit it.';
-const declinedMessage = 'You chose to open this workspace read-only. It is still on OpenDoc 0.5.0; upgrade it to 0.6.1 to edit it.';
-const restoredMessage = 'This workspace was restored from a backup and is on OpenDoc 0.5.0 again. It stays read-only here; open it again to upgrade it.';
+const declinedMessage = 'You chose to open this workspace read-only. It is still on OpenDoc 0.5.0. To edit it, choose it again in File > Open Recent and upgrade it to 0.6.1.';
+const restoredMessage = 'This workspace was restored from a backup and is on OpenDoc 0.5.0 again. It stays read-only here until you choose it again in File > Open Recent and upgrade it.';
 
 /** What the page sees of the service: the session (does it say read-only?) and what a write (a logo upload) gets. */
 async function pageView(page) {
@@ -342,6 +342,50 @@ async function expectReadOnly(app, workspace, reason, message) {
   expect(view.body).toMatchObject({ code: 'workspace-read-only', error: message });
   expect((await desktopRecord(workspace)).readOnly).toEqual({ reason, message });
 }
+
+test('a workspace opened read-only is asked about again when it is opened again, and stays read-only until the user says Upgrade', async () => {
+  test.setTimeout(600_000);
+  const workspace = await newWorkspace('reopen');
+  await setPin(workspace, '0.5.0');
+  const { app, picker } = await pickerApp({ native: { messageChoice: { 'Upgrade this workspace?': 'Open read-only' } } });
+  try {
+    await chooseInPicker(app, picker, workspace);
+    await opened(app, workspace);
+    await libraryReady(workspaceWindow(app));
+    await openByMenu(app, workspace);
+    await expect.poll(async () => (await asked(app, 'Upgrade this workspace?')).length).toBe(2);
+    await expect(workspaceWindow(app).locator('.read-only-banner')).toHaveText(declinedMessage);
+    await setNative(app, { messageChoice: { 'Upgrade this workspace?': 'Upgrade' } });
+    await openByMenu(app, workspace);
+    await waitFor(async () => workspaceWindow(app) && (await pinOf(workspace)) === pin('0.6.1') && await desktopRecord(workspace).then(record => !record.readOnly, () => false), { timeout: 300_000, what: 'the upgraded workspace to be open' });
+    await libraryReady(workspaceWindow(app));
+    await expect(workspaceWindow(app).locator('.read-only-banner')).toHaveCount(0);
+    expect((await asked(app, 'Upgrade this workspace?')).length).toBe(3);
+  } finally { await app.close(); }
+});
+
+test('an upgrade asked about again that cannot be made ends on the picker, which says why, never on no window', async () => {
+  test.setTimeout(600_000);
+  const workspace = await newWorkspace('reopen-fails');
+  await setPin(workspace, '0.5.0');
+  const { app, picker } = await pickerApp({ native: { messageChoice: { 'Upgrade this workspace?': 'Open read-only' } } });
+  const backups = join(app.dataFolder, 'backups');
+  try {
+    await chooseInPicker(app, picker, workspace);
+    await opened(app, workspace);
+    await libraryReady(workspaceWindow(app));
+    await mkdir(backups, { recursive: true });
+    await chmod(backups, 0o500); // the backup before the upgrade cannot be written
+    await setNative(app, { messageChoice: { 'Upgrade this workspace?': 'Upgrade' } });
+    await openByMenu(app, workspace);
+    const chooser = await waitFor(() => app.windows().find(window => window.url().startsWith('app://shell/picker.html')), { timeout: 120_000, what: 'the picker' });
+    await expect(chooser.getByText('The backup could not be made, so nothing was changed')).toBeVisible();
+    expect(await pinOf(workspace)).toBe(pin('0.5.0'));
+  } finally {
+    await chmod(backups, 0o700).catch(() => {});
+    await app.close();
+  }
+});
 
 test.describe.serial('read-only rows open read-only for real', () => {
   test.describe.configure({ timeout: 600_000 });
@@ -524,12 +568,12 @@ test.describe.serial('the CLI next to the app: check works, a write is refused w
       expect(write.code).not.toBe(0);
       expect(write.text).toContain('workspace-read-only');
       expect(write.text).toContain(declinedMessage);
-      expect(write.text).not.toContain('Open this workspace in opendoc-desktop to upgrade it.');
+      expect(write.text).not.toContain('Open this workspace in OpenDoc Desktop to upgrade it.');
     } finally { await app.close(); }
     expect(await exists(join(workspace, '.opendoc', 'desktop.json'))).toBe(false);
     const after = await writeAttempt(workspace, home);
     expect(after.code).not.toBe(0);
-    expect(after.text).toContain('Open this workspace in opendoc-desktop to upgrade it.');
+    expect(after.text).toContain('Open this workspace in OpenDoc Desktop to upgrade it.');
     expect(after.text).not.toContain('workspace-read-only');
     await lock.unchanged();
     expect(await waitForNoElectron(5000)).toEqual([]);
@@ -546,7 +590,7 @@ test.describe.serial('the CLI next to the app: check works, a write is refused w
       expect(app.kind === 'readonly' ? app.reason : app.kind, `the app's answer for ${version}`).toBe(expected);
       const result = await writeAttempt(workspace, home);
       if (expected === 'open') { expect(result.text, version).not.toMatch(/workspace-read-only|desktop to upgrade|opendoc-desktop to upgrade/); }
-      else if (expected === 'upgrade') expect(result.text, version).toContain('Open this workspace in opendoc-desktop to upgrade it.');
+      else if (expected === 'upgrade') expect(result.text, version).toContain('Open this workspace in OpenDoc Desktop to upgrade it.');
       else { expect(result.text, version).toContain('workspace-read-only'); expect(result.text, version).toContain(app.message); }
       const check = await cli(workspace, ['check'], home);
       if (expected === 'upgrade') expect(check.code, version).not.toBe(0); else expect(check.code, `${version}: ${check.text}`).toBe(0);

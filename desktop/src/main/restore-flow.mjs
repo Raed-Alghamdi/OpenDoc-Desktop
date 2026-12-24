@@ -214,7 +214,7 @@ export class RestoreFlow {
       catch (error) {
         if (!(error instanceof WorkspaceLockError)) throw error;
         if (error.code !== 'stale-lock') throw new Stop(refusal(error.message));
-        const answer = await this.host.ask('showMessageBox', { type: 'warning', title: 'The workspace is locked', message: error.message, buttons: ['Clear stale lock', 'Cancel'], defaultId: 0, cancelId: 1, noLink: true });
+        const answer = await this.host.ask('showMessageBox', { type: 'warning', title: 'The workspace is locked', message: error.message, buttons: [error.byApp ? 'Continue' : 'Clear stale lock', 'Cancel'], defaultId: 0, cancelId: 1, noLink: true });
         if (answer.response !== 0) throw new Stop(stopped);
         const cleared = await this.host.clearLock(root);
         if (!cleared.ok) throw new Stop(refusal(cleared.message));

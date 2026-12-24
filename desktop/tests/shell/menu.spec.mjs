@@ -1,4 +1,4 @@
-// Menus: Open and New Workspace, Reveal Workspace, Help, the Edit roles and the About dialog.
+// Menus: Open and New Workspace, Show Workspace Folder, Help, the Edit roles and the About dialog.
 import { expect, test } from '@playwright/test';
 import { realpath } from 'node:fs/promises';
 import { launchApp, nativeCalls, newProfile, newWorkspace, readConfig, setNative, stubNative } from './support/app.mjs';
@@ -31,10 +31,10 @@ test.describe.serial('menus', () => {
 
   test.afterAll(async () => { await app?.close().catch(() => {}); });
 
-  test('the menu has Open, New, Reveal, Help and the Edit roles, and no reload or developer tools', async () => {
+  test('the menu has Open, New, Show Workspace Folder, Help and the Edit roles, and no reload or developer tools', async () => {
     expect(await menuLabels(app)).toEqual(['File', 'Edit', 'View', 'Window', 'Help']);
     const file = await menuLabels(app, ['File']);
-    expect(file).toEqual(expect.arrayContaining(['New Document…', 'New Presentation…', 'Open Workspace…', 'New Workspace…', 'Open Recent', 'Reveal Workspace', 'Workspace Backups…', 'Quit']));
+    expect(file).toEqual(expect.arrayContaining(['New Document…', 'New Presentation…', 'Open Workspace…', 'New Workspace…', 'Open Recent', 'Show Workspace Folder', 'Workspace Backups…', 'Quit']));
     expect(file).not.toContain('Show Log');
     expect(await menuLabels(app, ['Edit'])).toEqual(expect.arrayContaining(['Undo', 'Redo', 'Cut', 'Copy', 'Paste', 'Select All']));
     const view = (await menuLabels(app, ['View'])).join(' ');
@@ -98,8 +98,8 @@ test.describe.serial('menus', () => {
     await waitFor(async () => (await nativeCalls(app)).external.length >= 2, { what: 'the help link' });
   });
 
-  test('Reveal Workspace shows the workspace folder', async () => {
-    await clickItem(app, ['File', 'Reveal Workspace']);
+  test('Show Workspace Folder shows the workspace folder', async () => {
+    await clickItem(app, ['File', 'Show Workspace Folder']);
     await waitFor(async () => (await nativeCalls(app)).folders.length > 0, { what: 'the reveal' });
     expect((await nativeCalls(app)).folders.at(-1)).toBe(await realpath(first));
   });

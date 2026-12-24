@@ -39,7 +39,8 @@ p { margin-bottom: 12px; text-wrap: pretty; overflow-wrap: anywhere; }
 .page-header { margin-bottom: 20px; }
 /* A heading that takes the keyboard gets a ring around its words, not a box across the window. */
 .page-header h1 { width: fit-content; max-width: 100%; }
-.page-header h1:focus-visible { outline-offset: 2px; }
+/* A heading that takes the keyboard so that a screen reader starts there is no control: a box would make it look like one. */
+h1[tabindex="-1"]:focus-visible, h2[tabindex="-1"]:focus-visible { outline: none; }
 .lede { color: var(--muted); margin: 8px 0 0; }
 .hint { color: var(--muted); font-size: var(--caption-size); line-height: var(--caption-leading); }
 .mono { font-family: var(--mono); font-size: var(--caption-size); overflow-wrap: anywhere; }

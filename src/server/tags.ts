@@ -405,6 +405,19 @@ export async function restoreDocumentTags(root: string, id: string, saved: { tag
   });
 }
 
+/**
+ * Drop what tags.json says about a document ID: a deleted document keeps its tags and status in its Trash receipt, and
+ * whatever takes the ID next is other work.
+ */
+export async function forgetDocumentTags(root: string, id: string) {
+  await withTags(root, async (manifest, save) => {
+    if (!Object.hasOwn(manifest.documents, id) && !Object.hasOwn(manifest.status, id)) return;
+    delete manifest.documents[id];
+    delete manifest.status[id];
+    await save();
+  });
+}
+
 /** Add a custom tag to the vocabulary before any item uses it. */
 export async function createCustomTag(root: string, label: unknown) {
   const tag = typeof label === 'string' ? cleanTag(label) : '';

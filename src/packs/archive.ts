@@ -56,11 +56,13 @@ export function writeArchive(files: Map<string, Buffer>): Buffer {
  */
 export function readArchive(bytes: Buffer): Map<string, Buffer> {
   const fail = (message: string): never => { throw new Error(`Invalid OpenDoc ZIP: ${message}`); };
-  if (bytes.length < 22 || bytes.length > limits.archive) fail('archive must be at most 64 MiB.');
+  const damaged = 'the file is damaged or incomplete. Ask whoever sent it to send it again.';
+  if (bytes.length > limits.archive) fail('archive must be at most 64 MiB.');
+  if (bytes.length < 22) fail(damaged);
   let end = bytes.length - 22;
   const earliest = Math.max(0, end - 65535);
   while (end >= earliest && (bytes.readUInt32LE(end) !== 0x06054b50 || end + 22 + bytes.readUInt16LE(end + 20) !== bytes.length)) end--;
-  if (end < earliest) fail('missing end record.');
+  if (end < earliest) fail(damaged);
   const count = bytes.readUInt16LE(end + 10), centralSize = bytes.readUInt32LE(end + 12), centralOffset = bytes.readUInt32LE(end + 16);
   if (bytes.readUInt16LE(end + 4) || bytes.readUInt16LE(end + 6) || bytes.readUInt16LE(end + 8) !== count
     || !count || count > limits.files || centralOffset + centralSize !== end) fail('unsupported directory.');

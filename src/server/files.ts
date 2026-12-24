@@ -4,8 +4,9 @@ import { setTimeout } from 'node:timers/promises';
 import { dirname, resolve, relative, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
-export async function atomicWrite(file: string, contents: string | Uint8Array) {
-  await mkdir(dirname(file), { recursive: true });
+/** `folder: false` writes only where the folder is still there, for a place that may be deleted meanwhile and must not come back. */
+export async function atomicWrite(file: string, contents: string | Uint8Array, { folder = true } = {}) {
+  if (folder) await mkdir(dirname(file), { recursive: true });
   const temp = `${file}.${randomUUID()}.tmp`;
   try { await writeFile(temp, contents); await rename(temp, file); }
   finally { await rm(temp, { force: true }); }

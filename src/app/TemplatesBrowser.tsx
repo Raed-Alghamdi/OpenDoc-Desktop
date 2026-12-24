@@ -8,6 +8,7 @@ import { Button, Dialog, Input } from './ui';
 import { Icon } from './ui/Icon';
 import type { CreatePreset } from './CreateDocumentDialog';
 import { GuideDialog } from './GuideDialog';
+import { dataRowsNote, type FillPreset } from './FillTemplateDialog';
 import { PreviewPlaceholder } from './PreviewPlaceholder';
 import { PackCardCheck, PackHeadingButtons, PackImportHost, PackSelectionBar } from './PackDialogs';
 import { tagText, type TagState, type TagTarget } from './Tags';
@@ -66,10 +67,12 @@ const sortOptions: SortOption[] = [{ value: 'title', label: 'Name A–Z' }, { va
 /** Types in vocabulary order; templates without one follow. */
 const typeRank = (type?: string) => { const index = standardTypes.findIndex(item => item.id === type); return index < 0 ? standardTypes.length : index; };
 
-export function TemplatesBrowser({ selection, generation, format = 'all', connected = true, tags, onEditTags, onCreate }: {
+export function TemplatesBrowser({ selection, generation, format = 'all', connected = true, tags, onEditTags, onCreate, onFill }: {
   selection: string; generation: number; format?: 'all' | DocumentFormat; connected?: boolean;
   /** Opens the shared creation handoff with this template chosen. */
   onCreate?: (preset: CreatePreset) => void;
+  /** Makes a document from this template to fill in by hand; absent where nothing can be written. */
+  onFill?: (preset: FillPreset) => void;
   /** Optional workspace tags, filtered here and edited through the shared Details editor. */
   tags?: TagState; onEditTags?: (target: TagTarget) => void;
 }) {
@@ -155,8 +158,16 @@ export function TemplatesBrowser({ selection, generation, format = 'all', connec
             <p className="template-format">{item.descriptor.format}</p>
             <ul>{item.descriptor.structure.map(note => <li key={note}>{note}</li>)}</ul>
             <Button className="primary" onClick={() => onCreate?.({ template: { id: item.id, name: item.descriptor.name, format: item.descriptor.documentFormat ?? 'document' } })}>
-              Use this template
+              Use with your agent
             </Button>
+            {onFill && item.hand && !item.hand.pictures && <>
+              <Button className="template-fill" disabled={!connected} focusableWhenDisabled onClick={() => onFill({ template: { id: item.id, name: item.descriptor.name, format: item.descriptor.documentFormat ?? 'document' }, hand: item.hand! })}>
+                Fill it in yourself…
+              </Button>
+              {!connected && <p className="template-hand-note">Connection lost. You can fill it in when OpenDoc is back.</p>}
+              {item.hand.data && <p className="template-hand-note">{dataRowsNote}</p>}
+            </>}
+            {onFill && item.hand?.pictures && <p className="template-hand-note">This layout needs pictures placed by your agent, so it cannot be filled in by hand.</p>}
             <GuideDialog key={item.id} kind="template" id={item.id} name={item.descriptor.name} generation={generation} />
             {/* Only details that are set are listed; with none, one line says so beside the way to add them. */}
             {tagging && <section className="tag-details template-tags"><h2>Details</h2>

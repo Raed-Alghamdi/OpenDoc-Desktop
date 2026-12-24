@@ -77,7 +77,7 @@ Both editions use the same [agent guide](../AGENTS.md) and skills. In Headless, 
 
 ### Create in the app
 
-OpenDoc has no built-in AI: your coding agent writes every document, and the app prepares the request and shows the result. **Create document**, **Create presentation**, a project's **Create** menu, **Use this template**, and **Create with this theme** all open **Create with your agent**. On the Documents, Presentations, and project pages, Alt+N (Option+N on a Mac) opens it too, unless you are typing in a field or a menu or dialog is open. It works in three steps:
+OpenDoc has no built-in AI: your coding agent writes every document, and the app prepares the request and shows the result. **Create document**, **Create presentation**, a project's **Create** menu, a template’s **Use with your agent**, and **Create with this theme** all open **Create with your agent**. On the Documents, Presentations, and project pages, Alt+N (Option+N on a Mac) opens it too, unless you are typing in a field or a menu or dialog is open. It works in three steps:
 
 1. **Describe it.** Write an optional brief: who it is for, what it should say, and which sources you will share with the agent. Check the choices beside it: **Format** (Document or Presentation), **Project**, **Theme**, and **Template**. Each entry point fills in what it knows: a project page its project, a template page its template and format, a theme page its theme. **Theme** starts from the project's default for the chosen format and lists every theme with its folder; **Template** lists the templates for that format with their type. Changing the format clears a template of the other format. **Let your agent choose** leaves a project or theme to the agent, which asks when the choice matters.
 2. **Copy the prompt.** The prompt beside the choices updates as you change them. Choose **Copy prompt** or press Ctrl+Enter (⌘+Enter on a Mac). If the browser blocks copying, select the prompt and copy it yourself.
@@ -86,6 +86,12 @@ OpenDoc has no built-in AI: your coding agent writes every document, and the app
 In OpenDoc Desktop, when Claude Code or Codex can be started, the main button is **Send to Claude Code** (or **Send to Codex**) instead, and it takes Ctrl+Enter: the agent opens in your terminal with the prompt already sent, and the card says where it went. **Copy prompt** stays beside it, and the **Comments** tab offers the same pair. See [Send to Claude Code or Codex](DESKTOP.md#send-to-claude-code-or-codex).
 
 After you copy, the project page and the Documents or Presentations library show a **Waiting for your agent** card with the brief's opening words, the chosen format, theme, and template, and when it was copied. **Copy prompt again** copies the same prompt; the close button dismisses the card. When a new document or presentation appears in that project, the card turns to **Ready** with an **Open** button and a notification announces it; a ready card clears after 15 minutes, and a waiting one after 24 hours. Waiting cards live in this browser's storage only. They are not workspace content, so they are never synced with the workspace or read by the agent, and another browser does not show them.
+
+### Fill a template in yourself
+
+A template’s page also offers **Fill it in yourself…**, and the create dialog offers the same once a template is chosen. It asks for a name, a project, and a theme (the last project used and that project’s default theme to start with), creates the document, and opens it in the reader. There one click on any text opens the editor with the replaceable words selected; **Save all** writes the changes. A line says so until you dismiss it. With no project yet, you name one and it is created with the document.
+
+Only text that is there can be replaced: adding, removing, or moving parts is your agent’s work. Templates that take their content from a data file, such as the invoice, quotation, business proposal, and monthly report, say so first: their rows cannot be added or removed. A template whose layout needs pictures, such as Image story, is offered to your agent only. A name written without Latin letters gets an ID of its own (`document`, `document-2`), and the shipped templates keep their left-to-right layout whatever the language of the text.
 
 ### Ask your agent directly
 

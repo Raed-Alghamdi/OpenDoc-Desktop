@@ -123,7 +123,10 @@ export function requestAllowed(value, origins) {
   return false;
 }
 
-/** Permissions the app grants: copying text to the clipboard from a button the user clicked. Nothing else. */
+/**
+ * Permissions the app grants: copying text to the clipboard from a button the user clicked, and filling the screen, which
+ * presenting a presentation does. Nothing else. (session-policy.mjs grants them to the workspace's own address only.)
+ */
 export function permissionAllowed(permission) {
-  return permission === 'clipboard-sanitized-write';
+  return permission === 'clipboard-sanitized-write' || permission === 'fullscreen';
 }

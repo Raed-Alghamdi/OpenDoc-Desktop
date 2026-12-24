@@ -111,9 +111,10 @@ test('only the start page is looked at for inline scripts', () => {
   for (const path of ['/assets/index.js', '/api/documents', '/other.html', '/assets/index.html', '/api/files/index.html']) assert.equal(isIndexPage(`app://opendoc${path}`), false, path);
 });
 
-test('only a click-to-copy write is a permission the app grants', () => {
+test('only a click-to-copy write and full screen are permissions the app grants', () => {
   assert.equal(permissionAllowed('clipboard-sanitized-write'), true);
-  for (const name of ['geolocation', 'notifications', 'media', 'clipboard-read', 'midi', 'openExternal', 'fullscreen']) assert.equal(permissionAllowed(name), false, name);
+  assert.equal(permissionAllowed('fullscreen'), true);
+  for (const name of ['geolocation', 'notifications', 'media', 'clipboard-read', 'midi', 'openExternal', 'screen-wake-lock']) assert.equal(permissionAllowed(name), false, name);
 });
 
 test('a request that changes something is refused unless the app\'s own page made it', () => {

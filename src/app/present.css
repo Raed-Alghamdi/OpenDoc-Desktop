@@ -1,0 +1,25 @@
+/* Presenting covers everything, notices included. Slides keep their own colors on black in either appearance. */
+.present { position: fixed; inset: 0; z-index: 2000; background: #000; color: #fff; color-scheme: dark; outline: none; }
+.present-stage { position: absolute; inset: 0; overflow: hidden; direction: ltr; outline: none; user-select: none; cursor: default; }
+.present-stage.idle { cursor: none; }
+.present-slide { position: absolute; transform-origin: 0 0; }
+.present-slide .pdf-page { box-shadow: none; background: #000; }
+.present-message { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; margin: 0; padding: 24px; text-align: center; font-size: 16px; line-height: 24px; color: #d6d6d6; }
+.present-counter, .present .ui-button.present-close { position: absolute; z-index: 1; background: #1c1c1ccc; color: #fff; border: 1px solid #ffffff40; border-radius: 8px; }
+.present-counter { bottom: 16px; left: 50%; transform: translateX(-50%); padding: 4px 12px; font-size: var(--label-size); line-height: var(--label-leading); font-variant-numeric: tabular-nums; }
+.present .ui-button.present-close { top: 16px; right: 16px; display: inline-flex; align-items: center; justify-content: center; width: var(--control-hit-size); height: var(--control-hit-size); padding: 0; }
+.present .ui-button.present-close:hover { background: #333; }
+.present .ui-button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+/* Gone with the pointer, and back for the keyboard. */
+.present-stage.idle .present-counter, .present-stage.idle .present-close:not(:focus-visible) { opacity: 0; }
+/* A high contrast scheme must not turn the black around a slide into the page color. */
+@media (forced-colors: active) {
+  .present { forced-color-adjust: none; }
+}
+.reader-toolbar .reader-actions .ui-button.present-button { display: inline-flex; align-items: center; gap: 6px; min-height: var(--control-hit-size); min-width: var(--control-hit-size); justify-content: center; padding: 6px 10px; font-size: var(--label-size); line-height: var(--label-leading); font-weight: 500; white-space: nowrap; }
+@media (max-width: 850px) {
+  /* Icon only here, and then drawn like the icon buttons beside it. */
+  .reader-toolbar .reader-actions .ui-button.present-button { padding: 0; border-color: transparent; background: transparent; }
+  .reader-toolbar .reader-actions .ui-button.present-button:hover { background: var(--control-hover); }
+  .reader-toolbar .reader-actions .ui-button.present-button > span { display: none; }
+}

@@ -3,7 +3,7 @@
 import { expect, test } from '@playwright/test';
 import { access, readdir } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { launchApp, nativeCalls, newHome, newProfile, newWorkspace, stubNative } from './support/app.mjs';
+import { launchApp, nativeCalls, newHome, newProfile, newWorkspace, setNative, stubNative } from './support/app.mjs';
 import { hostPid, libraryReady, slow, waitFor, waitForExit, waitForOpen } from './support/helpers.mjs';
 import { newHold } from './support/hold.mjs';
 import { waitForNoElectron } from './support/processes.mjs';
@@ -22,6 +22,8 @@ const busy = async (page, milliseconds) => {
   await new Promise(accept => setTimeout(accept, 300));
 };
 const closeWindow = app => app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].close(); });
+const quit = app => app.evaluate(({ app: electron }) => { setImmediate(() => electron.quit()); });
+const fileMenu = (app, label) => app.evaluate(({ Menu }, name) => { Menu.getApplicationMenu().items.find(item => item.label === 'File').submenu.items.find(item => item.label === name).click(); }, label);
 
 const home = newHome('page-gone-home'); // one home, so that the next start finds what was kept
 
@@ -67,7 +69,7 @@ test('a page that hangs does not hold close or quit, and its unsaved edits come 
 
     await busy(page, 60_000); // far longer than the app waits for an answer
     const child = app.process();
-    await app.evaluate(({ app: electron }) => { setImmediate(() => electron.quit()); });
+    await quit(app);
     expect(await waitForExit(child, 30_000), app.output.join('').slice(-2000)).toBe(true);
     expect(await waitForNoElectron(30_000)).toEqual([]);
     await expect(access(join(workspace, '.opendoc', 'desktop.json'))).rejects.toThrow(); // the service was stopped first
@@ -75,6 +77,17 @@ test('a page that hangs does not hold close or quit, and its unsaved edits come 
     ({ app, page } = await start(profile));
     await openDocument(page);
     await expect(page.getByText(change).first()).toBeVisible(slow);
+  } finally { await leave(app); }
+});
+
+test('a quit while Close Workspace still waits for a page that hangs ends the app', async () => {
+  const { app, page } = await start(await newProfile('hang-close-profile', { defaultWorkspace: await newWorkspace('hang-close') }));
+  const child = app.process();
+  try {
+    await busy(page, 60_000);
+    await fileMenu(app, 'Close Workspace');
+    await quit(app);
+    expect(await waitForExit(child, 30_000), app.output.join('').slice(-2000)).toBe(true);
   } finally { await leave(app); }
 });
 
@@ -109,7 +122,7 @@ async function whileMaking(workspace, run) {
   const progress = () => app.windows().find(window => window.url().startsWith('app://shell/status.html'));
   const begin = async () => {
     hold.hold('make', made);
-    await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.find(item => item.label === 'File').submenu.items.find(item => item.label === 'New Workspace…').click());
+    await fileMenu(app, 'New Workspace…');
     await waitFor(progress, { what: 'the progress window' });
   };
   try {
@@ -139,7 +152,7 @@ test('Quit answered with "Stay" does not end the making of a new workspace', asy
   await whileMaking(await newWorkspace('making-stay'), async ({ app, page, made, hold, begin, progress }) => {
     await editText(page);
     await begin();
-    await app.evaluate(({ app: electron }) => { setImmediate(() => electron.quit()); });
+    await quit(app);
     await waitFor(async () => (await nativeCalls(app)).messages.length === 1, { what: 'the question' });
     await new Promise(accept => setTimeout(accept, 1000));
     expect(progress()).toBeTruthy();
@@ -148,12 +161,33 @@ test('Quit answered with "Stay" does not end the making of a new workspace', asy
   });
 });
 
+for (const answer of ['Stay', 'Leave']) test(`the new workspace is ready while "Leave OpenDoc?" is still up: the progress window goes, and "${answer}" is an answer to the quit`, async () => {
+  await whileMaking(await newWorkspace(`making-asked-${answer.toLowerCase()}`), async ({ app, page, made, hold, begin, progress }) => {
+    const child = app.process();
+    await editText(page);
+    await begin();
+    await setNative(app, { messageChoice: answer });
+    await app.evaluate(({ dialog }) => {
+      const ask = dialog.showMessageBox;
+      dialog.showMessageBox = (...args) => new Promise(accept => { globalThis.__answer = () => { dialog.showMessageBox = ask; accept(ask(...args)); }; });
+    });
+    await quit(app);
+    await waitFor(() => app.evaluate(() => Boolean(globalThis.__answer)), { what: 'the question' });
+    hold.let('make');
+    await waitFor(() => !progress(), { timeout: 60_000, what: 'the progress window to go' });
+    await app.evaluate(() => { setImmediate(globalThis.__answer); });
+    if (answer === 'Stay') await expect(page.getByText(change).first()).toBeVisible(slow);
+    else expect(await waitForExit(child, 30_000), app.output.join('').slice(-2000)).toBe(true);
+    expect(await readdir(made)).toContain('documents');
+  });
+});
+
 test('a page that hangs does not hold a quit while a new workspace is being made', async () => {
   await whileMaking(await newWorkspace('making-hung'), async ({ app, page, made, hold, begin }) => {
     await begin();
     await busy(page, 60_000);
     const child = app.process();
-    await app.evaluate(({ app: electron }) => { setImmediate(() => electron.quit()); });
+    await quit(app);
     await waitFor(() => !app.windows().length, { what: 'both windows to go' });
     hold.let('make'); // it is given up, which the app waits for
     expect(await waitForExit(child, 30_000), app.output.join('').slice(-2000)).toBe(true);

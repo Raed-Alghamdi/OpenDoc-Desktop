@@ -540,8 +540,8 @@ export class DesktopShell {
   }
 
   /**
-   * Let go of the open workspace: ask about unsaved edits, close its window, stop its service. False if the user stays.
-   * `left` runs once the user has agreed, before the service is stopped.
+   * Let go of the open workspace: ask about unsaved edits, close its window, stop its service. False if the user stays, or quit
+   * meanwhile. `left` runs once the user has agreed, before the service is stopped.
    */
   async #leaveCurrent(left) {
     const current = this.current;
@@ -551,7 +551,10 @@ export class DesktopShell {
     this.current = null;
     this.leaving = (async () => { await left?.(); await this.#teardown(current); })(); // a quit and an open wait for this
     await this.leaving;
-    return true;
+    if (!current.window.quits) return true;
+    this.switching = false;
+    app.quit();
+    return false;
   }
 
   #watchFolder(current, file) {
@@ -693,7 +696,7 @@ export class DesktopShell {
       const window = this.status;
       this.status = null;
       this.statusDismissed = false;
-      if (window && !window.isDestroyed()) window.close();
+      if (window && !window.isDestroyed()) window.destroy(); // not close(), which the question below holds up
       return;
     }
     this.statusState = { title, text, ...shown };

@@ -60,16 +60,19 @@ test('a text that does not fit is shown beside every other change, named with it
   } finally { await draft.cleanup(); }
 });
 
-test('a text that its neighbour pushed out is not told to be shortened alone', async () => {
+test('the text that takes the room is named, and not the one below that it pushes out', async () => {
   const draft = await draftOf(deck(box('a', '<Heading id="$-title" level={2} style={{fontSize:20}}>First head</Heading><Paragraph id="$-text" style={{fontSize:20}}>First claim</Paragraph>', 'height:90')), 'presentation');
   const higher = 'A headline that takes two lines of the box';
+  const itself = '“A headline that takes two lines of the…” does not fit its place on slide 1. Shorten it, then save.';
   try {
-    // The text that is out is not one of the changes.
-    assert.equal(await draft.says({ 'First head': higher }), 'Something on slide 1 no longer fits. Shorten what you changed there, then save.');
-    // It is one, and as short as before.
-    assert.equal(await draft.says({ 'First head': higher, 'First claim': 'Other claim' }), '“Other claim” does not fit its place on slide 1. Shorten it or the text next to it, then save.');
-    // It grew itself.
+    // Whether or not somebody filled that one in as well.
+    for (const changes of [{ 'First head': higher }, { 'First head': higher, 'First claim': 'Other claim' }]) {
+      const { misfit } = await draft.preview(changes as Record<string, string>);
+      assert.deepEqual([misfit!.message, misfit!.blockId], [itself, 'a-title']);
+    }
     assert.equal(await draft.says({ 'First head': 'Other head', 'First claim': long }), '“Words that somebody pasted here without…” does not fit its place on slide 1. Shorten it, then save.');
+    // Each of the two would have been out by itself: the one that is longer comes first, and then the other.
+    assert.equal((await draft.preview({ 'First head': higher, 'First claim': long })).misfit!.blockId, 'a-text');
   } finally { await draft.cleanup(); }
 });
 
@@ -89,6 +92,18 @@ test('a heading or a title left empty is named by what it said', async () => {
     for (const [text, sentence] of [['First head', 'The text that said “First head” on slide 1 cannot be left empty. Type something there, then save.'], ['Garden deck', 'The text that said “Garden deck” on slide 2 cannot be left empty. Type something there, then save.']]) {
       for (const send of [draft.preview, draft.save]) await assert.rejects(send({ [text]: '' }), (error: MisfitError) => { assert.equal(error.misfit?.message, sentence); assert.match(error.message, /nonempty/, 'whoever else asks gets the exact words'); return true; });
     }
+  } finally { await draft.cleanup(); }
+});
+
+test('the opening of a section, which its component keeps short and never empty, is named in the same way', async () => {
+  const draft = await draftOf(`import {Document,Pages,Section,Paragraph} from '../../src/document';
+export const meta={title:'Garden report',description:'',theme:'neutral'};
+export default function Proof(){return <Document title={meta.title}><Pages title={meta.title}><Section id="work" title="The work" lead="First claim"><Paragraph id="a-text">Second claim</Paragraph></Section></Pages></Document>}`);
+  try {
+    for (const [changes, sentence] of [
+      [{ 'First claim': long, 'Second claim': 'A later change' }, '“Words that somebody pasted here without…” does not fit its place on page 1. Shorten it, then save.'],
+      [{ 'First claim': '', 'Second claim': 'A later change' }, 'The text that said “First claim” on page 1 cannot be left empty. Type something there, then save.'],
+    ] as const) await assert.rejects(draft.preview(changes), (error: MisfitError) => { assert.equal(error.misfit?.message, sentence); assert.equal(error.misfit?.blockId, 'work-lead'); return true; });
   } finally { await draft.cleanup(); }
 });
 

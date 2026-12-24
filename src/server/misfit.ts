@@ -9,22 +9,28 @@ import { quotedText } from '../shared/quoted';
 export interface DraftValue { bindingId?: string; before: string; after: string }
 
 const holds = (target: TextTarget, value: DraftValue) => !!value.bindingId && target.runs.some(run => run.source?.bindingId === value.bindingId);
-const size = (target: TextTarget | undefined, side: 'width' | 'height') => {
-  const sizes = target?.lines.map(line => line[side]) ?? [];
-  return side === 'height' ? sizes.reduce((sum, item) => sum + item, 0) : Math.max(0, ...sizes);
+/** The room a text takes: down over all of its lines, across by the widest. */
+const size = (target: TextTarget | undefined, across: boolean) => {
+  const lines = target?.lines ?? [];
+  return across ? Math.max(0, ...lines.map(line => line.width)) : lines.reduce((sum, line) => sum + line.height, 0);
 };
 
 /**
- * How far the text is out of its place, and whether it would still be out if it were as short as what stood there before: then
- * something next to it grew and pushed it out, and shortening this one alone does not help.
+ * The text that is to be shortened. The issue has the line that is out of its place, and that is often not the text that takes
+ * the room: a longer one above pushed it there. So it is the changed text that grew most, among those in the same place.
  */
-function pushed(issue: ReviewIssue, target: TextTarget, before: TextTarget | undefined, page: { width: number; height: number }) {
-  if (!target.lines.length || !before?.lines.length) return false;
-  const place = issue.clippingBounds ?? { x: 0, y: 0, ...page };
-  const onPage = target.lines.filter(line => line.page === issue.page), further = target.lines.filter(line => line.page !== issue.page);
-  const down = Math.max(0, ...onPage.map(line => line.y + line.height - place.y - place.height)) + (issue.code === 'slide-page-count' ? further.reduce((sum, line) => sum + line.height, 0) : 0);
-  const across = Math.max(0, ...onPage.flatMap(line => [line.x + line.width - place.x - place.width, place.x - line.x]));
-  return size(target, 'height') - size(before, 'height') < down - 1 || size(target, 'width') - size(before, 'width') < across - 1;
+function tooLong(issue: ReviewIssue, saved: RenderArtifact, draft: RenderArtifact, values: DraftValue[]) {
+  const { bounds, clippingBounds: clip } = issue, changed = (draft.textTargets ?? []).filter(target => values.some(value => holds(target, value)));
+  const inBlock = changed.filter(target => target.blockId === issue.blockId);
+  const out = inBlock.find(target => target.lines.some(line => line.x === bounds?.x && line.y === bounds?.y)) ?? (inBlock.length === 1 ? inBlock[0] : undefined);
+  if (!bounds) return out;
+  const place = clip ?? { x: 0, y: 0, ...draft.pages[(issue.page ?? 1) - 1] };
+  const across = Math.max(bounds.x + bounds.width - place.x - place.width, place.x - bounds.x) > Math.max(0, bounds.y + bounds.height - place.y - place.height);
+  const flowed = issue.code === 'slide-page-count', slide = (id: string | undefined) => id && draft.blocks[id]?.slideId;
+  const near = changed.filter(target => target === out || slide(target.blockId) === slide(issue.blockId) && (flowed || target.lines.some(line => line.page === issue.page
+    && line.y < bounds.y + bounds.height && line.y > place.y - 1 && line.x > place.x - 1 && line.x < place.x + place.width)));
+  const grown = near.map(target => ({ target, by: size(target, across) - size(saved.textTargets?.find(item => item.id === target.id), across) })).filter(item => item.by > 0.5);
+  return grown.sort((a, b) => b.by - a.by)[0]?.target ?? out;
 }
 
 /** The sentence about the texts of a draft that do not fit, and the place of the first. The preview shows it, and Save refuses with it. */
@@ -32,42 +38,35 @@ export function draftMisfit(saved: RenderArtifact, draft: RenderArtifact, values
   const errors = (draft.issues ?? []).filter(issue => issue.severity === 'error').sort((a, b) => (a.page ?? 0) - (b.page ?? 0));
   if (!errors.length) return undefined;
   const unit = draft.format === 'presentation' ? 'slide' : 'page';
-  const found = new Map<DraftValue, { target: TextTarget; page: number }>();
-  let beside = false;
+  const found = new Map<DraftValue, { page: number; blockId: string; targetId: string }>();
   for (const issue of errors) {
-    const changed = (draft.textTargets ?? []).filter(target => target.blockId === issue.blockId && values.some(value => holds(target, value)));
-    // The issue has the box of the line that is out. A block of several texts whose line it is not leaves open which of them it is.
-    const target = changed.find(item => item.lines.some(line => line.x === issue.bounds?.x && line.y === issue.bounds?.y)) ?? (changed.length === 1 ? changed[0] : undefined);
-    const value = target && values.find(item => holds(target, item));
-    if (!target || !value) continue;
-    if (!found.has(value)) found.set(value, { target, page: issue.page ?? target.lines[0]?.page ?? 1 });
-    beside ||= pushed(issue, target, saved.textTargets?.find(item => item.id === target.id), draft.pages[(issue.page ?? 1) - 1]);
+    const target = tooLong(issue, saved, draft, values), value = target && values.find(item => holds(target, item));
+    if (value && !found.has(value)) found.set(value, { page: issue.page ?? target.lines[0]?.page ?? 1, blockId: target.blockId, targetId: target.id });
   }
-  const first = found.entries().next().value;
+  const [first] = found;
   if (!first) {
     const { page, blockId } = errors[0];
     return { message: `Something ${page ? `on ${unit} ${page} ` : ''}no longer fits. Shorten what you changed${page ? ' there' : ''}, then save.`, page: page ?? 1, blockId };
   }
-  const [value, { target, page }] = first;
-  const text = quotedText(value.after), several = found.size > 1;
-  const shorten = several ? `them${beside ? ' or the texts next to them' : ''}` : `it${beside ? ' or the text next to it' : ''}`;
-  return {
-    message: several ? `${found.size} texts do not fit their places. The first is ${text} on ${unit} ${page}. Shorten ${shorten}, then save.`
-      : `${text} does not fit its place on ${unit} ${page}. Shorten ${shorten}, then save.`,
-    page, blockId: target.blockId, targetId: target.id,
-  };
+  const text = quotedText(first[0].after), place = `on ${unit} ${first[1].page}`;
+  return { message: found.size > 1 ? `${found.size} texts do not fit their places. The first is ${text} ${place}. Shorten them, then save.` : `${text} does not fit its place ${place}. Shorten it, then save.`, ...first[1] };
 }
 
-/** A draft that gives no pages because a text was emptied that has to be there, such as a heading: which one, and where. */
-export function draftGap(saved: RenderArtifact, message: string, values: DraftValue[]): TextMisfit | undefined {
-  if (!/\bnonempty\b/.test(message)) return undefined;
-  const words = message.split(/[\s:]+/);
-  const empty = values.filter(value => !value.after.trim()).flatMap(value => (saved.textTargets ?? []).filter(target => holds(target, value)).map(target => ({ value, target })));
-  // The message names the block. The title of the whole document has none.
-  const found = empty.find(item => words.includes(item.target.blockId)) ?? empty.find(item => item.value.before.trim() === saved.meta.title.trim()) ?? empty.at(-1);
+/** A draft that gives no pages at all: a component refuses an empty text, such as a heading, or one too long to keep together. Which one, and where. */
+export function draftRefusal(saved: RenderArtifact, message: string, values: DraftValue[]): TextMisfit | undefined {
+  const places = values.flatMap(value => (saved.textTargets ?? []).filter(target => holds(target, value)).map(target => ({ value, target })));
+  const empty = /\bnonempty\b|\bneeds a short\b/.test(message) ? places.filter(({ value }) => !value.after.trim()) : [];
+  const long = /\btoo long\b|\bneeds a short\b/.test(message) ? places.sort((a, b) => b.value.after.length - a.value.after.length) : [];
+  // The message names the block, or the component it is a part of. The title of the whole document has none.
+  const words = message.split(/[\s:]+/), from = empty.length ? empty : long;
+  const named = (fits: (blockId: string, word: string) => boolean) => words.flatMap(word => from.filter(({ target }) => fits(target.blockId, word)))[0];
+  const found = named((id, word) => id === word) ?? named((id, word) => id.startsWith(`${word}-`)) ?? from.find(({ value }) => value.before.trim() === saved.meta.title.trim()) ?? from[0];
   if (!found) return undefined;
-  const page = found.target.lines[0]?.page ?? 1;
-  return { message: `The text that said ${quotedText(found.value.before)} on ${saved.format === 'presentation' ? 'slide' : 'page'} ${page} cannot be left empty. Type something there, then save.`, page, blockId: found.target.blockId, targetId: found.target.id };
+  const { value, target } = found, page = target.lines[0]?.page ?? 1, place = `on ${saved.format === 'presentation' ? 'slide' : 'page'} ${page}`;
+  return {
+    message: empty.length ? `The text that said ${quotedText(value.before)} ${place} cannot be left empty. Type something there, then save.` : `${quotedText(value.after)} does not fit its place ${place}. Shorten it, then save.`,
+    page, blockId: target.blockId, targetId: target.id,
+  };
 }
 
 /** Refuses a preview or a save. The page shows `misfit`; the message may be the renderer's own, for whoever else asks. */

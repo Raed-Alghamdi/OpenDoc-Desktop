@@ -10,7 +10,7 @@ import { documentEntry, renderOnce, validId } from './render';
 import { Conflict } from './comments';
 import { serializeSourceValue, textDigest, validateTextSyntax } from './text-source';
 import type { SourceOverride } from './source-overrides';
-import { draftGap, draftMisfit, MisfitError, type DraftValue } from './misfit';
+import { draftMisfit, draftRefusal, MisfitError, type DraftValue } from './misfit';
 import { folderMade, originOf, readOrigins, trashMade } from './document-made';
 
 type EditInput = TextEditInput | TextEditBatchInput;
@@ -155,8 +155,8 @@ export class TextEditService {
       const result = await renderOnce(this.root, id, 30_000, prepared.overrides, true);
       return { ...result, misfit: draftMisfit(saved, result.artifact, prepared.values) };
     } catch (error) {
-      const { message } = error as Error, gap = draftGap(saved, message, prepared.values);
-      throw gap ? new MisfitError(gap, message) : error;
+      const { message } = error as Error, misfit = draftRefusal(saved, message, prepared.values);
+      throw misfit ? new MisfitError(misfit, message) : error;
     }
   }
 

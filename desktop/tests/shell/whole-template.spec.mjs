@@ -40,11 +40,13 @@ test.describe.serial('a whole template by hand', () => {
     await place(target).click();
     await expect(editor()).toBeFocused();
     expect(await editor().evaluate(field => field.value.slice(field.selectionStart, field.selectionEnd))).toBe(target.text);
-    if (words.length > 200) await page.evaluate(value => document.execCommand('insertText', false, value), words); else await page.keyboard.type(words);
+    await page.keyboard.insertText(words);
     await page.keyboard.press('Escape');
     await expect(editor()).toHaveCount(0);
   };
-  const shown = (target, words) => expect(place(target)).toHaveAttribute('aria-label', new RegExp(words), slow);
+  /** Other words of the same length and nearly the same width, so that they fit where the template's did. */
+  const others = text => text.replace(/[a-z]/gi, letter => 'edsbatqnljivwhopgcrfumkyxzEDSBATQNLJIVWHOPGCRFUMKYXZ'['abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'.indexOf(letter)]);
+  const shown = (target, words) => expect(place(target)).toHaveAttribute('aria-label', new RegExp(words.replace(/[^\p{L}\p{N}]+/gu, '.*').slice(0, 60)), slow);
   const long = 'Words that somebody pasted here without looking at the room there is for them. '.repeat(12).trim();
 
   test.beforeAll(async () => {
@@ -70,8 +72,7 @@ test.describe.serial('a whole template by hand', () => {
     test.setTimeout(600_000);
     const all = await texts();
     expect(all.length).toBeGreaterThan(110);
-    // As long as what stood there, and different everywhere.
-    const words = all.map(({ text }, index) => `T${index} ${'own words here and there '.repeat(12)}`.slice(0, Math.max(5, text.length)).trim());
+    const words = all.map(({ text }) => others(text));
     let slide = 0;
     for (const [index, target] of all.entries()) {
       if (target.slide !== slide) { slide = target.slide; await go(slide); }
@@ -95,7 +96,7 @@ test.describe.serial('a whole template by hand', () => {
     const before = await source();
     await go(3);
     await type(claim, long);
-    const sentence = /^“Words that somebody pasted here without…” does not fit its place on slide 3\. Shorten it( or the text next to it)?, then save\.$/;
+    const sentence = '“Words that somebody pasted here without…” does not fit its place on slide 3. Shorten it, then save.';
     await expect(misfit().getByText(sentence)).toBeVisible(slow);
     await go(6);
     await type(later, 'Typed later');
@@ -112,7 +113,6 @@ test.describe.serial('a whole template by hand', () => {
     await misfit().getByRole('button', { name: 'Show' }).click();
     await expect(box()).toHaveValue('3');
     await expect(place(claim)).toBeFocused();
-    await page.keyboard.press('Enter');
     await page.getByRole('button', { name: 'Edit selected text' }).click();
     await expect(editor()).toHaveValue(long);
     await editor().fill('Short again');

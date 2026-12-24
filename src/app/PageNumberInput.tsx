@@ -52,8 +52,12 @@ export function PageNumberInput({
           }
           if (event.key === "Escape") {
             event.preventDefault();
+            // Let go first, so that what the field commits on the way out is overruled by the page being shown.
+            const input = event.currentTarget;
+            input.blur();
             setDraft(page);
             setTyping(false);
+            input.focus({ preventScroll: true });
           }
         }}
       />

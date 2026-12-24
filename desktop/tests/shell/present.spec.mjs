@@ -177,6 +177,12 @@ test.describe.serial('presenting', () => {
     await expect(page.locator('.page-thumb.active')).toBeInViewport();
     await goSlide(page, 1);
     await expect(page.locator('.page-thumb.active')).toBeInViewport();
+
+    // Escape gives up a number half typed: the field names the slide on screen again, not what was typed.
+    await input.fill('3');
+    await input.press('Escape');
+    await expect(input).toHaveValue('1');
+    await expect(input).toBeFocused();
   });
 
   test('the menu presents too, and Escape or the system\'s way out of full screen ends it at the slide shown', async () => {

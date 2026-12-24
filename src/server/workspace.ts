@@ -32,10 +32,16 @@ export class Workspace extends EventEmitter {
   private rewriting = new Map<string, number>();
   private rewriteTimer?: ReturnType<typeof setTimeout>;
   private contextWrites = Promise.resolve();
+  /** Looks at the folder that are going on. Each may end with a write of the context, so closing waits for them. */
+  private looking = 0;
   private closed = false;
   constructor(public root: string, public timeoutMs = 30_000, public graceMs = rewriteGraceMs) { super(); }
   list() { return [...this.states.values()].sort((a, b) => documentName(a).localeCompare(documentName(b))); }
   async discover() {
+    this.looking++;
+    try { return await this.look(); } finally { this.looking--; }
+  }
+  private async look() {
     const manifest = await readProjects(this.root);
     const entries = await readdir(resolve(this.root, 'documents'), { withFileTypes: true }).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
     const found = new Set<string>();
@@ -262,7 +268,7 @@ export class Workspace extends EventEmitter {
   }
   async close() {
     this.closed = true; clearTimeout(this.debounce); clearTimeout(this.rewriteTimer); this.pending.clear(); this.scheduled.clear();
-    while (this.running.size) await new Promise(r => setTimeout(r, 30));
+    while (this.running.size || this.looking) await new Promise(r => setTimeout(r, 30));
     await this.contextWrites;
     await Promise.all([...this.outputs.values()].flat().map(output => rm(output.directory, { recursive: true, force: true })));
     this.outputs.clear();

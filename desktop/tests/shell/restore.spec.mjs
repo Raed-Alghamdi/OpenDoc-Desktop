@@ -6,7 +6,7 @@ import { expect, test } from '@playwright/test';
 import { execFile } from 'node:child_process';
 import { lstat, mkdir, readFile, readdir, readlink, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createBackup, listBackups } from '../../src/main/workspace/backup.mjs';
+import { createBackup, listBackups, restoreBackup } from '../../src/main/workspace/backup.mjs';
 import { launchApp, nativeCalls, newProfile, newWorkspace, setNative, stubNative } from './support/app.mjs';
 import { isWorkspaceUrl, libraryReady, waitFor, waitForOpen } from './support/helpers.mjs';
 import { runtimeDir } from './support/paths.mjs';
@@ -205,5 +205,29 @@ test.describe('Restore…', () => {
     expect((await asked(app, 'Upgrade this workspace?')).length).toBe(1);
     expect(await files(root)).toEqual(then);
     expect((await listBackups(app.dataFolder)).map(item => item.manifest.kind)).toEqual(['upgrade']);
+  });
+
+  test('files edited after a restore was killed: the list undoes it, keeps them as a backup, and restoring that brings them back', async () => {
+    const root = await newWorkspace('Stopped');
+    ({ app } = await start({ 'Restore this backup?': 'Restore' }));
+    await addDocument(root, 'annual', 'Annual report');
+    const backup = await backUp(app, root, new Date(2026, 10, 12, 14, 2));
+    await addDocument(root, 'annual', arabic);
+    const before = await files(root);
+    const step = async ({ stage }) => { if (stage === 'finish' || stage.startsWith('rollback')) throw new Error('killed'); };
+    await expect(restoreBackup({ root, dataDir: app.dataFolder, name: backup.name, step })).rejects.toThrow();
+    await addDocument(root, 'annual', 'Written after the app stopped');
+    const edited = await files(root);
+    let list = await openBackups(app);
+    await expect(list.locator('.notice')).toContainText('changed after it stopped');
+    expect(await files(root)).toEqual(before);
+    const row = list.locator('li[data-backup]', { hasText: 'Files changed after a restore was interrupted' });
+    await expect(row).toHaveCount(1);
+    await shoot(list, 'real-list-kept-after-kill');
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes('backups')).setContentSize(640, 480));
+    await shoot(list, 'real-list-kept-after-kill-small');
+    await row.getByRole('button', { name: /^Restore/ }).click().catch(() => {});
+    await waitForOpen(root);
+    expect(await files(root)).toEqual(edited);
   });
 });

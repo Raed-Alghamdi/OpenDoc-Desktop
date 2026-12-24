@@ -408,7 +408,7 @@ async function keepLaterChanges({ root, journal, now = new Date() }) {
   return join(directory, name);
 }
 
-const keptWords = directory => directory ? ` Files that were changed after it stopped were kept first, as a backup of their own in ${directory}.` : '';
+const keptWords = directory => directory ? ' Files that were changed after it stopped were kept first: they are a backup of their own in Workspace Backups.' : '';
 
 /**
  * Undo a restore from its safety copy, exactly. It reads the state each path is in and does only what is still needed, so it

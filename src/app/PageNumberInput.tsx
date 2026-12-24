@@ -22,8 +22,9 @@ export function PageNumberInput({
   }, [page, typing]);
   // Whoever types a number means that one, not a digit more of the one shown (115 for 15). It stays selected while it follows the page.
   useEffect(() => {
-    if (typing || document.activeElement !== field.current) return;
-    const frame = requestAnimationFrame(() => field.current?.select());
+    if (typing) return;
+    // Asked at the last moment: selecting also takes the keyboard, and somebody may have gone on to something else by then.
+    const frame = requestAnimationFrame(() => { if (document.activeElement === field.current) field.current?.select(); });
     return () => cancelAnimationFrame(frame);
   }, [draft, typing]);
   function commit(value: number | null) {
@@ -53,7 +54,7 @@ export function PageNumberInput({
         onBlur={() => setTyping(false)}
         onFocus={(event) => event.currentTarget.select()}
         onMouseDown={(event) => {
-          // The press that gives the field the keyboard would also put the caret into the number, and take the selection away.
+          // Safari drops the selection as the button is let go, so the field takes the keyboard itself and the press ends here.
           if (event.button !== 0 || document.activeElement === event.currentTarget) return;
           event.preventDefault();
           event.currentTarget.focus({ preventScroll: true });

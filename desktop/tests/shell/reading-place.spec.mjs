@@ -115,6 +115,16 @@ test.describe.serial('the reading place', () => {
     await page.keyboard.press('Tab');
     await expect(box()).toBeFocused();
     await type(16);
+    // Whoever goes on to something else before the page has followed keeps the keyboard there.
+    await page.evaluate(async () => {
+      document.querySelector('.page-input input').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+      for (let turn = 0; turn < 20; turn++) await null; // the number has changed, and no frame was drawn yet
+      document.querySelector('.reader-scroll').focus();
+    });
+    await named(17);
+    await frames(page);
+    await expect(page.locator('.reader-scroll')).toBeFocused();
+    await box().click();
     // A second click is for the caret, to change one digit.
     await box().click();
     expect(await box().evaluate(field => field.selectionEnd - field.selectionStart)).toBe(0);

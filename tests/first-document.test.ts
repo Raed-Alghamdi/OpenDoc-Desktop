@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chooseFirstDocument, examplesNote, firstDocumentChoice, firstDocumentShown, starterDocuments } from '../src/app/firstDocument';
+import { chooseFirstDocument, examplesNote, firstDocumentChoice, firstDocumentShown, starterDocuments } from '../src/app/firstDocumentChoice';
 
 const base = { documentIds: ['welcome', 'welcome-presentation'], waiting: false, choice: null, asked: null, loaded: true, readOnly: false } as const;
 

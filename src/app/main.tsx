@@ -26,7 +26,7 @@ import { startFillingIn } from "./fillIn";
 import { AddPicturesHost, AddPicturesMenuItem } from "./AddPictures";
 import { PendingHandoffs } from "./PendingHandoffs";
 import { FirstDocument } from "./FirstDocument";
-import { askForFirstDocument, useFirstDocument } from "./firstDocument";
+import { askForFirstDocument, useFirstDocument } from "./firstDocumentChoice";
 import { useWorkNotices } from "./useWorkNotices";
 import { dismissHandoff, filteredHandoffs, ignoreDocument, pendingHandoffs, reconcileHandoffs, recordHandoff, savePendingHandoffs, subscribePendingHandoffs, visibleHandoffs, type HandoffFilters } from "./pendingHandoffStore";
 import { ProjectDialog, MoveDocumentDialog } from "./ProjectDialogs";

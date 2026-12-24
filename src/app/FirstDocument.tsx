@@ -5,7 +5,7 @@ import type { FillPreset } from './FillTemplateDialog';
 import type { TemplateItem } from '../shared/templates';
 import { textLang } from '../shared/language';
 import { desktopBridge } from './desktopBridge';
-import { chooseFirstDocument, takeFocusRequest } from './firstDocument';
+import { chooseFirstDocument, takeFocusRequest } from './firstDocumentChoice';
 import type { DocumentFormat } from '../shared/types';
 import { Button, IconButton } from './ui';
 import { Icon } from './ui/Icon';

@@ -680,6 +680,8 @@ Where the install updates itself, the Help menu (the app menu on macOS) also has
 
 **Connect AI Apps…** (see [AI apps](#ai-apps)) is the last item of the Help menu. On macOS it sits in the app menu after **Install Command-Line Tool…**.
 
+A right click in a text field offers Cut, Copy, Paste and Select All, and on selected words, Copy.
+
 ## Report a problem
 
 **Help > Report a Problem…**, and **Report this problem…** on the screen that shows when OpenDoc stopped, ask first, then open a new report on this project's GitHub page in your browser. Nothing is sent until you submit it there, and you need a GitHub account.

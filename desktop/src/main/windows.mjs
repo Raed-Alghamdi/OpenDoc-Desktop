@@ -1,8 +1,9 @@
 // Windows: their security settings, the rules every page in them obeys, the guard for unsaved text edits and the
 // remembered size and position of the workspace window.
-import { BrowserWindow, app, dialog, nativeTheme, screen } from 'electron';
+import { BrowserWindow, Menu, app, dialog, nativeTheme, screen } from 'electron';
 import { fileURLToPath } from 'node:url';
 import { backgroundFor } from './appearance.mjs';
+import { contextTemplate } from './context-menu.mjs';
 import { displayName } from './identity.mjs';
 import { classifyNavigation, classifyWindowOpen, isPdfViewerFrame, originOf } from './policy.mjs';
 import { openExternal } from './session-policy.mjs';
@@ -60,6 +61,11 @@ export function secureWebPreferences(extra = {}) {
 export function guardAllContents(allowedOrigins) {
   app.on('web-contents-created', (_event, contents) => {
     contents.on('will-attach-webview', event => event.preventDefault());
+    // Not sent for a page that handles the right click itself, as the presenter does.
+    contents.on('context-menu', (_event, params) => {
+      const template = contextTemplate(params);
+      if (template.length) Menu.buildFromTemplate(template).popup({ window: BrowserWindow.fromWebContents(contents) ?? undefined });
+    });
 
     const navigation = (event, url) => {
       const verdict = classifyNavigation(url, allowedOrigins(), contents.getURL());

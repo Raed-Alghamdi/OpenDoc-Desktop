@@ -10,7 +10,7 @@ import { atomicWrite } from './files';
  * each mount and ext4 gives a freed one to the next folder. A file system that does not know the time says 0: then nothing.
  *
  * Another time alone does not make it another document: git, a sync program and a copy put the same one into a new folder. The
- * earlier one is another document when it is in Trash, or when OpenDoc made the later folder for a new one (`noteOrigin`).
+ * earlier one is another document when it is in Trash, or when OpenDoc has made a folder for a new one since (`noteOrigin`).
  */
 export const madeTime = (birthtimeMs: number) => birthtimeMs > 0 ? Math.round(birthtimeMs) : undefined;
 export const madeOf = (folder: string) => stat(folder).then(info => madeTime(info.birthtimeMs), () => undefined);

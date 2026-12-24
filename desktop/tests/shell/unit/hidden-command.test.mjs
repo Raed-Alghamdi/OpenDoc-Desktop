@@ -53,7 +53,7 @@ test('an old AppImage launcher of this app before the package\'s command is what
   assert.deepEqual(status, { state: 'other', path: old, kind: 'app-launcher', target: gone, targetMissing: true });
   const notice = hiddenNotice(status, { install: pc.install, home: pc.home });
   assert.match(notice.detail, /~\/\.local\/bin\/opendoc\n/);
-  assert.match(notice.detail, /older OpenDoc Desktop launcher for ~\/Applications\/opendoc-desktop-0\.5\.0\.AppImage, which is no longer there/);
+  assert.match(notice.detail, /another OpenDoc Desktop launcher for ~\/Applications\/opendoc-desktop-0\.5\.0\.AppImage, which is no longer there/);
   assert.match(notice.detail, /Remove or rename that file.*does not change or delete it/);
   await program(gone, 'x');
   assert.equal((await pc.check()).targetMissing, false);

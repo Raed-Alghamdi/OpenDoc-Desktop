@@ -123,8 +123,8 @@ export function hiddenNotice(status, { install, home }) {
   const short = path => path?.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
   const what = {
     'app-launcher': status.target
-      ? `It is an older OpenDoc Desktop launcher for ${short(status.target)}${status.targetMissing ? ', which is no longer there' : ''}.`
-      : 'It is an older OpenDoc Desktop launcher.',
+      ? `It is another OpenDoc Desktop launcher for ${short(status.target)}${status.targetMissing ? ', which is no longer there' : ''}.`
+      : 'It is another OpenDoc Desktop launcher.',
     'package-launcher': 'It is the command of another OpenDoc Desktop, installed as a system package.',
     npm: `It is the npm package ${status.name}${status.version ? ` ${status.version}` : ''}.`,
     mise: 'It was made by mise, a tool that manages program versions.',

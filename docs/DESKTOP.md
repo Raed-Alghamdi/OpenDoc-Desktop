@@ -55,7 +55,7 @@ Every release also holds `latest-linux.yml` and `latest-mac.yml`: the update inf
 
 ### AppImage
 
-An AppImage needs FUSE 2. On Ubuntu 24.04: `sudo apt install libfuse2t64`. The `opendoc` command also uses `setpriv` (part of util-linux, present on most systems).
+The AppImage needs nothing installed first on a normal desktop. It uses the system's `fusermount3` or `fusermount`; if a minimal system has neither, install the package `fuse3`. The `opendoc` command also uses `setpriv` (part of util-linux, present on most systems).
 
 1. Put the file where you can write to its folder, and keep it there. The name has no version in it, so an update replaces the file in place when you quit the app.
 2. Make it executable and start it:

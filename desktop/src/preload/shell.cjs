@@ -28,6 +28,8 @@ if (location.protocol === 'app:' && location.host === 'shell') {
     backups: call('backups'),
     revealBackup: call('backup-reveal'),
     deleteBackup: call('backup-delete'),
+    restoreBackup: call('backup-restore'),
+    restoreState: call('backup-restore-state'),
     pendingPack: call('pending-pack'),
     aiAppsOverview: call('ai-apps-overview'),
     aiAppsApp: call('ai-apps-app'),

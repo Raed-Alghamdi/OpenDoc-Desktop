@@ -264,7 +264,7 @@ An upgrade does this, in order:
 If all pass, the workspace opens and a message says where the backup is. If a document fails, you see which, and can choose:
 
 - **Copy prompt for your agent**, to fix it under the new version;
-- **Restore backup**: the workspace goes back to how it was and opens read-only.
+- **Restore backup**: the workspace goes back to how it was and opens read-only, as in [Restoring a backup](#restoring-a-backup).
 
 ### Backups
 
@@ -275,12 +275,25 @@ Backups are in the data folder:
 
 A backup holds everything except `node_modules`, `.opendoc`, `output` and the metadata of version control and file sync. The app never deletes a backup by itself.
 
-File > Workspace Backups... lists them with their sizes, **Reveal** and **Delete** (to the trash, after a question).
+**File > Workspace Backups…** lists them by workspace, newest first, with the date, the OpenDoc version and the size. Each has **Restore…**, **Show files** and **Delete** (to the trash, after a question). A backup that is damaged, incomplete or in a newer format than the app knows says so and has no Restore.
 
-To go back to a backup outside an upgrade:
+### Restoring a backup
 
-1. Choose **Reveal** for it.
-2. Copy the files in its `workspace` folder over the workspace folder.
+**Restore…** asks once, and names what happens to your files: which documents change, which leave the workspace and which come back. If nothing differs, it says so and does nothing. Then:
+
+1. The workspace closes, if it is open here. With unsaved text edits you are asked first; **Stay** stops the restore.
+2. The app checks that nothing else is working on the folder. If OpenDoc is running for it in a browser, you can stop it from the same message.
+3. A copy of every file that is about to change or leave is made. It is a backup in the list, and restoring it undoes the restore, including taking away what the restore added.
+4. The files are put back and the workspace opens again. A message says where the copy is, with **Show**.
+
+A restore is all or nothing. If a file cannot be written, the disk is full or the app is stopped part way, the files go back to how they were; the next start says which happened. A file that you or an agent changed after the app stopped is kept first, as a backup of its own in the same list, so undoing does not lose it.
+
+What a restore does not touch: `node_modules`, `output` (your exports), version control and sync data, and `.opendoc`, so the documents in the workspace's trash stay there.
+
+- **An older OpenDoc.** A backup from before an upgrade puts the workspace back on the older version. It opens read-only, and it is never upgraded by itself, also with "upgrade without asking" on: the next time you open it, you are asked.
+- **The folder is gone.** Restore can create it again at the same place, or in another new or empty folder that you choose.
+- **The folder holds something else** (another workspace, or other files), or the workspace is on a newer OpenDoc than the app: nothing is written, and the list says why.
+- **A copy made before a restore** holds only the files that restore changed. It is put back over the rest, and it cannot create a missing folder.
 
 ### Mixed devices
 
@@ -678,6 +691,7 @@ What the files hold:
 - `window-state.json`: size, position and maximised state of the workspace window. A saved position off every connected display is dropped.
 - `logs/workspace-<id>.log`: what the service printed, and when the app started and restarted it. The crash screen and the Help menu link to it.
 - `backups/`: one folder per upgrade or restore (see [Backups](#backups)).
+- In a workspace: `.opendoc/workspace-id` (written at its first backup, so that a restore can tell it from another workspace in the same folder) and, after a restore until the workspace is on the app's version again, `.opendoc/restored.json`.
 - `runtime/`: an AppImage's runtime copies and the `current` link. Packages and macOS make none.
 - `integrations/` and `integrations.json`: the stable copy of the plugin files, and the record of what the AI apps screen connected (see [AI apps](#ai-apps)).
 

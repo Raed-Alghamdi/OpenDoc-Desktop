@@ -643,14 +643,14 @@ test.describe.serial('upgrade', () => {
       await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.find(item => item.label === 'File').submenu.items.find(item => item.label === 'Workspace Backups…').click());
       await waitFor(() => windowAt(app, 'backups.html'), { what: 'the backups window' });
       const list = windowAt(app, 'backups.html');
-      await expect(list.locator('tr[data-backup]')).toHaveCount(2);
-      const row = list.locator(`tr[data-backup="${name}"]`);
-      await expect(row).toContainText(await realpath(one));
-      await expect(row).toContainText('0.5.0 to 0.6.1');
-      await row.getByRole('button', { name: 'Reveal' }).click();
+      await expect(list.locator('li[data-backup]')).toHaveCount(2);
+      const row = list.locator(`li[data-backup="${name}"]`);
+      await expect(list.locator('.backup-group', { has: row })).toContainText(await realpath(one)); // the folder heads its group
+      await expect(row).toContainText('OpenDoc 0.5 · Before an upgrade to OpenDoc 0.6');
+      await row.getByRole('button', { name: /^Show files/ }).click();
       await waitFor(async () => (await nativeCalls(app)).folders.includes(join(backups, name)), { what: 'Reveal' });
       await row.getByRole('button', { name: /Delete/ }).click();
-      await expect(list.locator('tr[data-backup]')).toHaveCount(1);
+      await expect(list.locator('li[data-backup]')).toHaveCount(1);
       const [confirm] = await asked(app, 'Delete this backup?');
       expect(confirm.buttons).toEqual(['Move to trash', 'Cancel']);
       expect((await nativeCalls(app)).trashed).toContain(join(backups, name));

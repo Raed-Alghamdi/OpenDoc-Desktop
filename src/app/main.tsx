@@ -23,6 +23,7 @@ import "./edit-workbench.css";
 import { CreateDocumentDialog, type CreatePreset } from "./CreateDocumentDialog";
 import { FillTemplateDialog, type FillPreset } from "./FillTemplateDialog";
 import { startFillingIn } from "./fillIn";
+import { AddPicturesHost, AddPicturesMenuItem } from "./AddPictures";
 import { PendingHandoffs } from "./PendingHandoffs";
 import { useWorkNotices } from "./useWorkNotices";
 import { dismissHandoff, filteredHandoffs, ignoreDocument, pendingHandoffs, reconcileHandoffs, recordHandoff, savePendingHandoffs, subscribePendingHandoffs, visibleHandoffs, type HandoffFilters } from "./pendingHandoffStore";
@@ -79,6 +80,12 @@ function route() {
     : { view: "library", id: "", query };
 }
 const go = (hash: string) => { location.hash = hash; };
+/** Where dropped pictures are taken, and for which document: the reader's own, or the one the Media page is narrowed to. */
+function pictureView(current: ReturnType<typeof route>, openDocument: string | undefined, readOnly: ReadOnlyState | null) {
+  const media = current.view === "assets" && (current.id === "media" || current.id.startsWith("media/"));
+  const documentId = current.view === "document" ? openDocument : media ? current.id.split("/")[1] || new URLSearchParams(current.query).get("document") || undefined : undefined;
+  return { drops: !readOnly && (media || Boolean(current.view === "document" && openDocument)), documentId, reading: current.view === "document" };
+}
 
 function App() {
   const { appearance, changeAppearance } = useAppearance();
@@ -385,7 +392,7 @@ function App() {
           <IconButton label={`Back to ${backLabel}`} className="reader-back" render={<a href={`#${backHash}`} />} nativeButton={false}><Icon name="left" size={17} /></IconButton>
           <div className="reader-document"><a href={project ? `#project/${project.id}` : "#library"} title={project?.name ?? "Documents"} dir="auto" lang={project && textLang(project.name)}>{project?.name ?? "Documents"}</a><span className="reader-context-separator" aria-hidden="true">/</span><h1 className="reader-document-title" title={documentName(active)} dir="auto" lang={textLang(documentName(active), activeSummary?.language)}>{documentName(active)}</h1><StatusBadge status={itemStatus(tagState.manifest, active.id)} className="reader-status" /></div>
         </>}
-        options={<DocumentMenuItems document={active} onAction={onDocumentAction} disabled={!connected || duplicating} exports={false} />}
+        options={<>{!readOnly && <AddPicturesMenuItem documentId={active.id} connected={connected} />}<DocumentMenuItems document={active} onAction={onDocumentAction} disabled={!connected || duplicating} exports={false} /></>}
         appMenu={<AppMenu appearance={appearance} onAppearanceChange={changeAppearance} />}
       /> : <div className="empty-state"><h1>{loaded ? "Document not found" : error ? "Workspace unavailable" : "Loading document…"}</h1><p>{loaded ? "Its source may have been moved or removed from this workspace." : "Opening your local workspace."}</p><Button onClick={() => go("library")}>Back to documents</Button></div>
         : current.view === "project" ? project ? <ProjectDocuments key={project.id} project={project} documents={projectDocuments} tags={tagState} loaded={loaded} view={documentView} onViewChange={changeDocumentView} onCreate={() => createDocument()} onCreatePresentation={() => createDocument('presentation')} pending={pendingFor({ projectId: project.id })} onSettings={() => setProjectDialog({ project })} onAction={onDocumentAction} disabled={!connected || duplicating} /> : <div className="empty-state"><h1>{loaded ? "Project not found" : "Loading project…"}</h1><p>{loaded ? "It may have been removed. Your other projects are still available." : "Opening your local workspace."}</p><Button onClick={() => go("library")}>Back to documents</Button></div>
@@ -408,6 +415,7 @@ function App() {
         ignoreDocument(id); startFillingIn(id);
         await refresh(); go(`document/${id}`);
       }} />
+    <AddPicturesHost documents={documents} connected={connected} {...pictureView(current, activeId, readOnly)} />
     <ProjectDialog themes={themes} themeFolders={themeOrganization.manifest} open={Boolean(projectDialog)} project={projectDialog?.project ?? null} documentCount={documents.filter(document => document.projectId === projectDialog?.project?.id).length} connected={connected} onOpenChange={open => { if (!open) setProjectDialog(null); }} onSaved={saved => {
       setManifest(previous => ({ ...previous, projects: previous.projects.some(project => project.id === saved.id) ? previous.projects.map(project => project.id === saved.id ? saved : project) : [...previous.projects, saved] }));
       go(`project/${saved.id}`); void refresh();

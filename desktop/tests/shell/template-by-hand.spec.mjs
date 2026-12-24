@@ -190,10 +190,9 @@ test('a read-only workspace does not offer it', async () => {
     const page = await app.firstWindow();
     await expect(page.locator('.read-only-banner')).toBeVisible(slow);
     await page.evaluate(() => { location.hash = 'templates/executive-brief'; });
-    await expect(page.getByRole('button', { name: 'Use with your agent' })).toBeVisible(slow);
-    await expect(page.getByRole('button', { name: /ill it in yourself/ })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Use with your agent' }).click();
-    await expect(page.getByRole('dialog', { name: 'Create with your agent' })).toBeVisible();
+    // The page is whole, and offers neither way of starting a document.
+    await expect(page.getByRole('heading', { name: 'The page structure' })).toBeVisible(slow);
+    await expect(page.getByRole('button', { name: 'Use with your agent' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /ill it in yourself/ })).toHaveCount(0);
   } finally { await app.close().catch(() => {}); }
 

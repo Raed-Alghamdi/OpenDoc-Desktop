@@ -248,7 +248,7 @@ A workspace's OpenDoc version is the `opendoc` pin in its `package.json` (`npm:@
 
 ### Read-only
 
-Read-only means a banner at the top, and no edits: documents, themes, templates, assets, comments, history and the pin cannot be changed. You can still read, preview and export.
+Read-only means a banner at the top, and no edits: documents, themes, templates, assets, comments, history and the pin cannot be changed. You can still read, search, present, preview and export. The buttons and menu items that would start something new, or send your agent to work here, are not offered. An agent you start yourself is told no by the `opendoc` command, but nothing stops it from editing a file.
 
 The `opendoc` command applies the same table: where the app would upgrade, it says "open this workspace in opendoc-desktop to upgrade it" and never tells you to run `npm install`.
 
@@ -273,7 +273,7 @@ Backups are in the data folder:
 - Linux: `~/.local/share/opendoc-desktop/backups/<workspace>-<date and time>/`
 - macOS: `~/Library/Application Support/opendoc-desktop/backups/`
 
-A backup holds everything except `node_modules`, `.opendoc`, `output` and the metadata of version control and file sync. The app never deletes a backup by itself.
+A backup holds everything except `node_modules`, `.opendoc`, `output` and the metadata of version control and file sync. A link is kept as a link: what it points to outside the workspace is not in the backup. The app never deletes a backup by itself.
 
 **File > Workspace Backups…** lists them by workspace, newest first, with the date, the OpenDoc version and the size. Each has **Restore…**, **Show files** and **Delete** (to the trash, after a question). A backup that is damaged, incomplete or in a newer format than the app knows says so and has no Restore.
 

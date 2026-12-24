@@ -52,8 +52,8 @@ export const shortcutGroups: readonly { title: string; shortcuts: readonly Short
   {
     title: 'Library',
     shortcuts: [
-      { label: 'Create, on Documents, Presentations or a project', keys: ['Alt+N'] },
-      { label: 'Copy the prompt, in Create', keys: ['CmdOrCtrl+Enter'] },
+      { label: 'Create, on Documents, Presentations or a project', keys: ['Alt+N'], write: true },
+      { label: 'Copy the prompt, in Create', keys: ['CmdOrCtrl+Enter'], write: true },
       { label: 'Add the typed tag, in Details', keys: ['Enter', ','], write: true },
     ],
   },

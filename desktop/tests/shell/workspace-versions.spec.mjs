@@ -371,6 +371,27 @@ test.describe.serial('read-only rows open read-only for real', () => {
     await lock.unchanged();
   });
 
+  test('a read-only window offers nothing that starts a change, and still reads, presents and exports', async () => {
+    const page = workspaceWindow(app);
+    const menu = id => app.evaluate(({ Menu }, name) => Menu.getApplicationMenu().getMenuItemById(name).enabled, id);
+    const show = async (hash, heading) => { await page.evaluate(value => { location.hash = value; }, hash); await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible({ timeout: 60_000 }); };
+    const offers = page.getByRole('button', { name: /^(Create|Add (logo|fonts)|Adapt|Use this template)/ });
+    await expect.poll(() => menu('page:search'), { timeout: 60_000 }).toBe(true);
+    expect([await menu('page:new-document'), await menu('page:new-presentation')]).toEqual([false, false]);
+    for (const [hash, heading] of [['#library', 'Documents'], ['#presentations', 'Presentations'], ['#templates', 'Templates'], ['#themes', 'Themes'], ['#assets', 'Media & Assets'], ['#project/getting-started', 'Getting started']]) {
+      await show(hash, heading);
+      await expect(offers).toHaveCount(0);
+    }
+    await page.keyboard.press('Alt+n');
+    await page.waitForTimeout(500);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.locator('.document-card-link').first().click();
+    await expect(page.getByRole('button', { name: /^Export / })).toBeEnabled({ timeout: 60_000 });
+    await expect.poll(() => menu('page:export'), { timeout: 60_000 }).toBe(true);
+    await expect(page.getByRole('button', { name: 'Edit selected text' })).toHaveCount(0);
+    await show('#library', 'Documents');
+  });
+
   test('a newer minor opens read-only with its own message; the service is read-only again after a restart of the host', async () => {
     const workspace = await newWorkspace('ro-minor');
     await setPin(workspace, '0.7.0');

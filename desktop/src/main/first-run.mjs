@@ -1,13 +1,18 @@
 // The first workspace: the folder offered before the user has any, and creating a workspace so that giving up leaves
 // nothing behind. No Electron, so the unit tests run all of it.
-import { lstat, mkdir, mkdtemp, readdir, rename, rm, rmdir, stat } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, rmdir, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import { readPin } from './workspace/versions.mjs';
 
 /** What OpenDoc's own setup calls a workspace in Documents (src/cli/init.ts). */
 export const defaultName = 'My OpenDoc';
 const holdingPrefix = '.opendoc-new-'; // where a workspace is built, inside the folder it is for
 
-const holdsWorkspace = async path => { try { return (await stat(join(path, '.opendoc', 'workspace.json'))).isFile(); } catch { return false; } };
+/** A workspace of this computer, or one that came from another (synced, copied) and has no marker here yet. */
+async function holdsWorkspace(path) {
+  try { if ((await stat(join(path, '.opendoc', 'workspace.json'))).isFile()) return true; } catch { /* no marker */ }
+  try { return readPin(JSON.parse(await readFile(join(path, 'package.json'), 'utf8'))).ok; } catch { return false; }
+}
 
 /** A folder `opendoc init` would take: not there yet, or empty. What an interrupted creation left does not count. */
 async function isFree(path) {
@@ -19,16 +24,25 @@ async function isFree(path) {
 
 /**
  * The folder to create a workspace in, inside `parent`: "My OpenDoc", or the next free "My OpenDoc 2", "My OpenDoc 3"…
- * `existing` is the workspace that has the plain name already, so it can be opened instead.
+ * `existing` is the workspace that has the plain name already, so it can be opened instead. `alsoIn` is one more folder to
+ * look in for it: OpenDoc's own setup says "Documents" whatever the system calls that folder.
  */
-export async function freeFolder(parent) {
+export async function freeFolder(parent, { alsoIn } = {}) {
   const first = join(parent, defaultName);
-  const existing = await holdsWorkspace(first) ? first : undefined;
+  let existing;
+  for (const path of [first, ...(alsoIn ? [join(alsoIn, defaultName)] : [])]) if (!existing && await holdsWorkspace(path)) existing = path;
   for (let number = 1; number < 1000; number++) {
     const path = number === 1 ? first : join(parent, `${defaultName} ${number}`);
     if (await isFree(path)) return { path, ...(existing ? { existing } : {}) };
   }
   return { path: first, ...(existing ? { existing } : {}) };
+}
+
+/** `freeFolder` for the welcome, which must not wait for a disk that does not answer (a synced or network Documents). */
+export async function suggestFolder(parent, { alsoIn, wait = 2000 } = {}) {
+  let timer;
+  const late = new Promise(accept => { timer = setTimeout(accept, wait, { path: join(parent, defaultName) }); });
+  try { return await Promise.race([freeFolder(parent, { alsoIn }), late]); } finally { clearTimeout(timer); }
 }
 
 /** What a folder the user picked means: itself when it is empty, a new folder inside it when it is not. */
@@ -64,7 +78,12 @@ export async function createFolderWorkspace({ target, run, signal }) {
     if (signal?.aborted) return { canceled: true };
     const named = text => text.replaceAll(into, target);
     if (result.code !== 0) return { ...result, stdout: named(result.stdout), stderr: named(result.stderr) };
-    for (const entry of await readdir(into)) await rename(join(into, entry), join(target, entry));
+    const entries = await readdir(into);
+    // `rename` replaces a file without a word, and the folder can be seen while it is made: a sync, or the user, may have used it.
+    const there = new Set(await readdir(target));
+    const clash = entries.find(entry => there.has(entry));
+    if (clash) return { ...result, code: 1, stderr: `“${clash}” was put into ${target} while the workspace was being made, so it was left as it is and no workspace was made there. Try again.` };
+    for (const entry of entries) await rename(join(into, entry), join(target, entry));
     done = true;
     return result;
   } finally {

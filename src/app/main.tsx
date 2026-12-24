@@ -378,7 +378,7 @@ function App() {
   usePageCommand('get-started', () => { askForFirstDocument(documents); go('library'); }, loaded && connected && !readOnly);
   // Each page passes its own format choice and filters, so the cards narrow with the documents.
   const pendingFor = (scope: { projectId: string } | { format: DocumentFormat }) => (filters: HandoffFilters) => <>
-    {'format' in scope && <FirstDocument shown={firstDocument.shown && (firstDocument.asked || !filters.narrowed)} format={scope.format} connected={connected} onDescribe={() => createDocument(scope.format)} onFill={fillTemplate} onTemplates={() => go('templates')} />}
+    {'format' in scope && <FirstDocument shown={firstDocument.shown && (firstDocument.asked || !filters.narrowed)} examples={firstDocument.examples} format={scope.format} connected={connected} onDescribe={() => createDocument(scope.format)} onFill={fillTemplate} onTemplates={() => go('templates')} />}
     <PendingHandoffs handoffs={filteredHandoffs(visibleHandoffs(handoffs, handoffDocuments, scope), handoffDocuments, filters)} documents={documents} now={handoffClock} showProject={!('projectId' in scope)} />
   </>;
   return <TagsProvider value={tagContext}><div className={`app ${current.view === "document" ? "reading" : ""}`}>

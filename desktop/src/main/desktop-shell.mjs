@@ -11,7 +11,7 @@ import { registerAgentCalls } from './agent-launch.mjs';
 import { AiApps, integrationOptions, refreshProblem } from './ai-apps.mjs';
 import { CommandLineTool } from './command-line-tool.mjs';
 import { aiAppsOffered, createConfig, forgetLastWorkspace, forgetWorkspace, markAiAppsOffered, rememberWorkspace, setUpgradeWithoutAsking, startingWorkspace, upgradesWithoutAsking } from './config.mjs';
-import { createFolderWorkspace, freeFolder, proposeFolder } from './first-run.mjs';
+import { createFolderWorkspace, proposeFolder, suggestFolder } from './first-run.mjs';
 import { clearStaleDesktopRecord, removeDesktopRecord, writeDesktopRecord } from './desktop-record.mjs';
 import { appVersion, environment, serviceOrigin } from './identity.mjs';
 import { acquireWorkspaceLock, clearStaleWorkspaceLock, WorkspaceLockError } from './lock.mjs';
@@ -220,11 +220,13 @@ export class DesktopShell {
     this.stopped = true;
     await this.restore.settled(); // Files that are being put back are not left half way.
     this.creating?.abort.abort(); // a workspace that is half made leaves nothing behind
-    await this.creating?.task.catch(() => {});
     const opening = this.opening;
+    opening?.abort.abort(); // the new workspace may be opening already, and `creating.task` waits for that
+    const patience = new Promise(accept => setTimeout(accept, 8000));
+    // Giving up on a half-made one has to finish; an opening that hangs is waited for as long as any other, no longer.
+    await (opening ? Promise.race([this.creating?.task.catch(() => {}), patience]) : this.creating?.task.catch(() => {}));
     if (opening) {
-      opening.abort.abort();
-      await Promise.race([this.openTask?.catch(() => {}), new Promise(accept => setTimeout(accept, 8000))]);
+      await Promise.race([this.openTask?.catch(() => {}), patience]);
       await opening.lock?.release().catch(() => {}); // Still held when the open was stuck on a question for the user
     }
     await this.leaving?.catch(() => {}); // A quit right behind Close Workspace: its service is still being stopped
@@ -947,7 +949,7 @@ export class DesktopShell {
     handle('open', path => this.openWorkspace(String(path)));
     handle('create', path => this.createWorkspace(String(path)));
     handle('cancel-create', () => { this.creating?.abort.abort(); return { ok: true, quiet: true }; });
-    handle('suggest-folder', () => freeFolder(this.#documentsFolder()));
+    handle('suggest-folder', () => suggestFolder(this.#documentsFolder(), { alsoIn: join(app.getPath('home'), 'Documents') }));
     handle('change-folder', async () => {
       const choice = await ask('showOpenDialog', this.#parent(), { title: 'Choose where to keep your documents', buttonLabel: 'Choose', defaultPath: this.#documentsFolder(), properties: ['openDirectory', 'createDirectory'] });
       return choice.canceled || !choice.filePaths[0] ? { canceled: true } : proposeFolder(choice.filePaths[0]);

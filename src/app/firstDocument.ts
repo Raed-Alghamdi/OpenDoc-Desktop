@@ -11,6 +11,12 @@ const storageKey = 'opendoc:first-document';
 /** 'closed' by the user, or over because one was 'made'. */
 export type FirstDocumentChoice = 'closed' | 'made';
 
+/** What the card says about the documents a new workspace came with. Nothing when they are gone. */
+export function examplesNote(documentIds: readonly string[]) {
+  const here = starterDocuments.filter(id => documentIds.includes(id)).length;
+  return here === 0 ? '' : here === 1 ? 'The welcome file is an example.' : 'The two welcome files are examples.';
+}
+
 export function firstDocumentShown({ documentIds, waiting, choice, asked, loaded, readOnly }: {
   documentIds: readonly string[];
   /** The agent is at work on something: its waiting card has the place. */
@@ -66,5 +72,5 @@ export function useFirstDocument({ documents, handoffs, loaded, readOnly, rememb
   const made = loaded && ids.some(id => !starterDocuments.includes(id));
   useEffect(() => { if (remember && made && !firstDocumentChoice()) chooseFirstDocument('made'); }, [remember, made]);
   const known = new Set(ids);
-  return { shown: firstDocumentShown({ documentIds: ids, waiting: handoffs.some(handoff => !handoff.documentId && belongsHere(handoff, known)), choice, asked: again, loaded, readOnly }), asked: again !== null };
+  return { examples: examplesNote(ids), shown: firstDocumentShown({ documentIds: ids, waiting: handoffs.some(handoff => !handoff.documentId && belongsHere(handoff, known)), choice, asked: again, loaded, readOnly }), asked: again !== null };
 }

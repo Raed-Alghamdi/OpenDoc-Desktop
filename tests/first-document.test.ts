@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chooseFirstDocument, firstDocumentChoice, firstDocumentShown, starterDocuments } from '../src/app/firstDocument';
+import { chooseFirstDocument, examplesNote, firstDocumentChoice, firstDocumentShown, starterDocuments } from '../src/app/firstDocument';
 
 const base = { documentIds: ['welcome', 'welcome-presentation'], waiting: false, choice: null, asked: null, loaded: true, readOnly: false } as const;
 
@@ -31,4 +31,10 @@ test('the starter documents are the ones a new workspace is packed with', async 
   const { readFile } = await import('node:fs/promises');
   const pack = await readFile(new URL('../scripts/pack.mjs', import.meta.url), 'utf8');
   assert.ok(pack.includes(`const documentIds = [${starterDocuments.map(id => `'${id}'`).join(', ')}];`));
+});
+
+test('the card names as examples only the welcome files that are still there', () => {
+  assert.equal(examplesNote(['welcome', 'welcome-presentation', 'report']), 'The two welcome files are examples.');
+  assert.equal(examplesNote(['welcome-presentation']), 'The welcome file is an example.');
+  assert.equal(examplesNote([]), '');
 });

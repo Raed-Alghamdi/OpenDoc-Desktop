@@ -89,3 +89,32 @@ test('a folder that is not empty is left to init, which says why; what an interr
   await createFolderWorkspace({ target: left, run: init });
   assert.deepEqual((await readdir(left)).sort(), ['.claude', 'package.json']);
 });
+
+test('a workspace that came from another device, without its marker yet, is offered to be opened, not built beside or inside', async () => {
+  const parent = await scratch();
+  const synced = join(parent, 'My OpenDoc');
+  await mkdir(synced);
+  await writeFile(join(synced, 'package.json'), JSON.stringify({ dependencies: { opendoc: 'npm:@ryanyahya/opendoc@0.4.0' } }));
+  assert.deepEqual(await freeFolder(parent), { path: join(parent, 'My OpenDoc 2'), existing: synced });
+  assert.deepEqual(await proposeFolder(synced), { existing: synced });
+});
+
+test('the workspace OpenDoc’s own setup made under Documents is found when the system names that folder otherwise', async () => {
+  const home = await scratch();
+  const made = join(home, 'Documents', 'My OpenDoc');
+  await workspaceAt(made);
+  assert.deepEqual(await freeFolder(join(home, 'Dokumente'), { alsoIn: join(home, 'Documents') }), { path: join(home, 'Dokumente', 'My OpenDoc'), existing: made });
+});
+
+test('what appears in the folder while the workspace is being made is not overwritten', async () => {
+  const target = join(await scratch(), 'My OpenDoc');
+  const result = await createFolderWorkspace({ target, run: async folder => {
+    const done = await init(folder);
+    await writeFile(join(target, 'package.json'), 'mine'); // the folder can be seen while init runs: a sync, or the user
+    return done;
+  } });
+  assert.notEqual(result.code, 0);
+  assert.match(result.stderr, /was put into .* while the workspace was being made/);
+  assert.equal(await readFile(join(target, 'package.json'), 'utf8'), 'mine');
+  assert.deepEqual(await readdir(target), ['package.json']);
+});

@@ -44,8 +44,8 @@ function useHandTemplates(format: DocumentFormat, wanted: boolean) {
  * "Make your first document": describe it to the agent, or fill in a template by hand. It stays mounted while hidden, so
  * that what closing it says is heard.
  */
-export function FirstDocument({ shown, format, connected, onDescribe, onFill, onTemplates }: {
-  shown: boolean; format: DocumentFormat; connected: boolean; onDescribe: () => void;
+export function FirstDocument({ shown, examples, format, connected, onDescribe, onFill, onTemplates }: {
+  shown: boolean; examples: string; format: DocumentFormat; connected: boolean; onDescribe: () => void;
   onFill?: (preset: FillPreset) => void; onTemplates: () => void;
 }) {
   const [said, setSaid] = useState('');
@@ -73,7 +73,7 @@ export function FirstDocument({ shown, format, connected, onDescribe, onFill, on
       <div className="first-document-words">
         <h2 id="first-document-title">Make your first {format}</h2>
         <p>{noAgent ? 'OpenDoc found no AI app it can start. Fill in a template yourself, or describe what you need and give the request to your AI app.'
-          : 'Describe what you need and your AI app writes it, or fill in a template yourself.'} The two welcome files are examples.</p>
+          : 'Describe what you need and your AI app writes it, or fill in a template yourself.'} {examples}</p>
       </div>
       <div className="first-document-actions">
         {noAgent ? [template, describe] : [describe, template]}

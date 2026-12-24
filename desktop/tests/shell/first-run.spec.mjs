@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { launchApp, nativeCalls, newHome, newProfile, newWorkspace, readConfig, setNative, stubNative } from './support/app.mjs';
 import { integrationsWorld } from './support/integrations.mjs';
 import { fakeTerminal } from './support/agent-standins.mjs';
+import { newHold } from './support/hold.mjs';
 import { isWorkspaceUrl, libraryReady, slow, waitFor, waitForOpen } from './support/helpers.mjs';
 import { waitForNoElectron } from './support/processes.mjs';
 
@@ -20,14 +21,14 @@ const helpItem = (app, label) => app.evaluate(({ Menu }, name) => Menu.getApplic
 const running = text => spawnSync('pgrep', ['-f', text], { encoding: 'utf8' }).stdout.trim();
 
 /** A computer nobody has used the app on: an empty HOME (its Documents folder named `documents`), a fresh profile. */
-async function newComputer({ documents, commands = ['claude', 'codex'] } = {}) {
+async function newComputer({ documents, commands = ['claude', 'codex'], hold } = {}) {
   const world = await integrationsWorld({ commands });
   const home = newHome('first-home');
   if (documents) await writeFile(join(home, '.config', 'user-dirs.dirs'), `XDG_DOCUMENTS_DIR="$HOME/${documents}"\n`);
   const folder = join(home, documents ?? 'Documents', 'My OpenDoc');
   const profile = await newProfile('first-profile', undefined, { offerAiApps: true });
   const launch = async () => {
-    const app = await launchApp({ profile, env: { HOME: home, ...world.appEnvironment } });
+    const app = await launchApp({ profile, args: hold?.args, env: { HOME: home, ...world.appEnvironment, ...hold?.env } });
     await stubNative(app, {});
     return { app, picker: await app.firstWindow() };
   };
@@ -216,4 +217,29 @@ test('someone who already has a workspace in that folder opens it with one press
     await waitForScreen(app);
     expect(aiWindow(app).url()).toBe('app://shell/ai-apps.html?first=1');
   } finally { await app.close(); }
+});
+
+test('a Documents folder on a disk that does not answer still welcomes, and offers the usual folder', async () => {
+  const hold = newHold();
+  const computer = await newComputer({ hold });
+  hold.hold('look', join(computer.home, 'Documents'));
+  const { app, picker } = await computer.launch();
+  try {
+    await expect(picker.getByRole('heading', { name: 'Welcome to OpenDoc Desktop' })).toBeVisible({ timeout: 15_000 });
+    await expect(picker.locator('#folder')).toHaveText(computer.folder);
+  } finally { hold.let('look'); await app.close(); }
+});
+
+test('quitting while the new workspace is being opened is not held up for as long as the opening', async () => {
+  const hold = newHold();
+  const computer = await newComputer({ hold });
+  const { app, picker } = await computer.launch();
+  try {
+    await expect(picker.getByRole('button', { name: 'Create workspace' })).toBeVisible();
+    hold.hold('look', computer.folder); // made, and then its disk stops answering
+    await picker.getByRole('button', { name: 'Create workspace' }).click();
+    await expect(picker.getByRole('heading', { name: 'Opening your workspace' })).toBeVisible(slow);
+    await app.evaluate(({ app: electron }) => electron.quit()).catch(() => {});
+    expect(await waitForNoElectron(30_000)).toEqual([]);
+  } finally { hold.let('look'); await app.close().catch(() => {}); }
 });

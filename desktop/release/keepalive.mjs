@@ -6,11 +6,13 @@
 // Usage:
 //   node desktop/release/keepalive.mjs --newest <ISO date of the newest commit> --issues <file> --out <issue.md>
 //        [--owner <login>] [--repository <owner/name>] [--branch <name>] [--now <ISO date>]
-// <file> is what `gh issue list --state all --json number,title,state` prints. With $GITHUB_OUTPUT set, `action`, `title` and
+// <file> is what `gh issue list --state all --json number,title,state,author` prints. With $GITHUB_OUTPUT set, `action`, `title` and
 // `numbers` are also written there. This script reads and writes files only: the workflow does what `action` says.
 //   create  open the issue                          update  rewrite the text of the open issue `numbers`
 //   close   a commit arrived: close `numbers`       none    nothing to do
 // The title names the day the schedule stops, so there is one issue per quiet spell: one the owner closed is not opened again.
+// Anyone can open an issue with that title in a public repository, so another person's issue counts for nothing: it would hide
+// the warning (closed), or be rewritten or closed by this job (open).
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,18 +33,24 @@ const day = (value) => value.toISOString().slice(0, 10);
 export function keepalive({ newest, now = new Date(), issues = [], owner = '', repository = '', branch = 'roadmap' }) {
   const last = date(newest);
   const days = Math.max(0, Math.floor((date(now) - last) / DAY));
-  const ours = issues.filter((issue) => issue.title.startsWith(TITLE_START));
+  const stranger = (issue) => issue.author?.is_bot === false && issue.author.login !== owner;
+  const ours = issues.filter((issue) => issue.title.startsWith(TITLE_START) && !stranger(issue));
   const open = ours.filter((issue) => String(issue.state).toUpperCase() === 'OPEN');
   if (days <= WARN_AFTER_DAYS) {
     return { days, action: open.length ? 'close' : 'none', numbers: open.map((issue) => issue.number), title: '', body: '' };
   }
-  const stops = day(new Date(last.getTime() + DISABLE_AFTER_DAYS * DAY));
+  const disabled = new Date(last.getTime() + DISABLE_AFTER_DAYS * DAY);
+  const stops = day(disabled);
   const title = `${TITLE_START}${stops}`;
   const existing = ours.find((issue) => issue.title === title);
   const where = repository ? ` --repo ${repository}` : '';
+  // Past that day this still runs when the enable call restarted GitHub's count, so the text must not promise a day gone by.
+  const risk = date(now) < disabled
+    ? `On ${stops} GitHub switches off the daily upstream check, because it disables scheduled workflows after ${DISABLE_AFTER_DAYS} days without activity.`
+    : `GitHub disables scheduled workflows after ${DISABLE_AFTER_DAYS} days without activity. The daily upstream check still ran today, past that limit, but it can be switched off at any time.`;
   const body = [
     ...(owner ? [`@${owner}`, ''] : []),
-    `The newest commit on \`${branch}\` is from ${day(last)}, ${days} days ago. On ${stops} GitHub switches off the daily upstream check, because it disables scheduled workflows after ${DISABLE_AFTER_DAYS} days without activity. From then on new OpenDoc releases are not brought into the app, and nothing says so.`,
+    `The newest commit on \`${branch}\` is from ${day(last)}, ${days} days ago. ${risk} From then on new OpenDoc releases are not brought into the app, and nothing says so.`,
     '',
     `**To keep it going, push one commit to \`${branch}\`.** An empty one is enough:`,
     '',

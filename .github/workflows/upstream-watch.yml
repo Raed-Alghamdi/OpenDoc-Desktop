@@ -363,7 +363,7 @@ jobs:
           BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
-          gh issue list --repo "$GITHUB_REPOSITORY" --state all --limit 1000 --json number,title,state > "$RUNNER_TEMP/issues.json"
+          gh issue list --repo "$GITHUB_REPOSITORY" --state all --limit 1000 --json number,title,state,author > "$RUNNER_TEMP/issues.json"
           node desktop/release/keepalive.mjs --newest "$(git log -1 --format=%cI)" --issues "$RUNNER_TEMP/issues.json" \
             --out "$RUNNER_TEMP/quiet-issue.md" --owner "$OWNER" --repository "$GITHUB_REPOSITORY" --branch "$BRANCH"
           cat "$RUNNER_TEMP/quiet-issue.md" >> "$GITHUB_STEP_SUMMARY"

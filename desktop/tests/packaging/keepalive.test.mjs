@@ -38,6 +38,23 @@ test('one issue per quiet spell: an open one is rewritten, a closed one stays cl
   assert.deepEqual(answer(keepalive({ newest, now, issues: [{ number: 3, title: `${TITLE_START}2025-07-01`, state: 'CLOSED' }] })), ['create', []]);
 });
 
+test('an issue another person opened under that title neither hides the warning nor gets rewritten or closed', () => {
+  const by = (login, is_bot, state) => [{ number: 9, title, state, author: { login, is_bot } }];
+  for (const state of ['OPEN', 'CLOSED']) assert.deepEqual(answer(keepalive({ newest, now: after(55), owner: 'someone', issues: by('stranger', false, state) })), ['create', []], state);
+  assert.deepEqual(answer(keepalive({ newest, now: after(1), owner: 'someone', issues: by('stranger', false, 'OPEN') })), ['none', []]);
+  for (const [login, isBot] of [['app/github-actions', true], ['someone', false]]) {
+    assert.deepEqual(answer(keepalive({ newest, now: after(55), owner: 'someone', issues: by(login, isBot, 'OPEN') })), ['update', [9]], login);
+  }
+});
+
+test('past the sixtieth day, with the run still going, the text does not announce a day that is gone', () => {
+  assert.match(keepalive({ newest, now: after(59) }).body, /On 2026-03-02 GitHub switches off/);
+  const late = keepalive({ newest, now: after(75) });
+  assert.equal(late.title, title, 'the same quiet spell keeps its one issue');
+  assert.doesNotMatch(late.body, /On 2026-03-02 GitHub switches off/);
+  assert.match(late.body, /75 days ago\. GitHub disables scheduled workflows after 60 days without activity\. The daily upstream check still ran today/);
+});
+
 test('a commit that arrives closes the open warning and leaves every other issue alone', () => {
   const issues = [{ number: 7, title, state: 'OPEN' }, { number: 6, title, state: 'CLOSED' }, { number: 9, title: '[electron] Electron 45.3.3 is behind the 45.x line', state: 'OPEN' }];
   assert.deepEqual(answer(keepalive({ newest, now: after(1), issues })), ['close', [7]]);
@@ -65,7 +82,7 @@ test('the workflow\'s own shell, with a stand-in gh: each answer of the script b
   chmodSync(path.join(scratch, 'gh'), 0o755);
   const [, , check, act] = workflow.jobs.quiet.steps;
   assert.equal(act.if, "steps.check.outputs.action != 'none'");
-  assert.match(check.run, /gh issue list .*--state all .*--json number,title,state/);
+  assert.match(check.run, /gh issue list .*--state all .*--json number,title,state,author/);
   for (const argument of ['--newest "$(git log -1 --format=%cI)"', '--branch "$BRANCH"']) assert.ok(check.run.includes(argument), argument);
 
   // The script as the first step runs it, then the second step's shell with that step's outputs: what gh was asked to do.

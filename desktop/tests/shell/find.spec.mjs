@@ -183,6 +183,15 @@ test.describe.serial('find in a document', () => {
       const width = await page.evaluate(() => innerWidth);
       return box && box.x >= 0 && box.x + box.width <= width;
     }).toBe(true);
+    // Beside the open side panel the pages are narrower than the bar likes to be.
+    const comments = page.getByRole('button', { name: /^Comments/ }).first();
+    await comments.click();
+    await expect.poll(async () => {
+      const box = await bar().boundingBox();
+      const pages = await page.locator('.reader-scroll').boundingBox();
+      return box && box.x >= pages.x && box.x + box.width <= pages.x + pages.width;
+    }).toBe(true);
+    await comments.click();
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1400, 900));
   });
 

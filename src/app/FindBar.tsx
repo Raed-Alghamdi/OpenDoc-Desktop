@@ -196,6 +196,9 @@ export function useFind({ id, artifact, ready, scroll, page, goPage, phrase, sel
     const changes = new MutationObserver(records => { if (records.some(record => !layer.current?.contains(record.target))) redraw.current(); });
     changes.observe(container, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-pdf-text', 'data-rendered', 'style'] });
     const sizes = new ResizeObserver(() => {
+      // Never wider than the pages: beside an open side panel in a small window the field gives up its width.
+      const bar = container.parentElement?.querySelector<HTMLElement>('.find-bar');
+      if (bar) bar.style.maxWidth = `${container.clientWidth - 16}px`;
       if (performance.now() < settling.current && latest.current.match) reveal(container, artifact, latest.current.match);
       redraw.current();
     });

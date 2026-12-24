@@ -81,7 +81,8 @@ export function prepare({
   if (plan.action === 'stopped') return finish({ action: 'stopped', kind: 'stopped', version: upstreamVersion, stop: plan.stop, reason: plan.reason });
   if (plan.action !== 'merge') return finish({ action: plan.action, kind: plan.kind, reason: plan.reason, version: plan.version ?? '' });
 
-  const candidateBranch = checkBranch(`watch/v${plan.version}-r${runId}`, 'candidate branch');
+  // A rehearsal's candidate is named apart, so that no real run ever tidies it away (decide.mjs, leftovers).
+  const candidateBranch = checkBranch(`${rehearsal ? 'watch-rehearsal' : 'watch'}/v${plan.version}-r${runId}`, 'candidate branch');
   const back = () => { git(['checkout', '--quiet', target]); git(['branch', '-D', candidateBranch], { allowFail: true }); };
   git(['checkout', '--quiet', '-b', candidateBranch]);
   const merged = git([...IDENTITY, 'merge', '--no-ff', '--no-edit', '-m', `Merge upstream OpenDoc ${plan.version} into ${target}`, upstreamSha], { allowFail: true });

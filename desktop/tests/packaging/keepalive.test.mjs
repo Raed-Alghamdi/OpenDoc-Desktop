@@ -70,7 +70,8 @@ test('the workflow: enabling needs actions: write and nothing else, both jobs ru
     assert.equal(job.needs, undefined);
     for (const step of job.steps) if (step.uses) assert.match(step.uses, /@[0-9a-f]{40}$/);
   }
-  for (const [name, job] of Object.entries(others)) assert.equal(job.permissions?.actions, undefined, name);
+  // Asking for another try (machines.test.mjs) is the only other job that may change anything about a run; finish only reads them.
+  assert.deepEqual(Object.entries(others).filter(([, job]) => job.permissions?.actions).map(([name, job]) => `${name} ${job.permissions.actions}`), ['finish read', 'again write']);
   assert.match(enable.steps[0].run, /gh api --method PUT "repos\/\$GITHUB_REPOSITORY\/actions\/workflows\/upstream-watch\.yml\/enable"/);
 });
 

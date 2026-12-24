@@ -3,21 +3,26 @@
 //
 //   planWatch      does upstream's version differ from ours, and is that a patch or a minor?
 //   nextBuild      the build number for a version, counted up from the published tags
-//   decideRelease  after the checks: published, left as a draft, or stopped; and whether the merge moves into the target branch
+//   decideRelease  after the checks: published, left as a draft, stopped, or waiting for a machine GitHub did not have (the rule
+//                  is in machines.mjs); and whether the merge moves into the target branch
 //   finalReport    the issue text and the release notes, after the merge and the publication have been tried
+//   leftovers      which candidate branches have done their job
 //
 // Usage:
 //   node desktop/release/decide.mjs decide --kind <kind> --version <x.y.z> --build <n> --tag <tag> --gate <value> --verify <result>
-//        --desktop <result> --minor-published <true|false> --rehearsal <true|false> --out <decision.json>
+//        --desktop <result> --minor-published <true|false> --rehearsal <true|false> --out <decision.json> [--jobs <file> --attempt <n>]
+//   node desktop/release/decide.mjs leftovers --branches <ls-remote output> --version <x.y.z> --rehearsal <true|false> --own <branch>
 //   node desktop/release/decide.mjs notes --decision <decision.json> --out <release-notes.md> [--commit <sha>] [--upstream-sha <sha>] [--repository <owner/name>]
 //   node desktop/release/decide.mjs report --decision <decision.json> --promotion <success|failure|skipped> --publication <success|failure|skipped>
 //        --out-dir <folder> [--run-url ...] [--owner ...] [--target ...] [--candidate-branch ...] [--detail ...] [--window <file of warnings>]
+//        [--issues <file>]   (`gh issue list --state all --json number,title,state,author`)
 // Results are GitHub's: success, failure, cancelled or skipped. Anything but success counts as red. With $GITHUB_OUTPUT set, the
 // answers are also written there.
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { readJobs, TRIES, watchVerdict } from './machines.mjs';
 import { installNotes } from './notes.mjs';
 
 export const UPSTREAM_URL = 'https://github.com/RyanYahya/OpenDoc';
@@ -103,16 +108,33 @@ export function planWatch({ mode = 'auto', targetVersion, upstreamVersion, issue
 const isOn = (value) => String(value ?? '').trim().toLowerCase() === 'true';
 const green = (result) => result === 'success';
 
+// The notice for a version whose tries are used up. No colon after the version, so findWaitingIssue passes it by and the next daily
+// run starts afresh.
+export const noticeTitle = (version, { rehearsal = false, mac = true } = {}) => `${titlePrefix(rehearsal)} ${version} is waiting for a ${mac ? 'Mac' : 'machine'}`;
+const NOTICE = /^\[upstream-watch\](\[rehearsal\])? OpenDoc (\d+\.\d+\.\d+) is waiting for a (?:Mac|machine)$/;
+
+// The notices this repository's own runs or its owner opened (anyone can open an issue under such a title), of this kind of run.
+function notices(issues, { rehearsal, owner }) {
+  return issues.flatMap((issue) => {
+    const found = NOTICE.exec(String(issue.title));
+    const stranger = issue.author?.is_bot === false && issue.author.login !== owner;
+    return found && !stranger && Boolean(found[1]) === rehearsal ? [{ ...issue, version: found[2], open: String(issue.state).toUpperCase() === 'OPEN' }] : [];
+  });
+}
+
 // The gate. `gate` is the repository variable's value; only the text "true" turns it on. Publishing needs all of: the gate on,
 // an upstream patch release, a clean merge (the kind is then patch, never conflict or hand-merged), verify and the installers green,
 // and a patch of a minor that has already gone out. Everything else is a draft, or stopped when there is nothing to draft.
-export function decideRelease({ kind, version, build, gate, verify, desktop, minorPublished: minorOut = false, rehearsal = false }) {
+// `machines` is what the list of jobs says (machines.mjs): "waiting" means nothing is red and GitHub had no machine for some job, so
+// nothing is promoted or published, and nobody is told while `attempt` leaves tries.
+export function decideRelease({ kind, version, build, gate, verify, desktop, minorPublished: minorOut = false, rehearsal = false, machines, attempt = 1, mac = true }) {
   const base = {
     kind, version, build, tag: tagName(version, build, rehearsal), rehearsal, gate: isOn(gate), verifyResult: verify, desktopResult: desktop,
     reasons: [], publish: false, promote: false, fail: false,
   };
   // 'stopped' is a run that could not go on before anything was built (upstream older than the branch, a refused push): the report says why.
   if (kind === 'conflict' || kind === 'stopped') return { ...base, outcome: 'stopped', release: 'none', fail: true, reasons: [kind] };
+  if (machines === 'waiting') return { ...base, outcome: 'waiting', release: 'none', reasons: ['no-machine'], attempt, again: attempt < TRIES, mac };
   if (!green(desktop)) return { ...base, outcome: 'stopped', release: 'none', fail: true, reasons: ['desktop-red', ...(green(verify) ? [] : ['verify-red'])] };
   // The installers exist, so there is a draft. A red verify keeps it a draft and keeps the merge out of the target branch.
   if (!green(verify)) return { ...base, outcome: 'draft', release: 'draft', fail: true, reasons: ['verify-red'] };
@@ -165,7 +187,18 @@ export function releaseNotes({ version, build, kind, upstreamSha, commit, reposi
 
 // What happened after the merge and the publication were tried. `promotion` is how moving the merge into the target branch ended and
 // `publication` how publishing the draft ended (success, failure or skipped). A publication that did not happen in full is a draft.
-export function finalReport(decision, { promotion = 'skipped', publication = 'skipped', runUrl = '', owner = '', target = 'roadmap', candidateBranch = '', detail = '', window = '' } = {}) {
+// `issue` says what the workflow does with `title`: "report" opens it or comments on the open one, "notice" opens it, "none" neither.
+// `close` lists the notices that have nothing left to say, with `closing` as the comment that goes with it.
+export function finalReport(decision, { promotion = 'skipped', publication = 'skipped', runUrl = '', owner = '', target = 'roadmap', candidateBranch = '', detail = '', window = '', issues = [] } = {}) {
+  const known = notices(issues, { rehearsal: Boolean(decision.rehearsal), owner });
+  const waiting = decision.outcome === 'waiting';
+  // A notice stays only while its own version is still waiting: this version's result, or a newer one's, settles it.
+  const settled = known.filter((issue) => issue.open && compareVersions(issue.version, decision.version) <= (waiting ? -1 : 0));
+  const notice = {
+    close: settled.map((issue) => issue.number),
+    closing: !settled.length ? '' : waiting ? `OpenDoc ${decision.version} has taken its place.` : `A later run had its machines, so nothing is waiting any more.${runUrl ? ` Run: ${runUrl}` : ''}`,
+  };
+  if (waiting) return { ...waitingReport(decision, { runUrl, owner, known }), ...notice, outcome: 'waiting', published: false, fail: false };
   const heldBy = !decision.publish ? '' : promotion !== 'success' ? 'promotion-failed' : publication !== 'success' ? 'publication-failed' : '';
   const held = heldBy !== '';
   const outcome = held ? 'draft' : decision.outcome;
@@ -206,12 +239,55 @@ export function finalReport(decision, { promotion = 'skipped', publication = 'sk
   } else if (outcome === 'draft') body.push('', `To finish: read the draft release ${decision.tag}, then publish it (one click). Close this issue afterwards.`);
   else if (outcome === 'stopped') body.push('', 'To finish: fix the cause and run the workflow again. Close this issue so the daily run may try again.');
   return {
+    ...notice,
+    issue: 'report',
+    again: false,
     title,
     body: `${squash(body)}\n`,
     outcome,
     published: outcome === 'published',
     fail,
   };
+}
+
+// While tries are left, one sentence for the run's summary. When they are used up, a notice in words for someone who does not know
+// GitHub Actions, once per version. Only a real release from upstream is picked up again by the daily run; the rest a person started.
+function waitingReport({ version, kind, rehearsal, attempt, again, mac, desktopResult }, { runUrl, owner, known }) {
+  const machine = mac ? 'Mac' : 'machine';
+  if (again) return { issue: 'none', again: true, title: '', body: `No ${machine} was free. This run asks again by itself; that was try ${attempt} of ${TRIES}.\n` };
+  const daily = !rehearsal && (kind === 'patch' || kind === 'minor');
+  const title = noticeTitle(version, { rehearsal, mac });
+  const body = [
+    ...(owner ? [`@${owner}`, ''] : []),
+    `**Nothing is wrong with OpenDoc ${version}: it is waiting for GitHub to have a ${machine} free.**${daily ? ' You do not need to do anything.' : ''}`,
+    '',
+    `The app is built and checked on GitHub’s machines. In ${attempt} tries it did not have every ${machine} this needs, so nothing was published.`,
+    rehearsal ? 'This was a rehearsal: a test branch and a fake upstream. Nothing real was released.' : '',
+    '',
+    daily
+      ? 'It goes on by itself: the next daily check starts again from the beginning. This notice closes itself once the release is through, or once a newer version has taken its place.'
+      : 'This run was started by hand, so nothing starts it again tomorrow. This notice closes itself once a run gets through.',
+    '',
+    `${daily ? 'To hurry it' : 'To try again'}: open the run below, press **Re-run jobs** at the top right, then **Re-run failed jobs**. That asks GitHub once more.`,
+    '',
+    'GitHub may also have mailed you that this run failed. It means the same as this notice.',
+    '',
+    desktopResult === 'success' ? `A draft release for ${version} may already be listed. Leave it: it has not passed every check.` : '',
+    '',
+    runUrl ? `Run: ${runUrl}` : '',
+  ];
+  // Once per version: an issue of this title, open or closed, means it has been said.
+  return { issue: known.some((issue) => issue.title === title) ? 'none' : 'notice', again: false, title, body: `${squash(body).trimEnd()}\n` };
+}
+
+// A version that has moved into the target branch leaves no use for its candidate branches, or an older version's. A rehearsal
+// removes its own and no other; its branches are under watch-rehearsal/, so a real run never touches one.
+export function leftovers(refs, version, { rehearsal = false, own = '' } = {}) {
+  if (rehearsal) return own.startsWith('watch-rehearsal/') ? [own] : [];
+  return refs.flatMap((line) => {
+    const found = /refs\/heads\/(watch\/v(\d+\.\d+\.\d+)-r\d+)$/.exec(line.trim());
+    return found && compareVersions(found[2], version) <= 0 ? [found[1]] : [];
+  });
 }
 
 export function emit(outputs) {
@@ -225,12 +301,21 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     args: rest,
     strict: true,
     options: Object.fromEntries(['kind', 'version', 'build', 'tag', 'gate', 'verify', 'desktop', 'minor-published', 'rehearsal', 'out', 'decision', 'promotion', 'out-dir',
-      'run-url', 'owner', 'target', 'candidate-branch', 'detail', 'commit', 'upstream-sha', 'publication', 'repository', 'window'].map((name) => [name, { type: 'string' }])),
+      'run-url', 'owner', 'target', 'candidate-branch', 'detail', 'commit', 'upstream-sha', 'publication', 'repository', 'window', 'jobs', 'attempt', 'issues', 'branches', 'own'].map((name) => [name, { type: 'string' }])),
   });
   if (command === 'decide') {
+    // A list of jobs that cannot be read says nothing, and the results decide as they always did.
+    let found = {};
+    if (values.jobs && !(green(values.verify) && green(values.desktop))) {
+      try {
+        found = watchVerdict(readJobs(JSON.parse(readFileSync(values.jobs, 'utf8'))), { verify: values.verify, desktop: values.desktop });
+      } catch {
+        console.log('The list of this run’s jobs could not be read.');
+      }
+    }
     const decision = decideRelease({
       kind: values.kind, version: values.version, build: Number(values.build), gate: values.gate, verify: values.verify, desktop: values.desktop,
-      minorPublished: isOn(values['minor-published']), rehearsal: isOn(values.rehearsal),
+      minorPublished: isOn(values['minor-published']), rehearsal: isOn(values.rehearsal), ...found, attempt: Number(values.attempt) || 1,
     });
     decision.verifyResult = values.verify;
     decision.desktopResult = values.desktop;
@@ -244,12 +329,16 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const report = finalReport(decision, {
       promotion: values.promotion, publication: values.publication, runUrl: values['run-url'], owner: values.owner, target: values.target, candidateBranch: values['candidate-branch'], detail: values.detail,
       window: values.window && readFileSync(values.window, 'utf8'),
+      issues: values.issues ? JSON.parse(readFileSync(values.issues, 'utf8') || '[]') : [],
     });
     mkdirSync(values['out-dir'], { recursive: true });
     writeFileSync(path.join(values['out-dir'], 'issue.md'), report.body);
-    emit({ title: report.title, outcome: report.outcome, published: report.published, fail: report.fail });
+    emit({ title: report.title, outcome: report.outcome, published: report.published, fail: report.fail, issue: report.issue, again: report.again, close: report.close.join(' '), closing: report.closing });
+  } else if (command === 'leftovers') {
+    const refs = values.branches ? readFileSync(values.branches, 'utf8').split('\n') : [];
+    for (const branch of leftovers(refs, values.version, { rehearsal: isOn(values.rehearsal), own: values.own })) console.log(branch);
   } else {
-    console.error('usage: decide.mjs decide|notes|report [options] (see the header of this file)');
+    console.error('usage: decide.mjs decide|notes|report|leftovers [options] (see the header of this file)');
     process.exit(2);
   }
 }

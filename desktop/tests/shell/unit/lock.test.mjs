@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { access, mkdir, mkdtemp, readFile, readdir, rename, writeFile } from 'node:fs/promises';
+import files, { access, mkdir, mkdtemp, readFile, readdir, rename, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -139,4 +140,33 @@ test('a folder that is gone is not made again by taking its lock', async () => {
   const root = join(await workspace(), 'moved-away');
   await assert.rejects(acquireWorkspaceLock(root), error => error instanceof WorkspaceLockError && error.code === 'missing' && error.message === `The folder ${root} was not found.`);
   await assert.rejects(access(root), { code: 'ENOENT' });
+});
+
+/** Run `during` while the first removal of a file that ends in `name` has not happened yet. */
+async function whileRemoving(name, start, during) {
+  const { rm } = files;
+  let go, begun;
+  const held = new Promise(accept => { go = accept; }), waits = new Promise(accept => { begun = accept; });
+  let first = true;
+  files.rm = async (path, ...rest) => {
+    if (first && String(path).endsWith(name)) { first = false; begun(); await held; }
+    return rm(path, ...rest);
+  };
+  syncBuiltinESMExports();
+  try { const started = start(); await waits; await during(); go(); return await started; }
+  finally { go(); files.rm = rm; syncBuiltinESMExports(); }
+}
+
+test('a lock that this process is just making is taken, not one left from before', async () => {
+  const root = await workspace();
+  // The lock is in place, and its temporary file is not removed yet.
+  const lock = await whileRemoving('.part', () => acquireWorkspaceLock(root), () => assert.rejects(acquireWorkspaceLock(root), { code: 'locked' }));
+  await lock.release();
+});
+
+test('a lock that is just being let go of is still taken, so that its removal never takes the next one away', async () => {
+  const root = await workspace();
+  const lock = await acquireWorkspaceLock(root);
+  await whileRemoving('update.lock', () => lock.release(), () => assert.rejects(acquireWorkspaceLock(root), { code: 'locked' }));
+  await (await acquireWorkspaceLock(root)).release();
 });

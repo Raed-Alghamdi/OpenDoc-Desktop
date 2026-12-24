@@ -61,8 +61,10 @@ export async function acquireWorkspaceLock(root) {
   });
   const id = randomUUID();
   const contents = JSON.stringify({ pid: process.pid, id, app: true }); // `app`: whose lock a later open finds
+  made.set(id, true); // before the file is there, and until it is gone: another request of this process has to find it taken
   try { await createWhole(file, contents); }
   catch (error) {
+    made.delete(id);
     if (error.code !== 'EEXIST') throw error;
     const text = await readFile(file, 'utf8').catch(() => '');
     const owner = recordedOwner(text);
@@ -77,12 +79,11 @@ export async function acquireWorkspaceLock(root) {
     const byApp = owner.app === true;
     throw new WorkspaceLockError('stale-lock', byApp ? 'OpenDoc Desktop closed unexpectedly while it had this workspace open.' : 'A previous OpenDoc command stopped before it released this workspace\'s lock.', { file, pid, byApp, contents: text });
   }
-  made.set(id, true);
   return {
     async release() {
-      made.set(id, false);
       try { if (await readFile(file, 'utf8') === contents) await rm(file, { force: true }); }
       catch (error) { if (error.code !== 'ENOENT') throw error; }
+      finally { made.set(id, false); }
     },
   };
 }

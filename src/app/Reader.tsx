@@ -805,7 +805,7 @@ export function Reader({
     (editAction.current ?? (componentTrigger.current?.isConnected ? componentTrigger.current : scroll.current))?.focus({ preventScroll: true });
   }, [showSaveBar]);
   const find = useFind({ id, artifact, ready: !!pdf, scroll, page: safePage, goPage, phrase: selectedPhrase ? selection?.quote : undefined, selectionActive, format: presentation ? 'presentation' : 'document', language });
-  const present = usePresent({ id, name: documentName(state), presentation, saved: state.artifact, unsaved: editing.count > 0, page: safePage, goPage, language });
+  const present = usePresent({ id, name: documentName(state), presentation, failed: state.status === 'error', saved: state.artifact, unsaved: editing.count > 0, page: safePage, goPage, language });
   const pageControls = <>
     <div className="reader-pagination">
       <IconButton label={`Previous ${pageLabel.toLowerCase()}`} disabled={safePage <= 1} onClick={() => goPage(safePage - 1)}><Icon name="left" size={14} /></IconButton>

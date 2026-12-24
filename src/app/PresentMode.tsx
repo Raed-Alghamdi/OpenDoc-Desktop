@@ -9,6 +9,7 @@ import { PdfPage } from './Pdf';
 import { useReaderPreview } from './useReaderPreview';
 import { dialogOpen, usePageCommand } from './pageCommands';
 import { desktopBridge } from './desktopBridge';
+import { findUnits } from './findInDocument';
 import { fitSlide, presentKey, sameSlide, stepSlide, type SlideStep } from './presentSlides';
 import { textLang, type Language } from '../shared/language';
 import type { RenderArtifact } from '../shared/types';
@@ -136,7 +137,9 @@ function Presenter({ id, saved, start, language, onPage, onClose }: {
     step(move);
   }
 
-  const slideText = useMemo(() => (artifact?.textTargets ?? []).filter(target => target.lines.some(line => line.page === page)), [artifact, page]);
+  // Placed as Find places it, which also covers words the layout names no lines for, such as capitals set by a style.
+  const units = useMemo(() => artifact ? findUnits(artifact) : [], [artifact]);
+  const slideText = useMemo(() => units.filter(unit => unit.page === page), [units, page]);
   const announcement = !count ? '' : position.ended ? 'The presentation has ended' : `Slide ${page} of ${count}`;
   let content: ReactNode;
   if (position.ended) content = <p className="present-message">The presentation has ended. Press Escape or click to leave.</p>;
@@ -155,7 +158,7 @@ function Presenter({ id, saved, start, language, onPage, onClose }: {
     {!position.ended && count > 0 && <div className="present-counter" aria-hidden="true">{page} / {count}</div>}
     <Button className="present-close" aria-label="End presentation" onClick={event => { event.stopPropagation(); onClose(); }}><Icon name="close" size={18} /></Button>
     <p className="sr-only" role="status">{announcement}</p>
-    {!position.ended && <div className="sr-only">{slideText.map(target => <p key={target.id} dir="auto" lang={textLang(target.text, language)}>{target.text}</p>)}</div>}
+    {!position.ended && <div className="sr-only">{slideText.map(unit => <p key={unit.key} dir="auto" lang={textLang(unit.text, language)}>{unit.text}</p>)}</div>}
   </div>;
 }
 
@@ -164,6 +167,8 @@ interface PresentOptions {
   name: string;
   /** Only a presentation can be presented. */
   presentation: boolean;
+  /** The last render failed, so without a saved one there is nothing to wait for. */
+  failed: boolean;
   /** The saved render: never the preview of unsaved edits. */
   saved: RenderArtifact | undefined;
   /** Unsaved text edits, which the presentation does not show. */
@@ -175,7 +180,7 @@ interface PresentOptions {
 }
 
 /** `button` goes in the reader's toolbar; `dialog` anywhere in the reader. Both are nothing for a document. */
-export function usePresent({ id, name, presentation, saved, unsaved, page, goPage, language }: PresentOptions) {
+export function usePresent({ id, name, presentation, failed, saved, unsaved, page, goPage, language }: PresentOptions) {
   const [state, setState] = useState<{ step: 'off' | 'confirm' | 'on'; start: number }>({ step: 'off', start: 1 });
   const offered = presentation && !!saved?.pages.length;
   const last = useRef(page);
@@ -257,7 +262,7 @@ export function usePresent({ id, name, presentation, saved, unsaved, page, goPag
   }, [presentation]);
 
   const button = presentation ? <HintButton ref={trigger} className="present-button" aria-label="Present" focusableWhenDisabled disabled={!offered}
-    hint={offered ? undefined : 'The slides are still being prepared.'} onClick={present}><Icon name="present" size={17} /><span>Present</span></HintButton> : null;
+    hint={offered ? undefined : failed ? 'This presentation has an error. Present it once that is fixed.' : 'The slides are still being prepared.'} onClick={present}><Icon name="present" size={17} /><span>Present</span></HintButton> : null;
   const stage = useRef<HTMLDivElement>(null);
   const confirm = useRef<HTMLButtonElement>(null);
   const back = () => returnTo.current?.isConnected ? returnTo.current : trigger.current ?? true;

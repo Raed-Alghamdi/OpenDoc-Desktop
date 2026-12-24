@@ -168,6 +168,27 @@ test.describe.serial('presenting', () => {
     await expect(dialog()).toBeHidden();
   });
 
+  test('a screen reader is read the words on the slide, also those a style sets in capitals', async () => {
+    const entry = join(workspace, 'documents/welcome-presentation/index.tsx');
+    const text = await readFile(entry, 'utf8');
+    const sheet = page.locator('[data-sheet="1"] .pdf-page');
+    const hash = () => sheet.getAttribute('data-render-hash');
+    await goSlide(page, 1);
+    const plain = await hash();
+    await writeFile(entry, text.replace('fontSize:24,width:440', "fontSize:24,width:440,textTransform:'uppercase'"));
+    let styled = plain;
+    try {
+      // The reader draws the new render first: presenting before would read the old one.
+      await expect.poll(hash, { timeout: 90_000 }).not.toBe(plain);
+      styled = await hash();
+      await button().click();
+      await expect(page.locator('.present .sr-only p').filter({ hasText: 'A local place to make work' })).toHaveCount(1, { timeout: 90_000 });
+      await page.keyboard.press('Escape');
+      await expect(dialog()).toBeHidden();
+    } finally { await writeFile(entry, text); }
+    await expect.poll(hash, { timeout: 90_000 }).not.toBe(styled);
+  });
+
   test('unsaved text edits are said before starting, and the saved slides are shown', async () => {
     await page.waitForSelector('button[data-text-target]', { state: 'attached', timeout: 90_000 });
     await goSlide(page, 1);
@@ -209,6 +230,23 @@ test.describe.serial('presenting', () => {
     await expect(browser.locator('.present')).toHaveCount(0);
     await browser.close();
   });
+});
+
+test('a presentation that was never drawn says why it cannot be presented', async () => {
+  const workspace = await newWorkspace('present-broken');
+  await writeFile(join(workspace, 'documents/welcome-presentation/index.tsx'), 'export default function (');
+  const app = await launchApp({ profile: await newProfile('present-broken-profile', { defaultWorkspace: workspace }) });
+  try {
+    await stubNative(app);
+    const page = await app.firstWindow();
+    await libraryReady(page);
+    await page.evaluate(() => { location.hash = 'document/welcome-presentation'; });
+    await expect(page.locator('.render-banner.error')).toBeVisible({ timeout: 120_000 });
+    const button = page.getByRole('button', { name: 'Present', exact: true });
+    await expect(button).toBeDisabled();
+    await expect(button).toHaveAttribute('aria-description', 'This presentation has an error. Present it once that is fixed.');
+    expect(await menuItem(app, 'page:present')).toBe(false);
+  } finally { await app.close().catch(() => {}); }
 });
 
 for (const factor of [1.5, 2]) {

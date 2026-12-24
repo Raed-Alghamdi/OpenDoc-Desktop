@@ -10,7 +10,7 @@ export interface DocumentDependencies { files: Set<string>; readsFiles: boolean 
 /** Executed outside the authored import graph; stamp these for export freshness as well. */
 export const renderRuntimeInputs = [
   ...['worker', 'preflight', 'text-layout', 'text-source', 'render', 'render-source', 'source-overrides'].map(name => runtimeSource(`server/${name}.ts`)),
-  runtimeSource('rendering/resolve-sources.ts'),
+  runtimeSource('rendering/resolve-sources.ts'), runtimeSource('rendering/pdf-text-strings.ts'),
   runtimeSource('runtime/paths.ts'), resolve(applicationRoot, 'package.json'), resolve(applicationRoot, 'tsconfig.workspace.json'),
 ];
 

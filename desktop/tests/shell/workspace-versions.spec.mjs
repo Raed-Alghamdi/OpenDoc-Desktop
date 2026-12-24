@@ -98,7 +98,7 @@ test.describe('refusals: nothing is changed, the lock is released, and the picke
       await waitFor(async () => (await asked(app, 'Upgrade this workspace?')).length === 1, { what: 'the question' });
       const [question] = await asked(app, 'Upgrade this workspace?');
       expect(question.buttons).toEqual(['Upgrade', 'Open read-only', 'Cancel']);
-      expect(question.checkboxLabel).toBe('Upgrade my workspaces without asking from now on');
+      expect(question.checkboxLabel).toBe('Upgrade my workspaces without asking from now on (you can change this in Settings)');
       expect(await exists(join(app.dataFolder, 'backups'))).toBe(false);
       await waitFor(() => exists(join(declined, '.opendoc', 'update.lock')).then(found => !found), { what: 'the lock to be released' });
       expect(workspaceWindow(app)).toBeUndefined();
@@ -371,6 +371,27 @@ test.describe.serial('read-only rows open read-only for real', () => {
     await lock.unchanged();
   });
 
+  test('a read-only window offers nothing that starts a change, and still reads, presents and exports', async () => {
+    const page = workspaceWindow(app);
+    const menu = id => app.evaluate(({ Menu }, name) => Menu.getApplicationMenu().getMenuItemById(name).enabled, id);
+    const show = async (hash, heading) => { await page.evaluate(value => { location.hash = value; }, hash); await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible({ timeout: 60_000 }); };
+    const offers = page.getByRole('button', { name: /^(Create|Add (logo|fonts)|Adapt|Use this template)/ });
+    await expect.poll(() => menu('page:search'), { timeout: 60_000 }).toBe(true);
+    expect([await menu('page:new-document'), await menu('page:new-presentation')]).toEqual([false, false]);
+    for (const [hash, heading] of [['#library', 'Documents'], ['#presentations', 'Presentations'], ['#templates', 'Templates'], ['#themes', 'Themes'], ['#assets', 'Media & Assets'], ['#project/getting-started', 'Getting started']]) {
+      await show(hash, heading);
+      await expect(offers).toHaveCount(0);
+    }
+    await page.keyboard.press('Alt+n');
+    await page.waitForTimeout(500);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.locator('.document-card-link').first().click();
+    await expect(page.getByRole('button', { name: /^Export / })).toBeEnabled({ timeout: 60_000 });
+    await expect.poll(() => menu('page:export'), { timeout: 60_000 }).toBe(true);
+    await expect(page.getByRole('button', { name: 'Edit selected text' })).toHaveCount(0);
+    await show('#library', 'Documents');
+  });
+
   test('a newer minor opens read-only with its own message; the service is read-only again after a restart of the host', async () => {
     const workspace = await newWorkspace('ro-minor');
     await setPin(workspace, '0.7.0');
@@ -626,8 +647,8 @@ test.describe.serial('upgrade', () => {
       expect((await readJson(join(backups, name, 'workspace', 'package.json'))).dependencies.opendoc).toBe(pin('0.5.0'));
       // check and review ran: the review left its output in the workspace.
       expect(await exists(join(one, 'output', 'reviews'))).toBe(true);
-      // The success message says where the backup is.
-      const [done] = await asked(app, 'Workspace upgraded');
+      // The success message says where the backup is. It comes once the workspace is open.
+      const [done] = await waitFor(async () => { const said = await asked(app, 'Workspace upgraded'); return said.length && said; }, { what: 'the message' });
       expect(done.detail).toContain(join(backups, name));
       expect((await readConfig(app.profile)).upgradeWithoutAsking).toBe(true);
       expect(Object.keys(await readConfig(app.profile)).includes('skipUpgradePrompt')).toBe(false);
@@ -643,14 +664,14 @@ test.describe.serial('upgrade', () => {
       await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.find(item => item.label === 'File').submenu.items.find(item => item.label === 'Workspace Backups…').click());
       await waitFor(() => windowAt(app, 'backups.html'), { what: 'the backups window' });
       const list = windowAt(app, 'backups.html');
-      await expect(list.locator('tr[data-backup]')).toHaveCount(2);
-      const row = list.locator(`tr[data-backup="${name}"]`);
-      await expect(row).toContainText(await realpath(one));
-      await expect(row).toContainText('0.5.0 to 0.6.1');
-      await row.getByRole('button', { name: 'Reveal' }).click();
+      await expect(list.locator('li[data-backup]')).toHaveCount(2);
+      const row = list.locator(`li[data-backup="${name}"]`);
+      await expect(list.locator('.backup-group', { has: row })).toContainText(await realpath(one)); // the folder heads its group
+      await expect(row).toContainText('OpenDoc 0.5 · Before an upgrade to OpenDoc 0.6');
+      await row.getByRole('button', { name: /^Show files/ }).click();
       await waitFor(async () => (await nativeCalls(app)).folders.includes(join(backups, name)), { what: 'Reveal' });
       await row.getByRole('button', { name: /Delete/ }).click();
-      await expect(list.locator('tr[data-backup]')).toHaveCount(1);
+      await expect(list.locator('li[data-backup]')).toHaveCount(1);
       const [confirm] = await asked(app, 'Delete this backup?');
       expect(confirm.buttons).toEqual(['Move to trash', 'Cancel']);
       expect((await nativeCalls(app)).trashed).toContain(join(backups, name));

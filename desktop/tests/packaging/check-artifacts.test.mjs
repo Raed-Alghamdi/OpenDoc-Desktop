@@ -84,6 +84,7 @@ function makeDist(scratch, options = {}) {
     "const target = 'squashfs-root/' + process.argv[3];",
     "fs.mkdirSync(require('path').dirname(target), { recursive: true });",
     "fs.writeFileSync(target, files[process.argv[3]]);",
+    ...(options.fuse2 ? ['// libfuse.so.2'] : []),
     '',
   ].join('\n'));
   chmodSync(appImage, 0o755);
@@ -134,6 +135,14 @@ test('a dist with no .rpm passes without --require-rpm and every installer that 
     assert.match(result.stdout, /^ok {4}rpm menu name: no \.rpm/m);
     assert.match(result.stdout, /^ok {4}AppImage update files: .*MimeType and Name=OpenDoc Desktop/m);
     assert.match(result.stdout, /^ok {4}latest-linux\.yml: .*3 files/m);
+  });
+});
+
+test('an AppImage that needs libfuse2 is refused: it does not start on a stock Ubuntu 24.04', { skip }, () => {
+  withDist({ fuse2: true }, (scratch) => {
+    const result = run(scratch);
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /^FAIL {2}AppImage: the AppImage needs libfuse2/m);
   });
 });
 

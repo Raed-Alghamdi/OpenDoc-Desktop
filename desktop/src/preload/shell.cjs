@@ -21,6 +21,8 @@ if (location.protocol === 'app:' && location.host === 'shell') {
     retry: call('retry'),
     picker: call('picker'),
     crashInfo: call('crash-info'),
+    openingInfo: call('opening-info'),
+    openingOther: call('opening-other'),
     statusInfo: call('status-info'),
     resultInfo: call('result-info'),
     resultAction: call('result-action'),
@@ -28,6 +30,8 @@ if (location.protocol === 'app:' && location.host === 'shell') {
     backups: call('backups'),
     revealBackup: call('backup-reveal'),
     deleteBackup: call('backup-delete'),
+    restoreBackup: call('backup-restore'),
+    restoreState: call('backup-restore-state'),
     pendingPack: call('pending-pack'),
     aiAppsOverview: call('ai-apps-overview'),
     aiAppsApp: call('ai-apps-app'),
@@ -35,6 +39,23 @@ if (location.protocol === 'app:' && location.host === 'shell') {
     aiAppsConnect: call('ai-apps-connect'),
     aiAppsDisconnect: call('ai-apps-disconnect'),
     aiAppsClose: call('ai-apps-close'),
+    settings: call('settings'),
+    settingsChange: call('settings-change'),
+    settingsChooseWorkspace: call('settings-choose-workspace'),
+    settingsAiApps: call('settings-ai-apps'),
+    settingsManageAiApps: call('settings-manage-ai-apps'),
+    settingsCommand: call('settings-command'),
+    settingsRepairCommand: call('settings-repair-command'),
+    settingsCheckUpdates: call('settings-check-updates'),
+    settingsRestartToUpdate: call('settings-restart-to-update'),
+    settingsOpenRelease: call('settings-open-release'),
+    settingsShowBackups: call('settings-show-backups'),
+    // Something a row shows has changed elsewhere: the page reads again. Returns the function that stops listening.
+    onSettingsChanged: listener => {
+      const handler = () => listener();
+      ipcRenderer.on('shell:settings-changed', handler);
+      return () => { ipcRenderer.removeListener('shell:settings-changed', handler); };
+    },
   });
 }
 
@@ -84,6 +105,7 @@ if (location.protocol === 'app:' && location.host === 'opendoc' && window.top ==
   // Starting an agent is for a person's own click or key press: the main process is not even asked otherwise.
   const agentApps = () => ipcRenderer.invoke('opendoc:agent-apps');
   const connectAiApps = () => ipcRenderer.invoke('opendoc:connect-ai-apps').then(() => undefined);
+  const openSettings = () => ipcRenderer.invoke('opendoc:open-settings').then(() => undefined, () => undefined);
   const sendToAgent = request => (navigator.userActivation?.isActive
     ? ipcRenderer.invoke('opendoc:send-to-agent', { app: String(request?.app), prompt: typeof request?.prompt === 'string' ? request.prompt : '' })
     : Promise.resolve({ ok: false, message: 'Press the button again to send.' }));
@@ -105,6 +127,7 @@ if (location.protocol === 'app:' && location.host === 'opendoc' && window.top ==
     agentApps,
     sendToAgent,
     connectAiApps,
+    openSettings,
     notify,
     onOpenDocument: subscribe('opendoc:open-document', (listener, documentId) => listener({ documentId: String(documentId) })),
     printFile,

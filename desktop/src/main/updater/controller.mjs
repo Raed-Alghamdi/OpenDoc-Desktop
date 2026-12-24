@@ -55,6 +55,8 @@ export class UpdateController {
     this.ready = null;
     this.installing = false;
     this.checking = null;
+    this.downloading = null; // the update that is being downloaded
+    this.available = null; // { info, reason }: a newer build that this install did not download
     this.cancellation = null;
     this.renamedTo = null;
     this.swapping = false;
@@ -77,6 +79,30 @@ export class UpdateController {
       restartReady: Boolean(this.ready) && needsRestartClick(this.updaterType) && this.updater?.installDownloaded != null && !this.installing,
       installing: this.installing,
     };
+  }
+
+  /** What the Settings window's Updates rows show (settings.mjs): plain data. */
+  get settingsState() {
+    const version = info => describeInfo(info);
+    return {
+      active: this.base.active,
+      type: this.base.type,
+      reason: this.base.reason ?? null,
+      automatic: this.automatic,
+      installing: this.installing,
+      checking: Boolean(this.checking),
+      downloading: this.downloading ? version(this.downloading) : null,
+      ready: this.ready ? { label: version(this.ready.info), restart: this.menuState.restartReady, atQuit: this.updaterType === 'appimage' } : null,
+      available: this.available ? { label: version(this.available.info), reason: this.available.reason } : null,
+      feed: this.feedLabel,
+    };
+  }
+
+  /** The release page of the newer build in `available`, in the system browser. */
+  openAvailable() {
+    if (!this.available) return false;
+    this.openExternal(releasePageUrl(this.repository, this.available.info.version, parseBuild(this.available.info.build) ?? 1));
+    return true;
   }
 
   #changed() { try { this.onChange(); } catch (error) { this.log(`the menu could not be refreshed: ${error.message}`); } }
@@ -252,7 +278,7 @@ export class UpdateController {
    * One check. A check that is already running (the timer fired during a download, a second click) is joined, not repeated.
    * Resolves { status: 'up-to-date' | 'available' | 'downloaded' | 'error' | 'none', info?, error? }.
    */
-  async check({ manual }) {
+  async check({ manual, quiet = false }) {
     if (!this.base.active) {
       if (manual) await this.#say('info', 'Updates are not available', this.base.reason ? `This copy of OpenDoc Desktop does not update itself: ${this.base.reason}.` : 'This copy of OpenDoc Desktop does not update itself.');
       return { status: 'none' };
@@ -260,6 +286,7 @@ export class UpdateController {
     if (!manual && !this.automatic) return { status: 'none' }; // the switch is off: only the user's own click checks
     if (!this.updater) await this.#ensureUpdater(await this.config.read()); // with the switch off the updater is made at the first manual check
     if (!this.updater) {
+      if (quiet) return this.feedError ? { status: 'error', error: new Error(this.feedError) } : { status: 'none' };
       if (manual && this.feedError) await this.#say('error', 'Could not check for updates', this.feedError);
       return { status: 'none' };
     }
@@ -267,12 +294,15 @@ export class UpdateController {
     if (!this.checking) {
       this.checkIsManual = manual;
       this.checkingGeneration = this.generation;
-      this.checking = this.#runCheck().finally(() => { this.checking = null; });
+      this.checking = this.#runCheck().finally(() => { this.checking = null; this.#changed(); });
+      this.#changed();
     } else if (manual) this.checkIsManual = true; // a click that joins a background check wants its answer
     const mine = this.generation;
     const result = await this.checking;
     if (mine !== this.generation) return { status: 'none' }; // switched off meanwhile: nothing is said
-    await this.#report(result, manual);
+    // For the Settings window's "Last checked". Not awaited, and a file that cannot be written does not fail the check.
+    if (result.status !== 'error') void this.#track(this.config.update({ lastUpdateCheck: new Date().toISOString() }));
+    if (!quiet) await this.#report(result, manual); // quiet: the Settings window shows the result in its own row
     return result;
   }
 
@@ -288,12 +318,15 @@ export class UpdateController {
       updater.autoDownload = false;
       const result = await updater.checkForUpdates();
       if (dropped()) return { status: 'up-to-date' };
+      this.available = null;
       if (!result?.isUpdateAvailable) { await this.#clearDownloaded('nothing newer is left'); return { status: 'up-to-date' }; }
       this.cancellation = result.cancellationToken ?? null;
       const info = result.updateInfo;
-      if (!preflight.ok) return { status: 'available', info };
+      if (!preflight.ok) { this.available = { info, reason: preflight.message ?? 'This update was not downloaded.' }; return { status: 'available', info }; }
       // electron-updater removes the older downloaded file when a newer one starts to download, so a "ready" update must not outlive that.
       if (this.ready) { this.ready = null; this.#changed(); }
+      this.downloading = info;
+      this.#changed();
       await updater.downloadUpdate(this.cancellation ?? undefined);
       if (dropped()) return { status: 'up-to-date' };
       this.ready = { info, manual: this.checkIsManual };
@@ -306,6 +339,7 @@ export class UpdateController {
       return { status: 'error', error };
     } finally {
       this.cancellation = null;
+      this.downloading = null;
     }
   }
 

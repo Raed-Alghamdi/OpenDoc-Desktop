@@ -52,6 +52,38 @@ export class CommandLineTool {
     return commandStatus({ install: this.#install(), env: this.env });
   }
 
+  /** hiddenNotice's words for a status that says another `opendoc` comes first. */
+  notice(status) {
+    return hiddenNotice(status, { install: this.#install(), home: this.home });
+  }
+
+  /** Whether this kind of install writes the command itself (a Mac's app, an AppImage); a Linux package brings its own. */
+  get installable() {
+    const { kind } = this.#install();
+    return kind === 'mac' || kind === 'appimage';
+  }
+
+  /**
+   * Settings > Install or Repair: the action of the Mac's menu item, or the AppImage's writing of the command again.
+   * Resolves { ok, message } for the row; on a Mac the dialogs of the menu item say it, and the message is empty.
+   */
+  async repair() {
+    if (this.platform === 'darwin') { await this.installFromMenu(); return { ok: true, message: '' }; }
+    if (!this.installable) return { ok: false, message: 'This copy of the app does not install the command.' };
+    const result = await installAppImageShim({ template: await readFile(this.templatePath, 'utf8'), appImage: this.env.APPIMAGE, home: this.home });
+    if (result.action === 'foreign') return { ok: false, message: `${result.path} is not OpenDoc Desktop’s, so it was left as it is. Remove or rename it, then try again.` };
+    const directory = userBinDirectory(this.home);
+    const answer = await commandOnPath({ directory, env: this.env });
+    if (answer.onPath || !answer.checked) {
+      // Writing this app's command does not move it in front of one that the shell finds first.
+      const status = await this.status();
+      if (status.state === 'other') return { ok: false, message: `The command is written, but another opendoc still comes first. ${this.notice(status).remedy}` };
+      return { ok: true, message: 'The command is written. Open a new terminal if one was already open.' };
+    }
+    const notice = pathNotice({ directory, home: this.home, shell: answer.shell });
+    return { ok: true, message: `${notice.message}\n\n${notice.detail}` };
+  }
+
   /**
    * After launch(): say once for each file when another `opendoc` comes before this app's. Never throws.
    * @param launched what launch() answered: a file it has just reported as in the way is not reported twice.

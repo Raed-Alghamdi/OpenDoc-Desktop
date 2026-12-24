@@ -1,10 +1,13 @@
+const opening = 'Opening the workspace…'; // An AppImage's first start still copies its runtime behind it: a few seconds.
 const recent = document.getElementById('recent');
 const message = document.getElementById('message');
 const buttons = [document.getElementById('open'), document.getElementById('create')];
 const params = new URLSearchParams(location.search);
 let closed = params.get('closed'); // the workspace File > Close Workspace left: its row takes the focus, once
+let waiting = false; // the message says what is going on, and goes with it
 
 function say(text, { error = false, actions = [] } = {}) {
+  waiting = false;
   message.className = error ? 'error' : '';
   message.replaceChildren();
   if (text) message.append(Object.assign(document.createElement('p'), { textContent: text }));
@@ -21,11 +24,13 @@ function say(text, { error = false, actions = [] } = {}) {
   }
 }
 
+function wait(text) { say(text); waiting = true; }
+
 function busy(value) { for (const button of document.querySelectorAll('button')) button.disabled = value; }
 
 async function show(result, path) {
-  if (!result || result.canceled) return;
-  if (result.ok) { if (!result.quiet) say('Opening the workspace…'); return; }
+  if (!result || result.canceled) { if (waiting) say(''); return; }
+  if (result.ok) { if (!result.quiet) wait(opening); return; }
   const actions = [];
   if (result.code === 'stale-lock') actions.push({ label: 'Clear stale lock', run: () => act(() => window.opendocShell.clearLock(path ?? result.path)) });
   if (result.code === 'service-running') actions.push({ label: 'Stop it with opendoc stop', run: () => act(() => window.opendocShell.stopService(path ?? result.path)) });
@@ -51,8 +56,8 @@ async function load() {
   for (const item of items) {
     const row = document.createElement('li');
     const open = Object.assign(document.createElement('button'), { type: 'button', className: 'open' });
-    open.append(userText(Object.assign(document.createElement('span'), { className: 'name' }), item.name), pathText(Object.assign(document.createElement('span'), { className: 'path' }), item.path, item.exists ? '' : ' (not found)'));
-    open.addEventListener('click', () => act(() => window.opendocShell.open(item.path), item.path));
+    open.append(userText(Object.assign(document.createElement('span'), { className: 'name' }), item.name), pathText(Object.assign(document.createElement('span'), { className: 'path' }), item.path, item.exists ? '' : item.exists === null ? ' (not answering)' : ' (not found)'));
+    open.addEventListener('click', () => { wait(opening); void act(() => window.opendocShell.open(item.path), item.path); });
     const forget = Object.assign(document.createElement('button'), { type: 'button', className: 'forget', textContent: 'Remove' });
     forget.setAttribute('aria-label', `Remove ${item.name} from the list`);
     forget.addEventListener('click', async () => {
@@ -73,12 +78,14 @@ async function load() {
 
 buttons[0].addEventListener('click', () => act(async () => {
   const choice = await window.opendocShell.openDialog();
-  return choice.path ? window.opendocShell.open(choice.path) : choice;
+  if (!choice.path) return choice;
+  wait(opening);
+  return window.opendocShell.open(choice.path);
 }));
 buttons[1].addEventListener('click', () => act(async () => {
   const choice = await window.opendocShell.createDialog();
   if (!choice.path) return choice;
-  say('Creating the workspace. This can take a minute…');
+  wait('Creating the workspace. This can take a minute…');
   return window.opendocShell.create(choice.path);
 }));
 // A design pack that was opened before any workspace was: it opens once the user chooses one.

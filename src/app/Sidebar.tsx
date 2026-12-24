@@ -45,7 +45,7 @@ function SidebarContent({ view, projectId, projects, documents, loaded, connecte
       </a>)}
     </nav>
     <section className="sidebar-projects" aria-label="Projects">
-      <div className="sidebar-section-heading"><h2>Projects</h2><IconButton label="Create project" disabled={!loaded || !connected} onClick={onCreateProject}><Icon name="plus" size={17} /></IconButton></div>
+      <div className="sidebar-section-heading"><h2>Projects</h2><IconButton label="Create project" data-starts-change disabled={!loaded || !connected} onClick={onCreateProject}><Icon name="plus" size={17} /></IconButton></div>
       <nav className="project-nav" aria-label="Projects">
         {projects.map(project => <div className={`sidebar-project-row ${project.id === projectId ? 'selected' : ''}`} key={project.id}>
           <a href={`#project/${project.id}`} onClick={onNavigate} aria-label={project.name} lang={textLang(project.name)} title={project.name} aria-current={view === 'project' && project.id === projectId ? 'page' : undefined}>

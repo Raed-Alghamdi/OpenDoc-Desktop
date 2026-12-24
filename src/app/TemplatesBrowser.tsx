@@ -157,7 +157,7 @@ export function TemplatesBrowser({ selection, generation, format = 'all', connec
             <h2>{presentation ? 'The deck structure' : 'The page structure'}</h2>
             <p className="template-format">{item.descriptor.format}</p>
             <ul>{item.descriptor.structure.map(note => <li key={note}>{note}</li>)}</ul>
-            <Button className="primary" onClick={() => onCreate?.({ template: { id: item.id, name: item.descriptor.name, format: item.descriptor.documentFormat ?? 'document' } })}>
+            <Button className="primary" data-starts-change onClick={() => onCreate?.({ template: { id: item.id, name: item.descriptor.name, format: item.descriptor.documentFormat ?? 'document' } })}>
               Use with your agent
             </Button>
             {onFill && item.hand && !item.hand.pictures && <>
@@ -186,7 +186,7 @@ export function TemplatesBrowser({ selection, generation, format = 'all', connec
         <div className="pack-heading-actions">
         <PackHeadingButtons kind="template" count={items.length} connected={connected} />
         <Dialog.Root open={custom} onOpenChange={open => { setCustom(open); if (open) { setCopied(false); setCopyError(''); } }}>
-          <Dialog.Trigger render={<Button />}><Icon name="plus" size={17} />Create template</Dialog.Trigger>
+          <Dialog.Trigger render={<Button data-starts-change />}><Icon name="plus" size={17} />Create template</Dialog.Trigger>
           <Dialog.Portal>
             <Dialog.Backdrop className="ui-dialog-backdrop" />
             <Dialog.Popup className="help-dialog">

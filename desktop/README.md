@@ -17,10 +17,10 @@ This page is for people who build, test and release the app, and for people who 
 
 ## Layout
 
-- `src/main/`: the Electron main process (the shell). `src/main/workspace/` holds the workspace link, the version table, the upgrade with its backups, and the AppImage's runtime copy.
+- `src/main/`: the Electron main process (the shell). `src/main/workspace/` holds the workspace link, the version table, the upgrade with its backups, restoring one, and the AppImage's runtime copy; `src/main/restore-flow.mjs` is Restore… in Workspace Backups.
 - `src/host/`: the service host, the code that runs in the child process beside the OpenDoc service and carries requests over its IPC channel (no port), and the watchdog that ends it when the app is gone.
-- `src/preload/`: the preload script. It gives the app's own pages their calls to the main process, and the workspace page its bridge functions (`onChange`, `onHostState`, `onImportPack`, `showInFolder`, `printFile`).
-- `src/renderer/`: the app's own pages (workspace picker, crash screen, upgrade progress and result, the backups list).
+- `src/preload/`: the preload script. It gives the app's own pages their calls to the main process, and the workspace page its bridge functions (`onChange`, `onHostState`, `onImportPack`, `showInFolder`, `printFile`, `openSettings` and others).
+- `src/renderer/`: the app's own pages (workspace picker, a workspace being opened, crash screen, upgrade progress and result, the backups list, AI apps, Settings). `src/main/settings.mjs` reads and changes what the Settings window shows, `settings-window.mjs` carries its calls.
 - `src/main/updater/`: the in-app updater (install type, build-aware comparison, feed address rules, schedule, package and macOS installs). How it behaves: [How the updater works](#how-the-updater-works).
 - `resources/cli/`: the `opendoc` command for agents: `opendoc` (installed as `/usr/bin/opendoc` by the Linux packages) and `opendoc-appimage.sh` (the template the app fills in and writes to `~/.local/bin/opendoc` for an AppImage).
 - `runtime/`: the scripts that build the runtime and the installers (see "Build").
@@ -172,6 +172,8 @@ Two things the fork's owner has to do, because GitHub does not do them:
 
 `roadmap` is the repository's default branch, which is where GitHub runs schedules from, so the workflow file must be on it. The schedule uses an odd minute because the top of the hour is busy and runs get dropped. A run that stops (a conflict, or a red check) also fails, so GitHub's failure mail reaches the owner.
 
+**What the window lacks.** `tests/window-parity.test.ts` maps every command to the window's own request for it, or to the reason it needs none. A command on neither list fails the test, except in the watch's run of `verify.yml`, where it is a warning on the run and a list in the watch's issue, so a new OpenDoc release still goes through. `verify.yml` turns that on for any call with a `ref`, by naming a file in `OPENDOC_WINDOW_WARNINGS`. Once the release is in the branch the test fails there until the command is on a list.
+
 **Electron.** The watch reacts only to a new OpenDoc version, and a new Electron (Chromium, V8 and Node fixes) reaches installed apps only through a rebuild of the app. So the same daily run has a job of its own, `electron`, that compares the version pinned in `desktop/package.json` with Electron's published versions (`desktop/release/electron-check.mjs`). It opens an issue that mentions the owner when a newer release of the same major has been out for 30 days, or when that major is no longer one of the three Electron supports. There is one issue per shipped version: closing it means "not now", and it is not opened again until the pin changes. The job runs on the schedule and on a real hand-started `auto` run, never in a rehearsal, and its failure does not turn the run red. To refresh Electron: raise the pin, update the lockfile, let `desktop.yml` pass on the pull request, merge, then run the watch with mode `rebuild` (or push the next `desktop-v<version>-<build>` tag). Either way the result is a draft that waits for the maintainer.
 
 To rehearse a run without touching `roadmap`, `main` or the real tags, make a stand-in upstream with `desktop/release/fake-upstream.mjs` and use the inputs of `upstream-watch.yml` (`target_branch`, `upstream_ref`). A rehearsal tags everything `dryrun-`, publishes only as a pre-release and never pushes to the AUR.
@@ -258,6 +260,7 @@ Tests of a packaged app (the updater specs against a real package, the AppImage 
 | `session-policy.mjs` | Rules for every Electron session: permissions, allowed requests, downloads, the content security policy, and the one `app://` handler that serves the shell's pages and forwards the rest to the transport. |
 | `windows.mjs` | Window security settings, the navigation and new-window rules, the unsaved-edits guard, window state. |
 | `window-show.mjs` | When a window that was created hidden is shown: on `ready-to-show`, or a moment after its page has loaded when that event stays away (it can on Wayland, which left the app with no window). Tested without Electron. |
+| `opening-window.mjs` | The workspace's window before the workspace is open, at launch: when it comes, what it says meanwhile, who goes on in it (see [The window at launch](#the-window-at-launch)). Tested without Electron. |
 | `policy.mjs` | The rules above as pure functions (tested without Electron). |
 | `config.mjs`, `desktop-record.mjs`, `lock.mjs`, `service-session.mjs`, `window-state.mjs` | The files the app reads and writes, each with its own tests. |
 | `presenting.mjs` | What presenting needs of the main process: the display stays awake while a page fills the screen, and the Present menu item counts as the user's own action. |
@@ -266,11 +269,20 @@ Tests of a packaged app (the updater specs against a real package, the AppImage 
 | `report-problem.mjs` | Help > Report a Problem…: the question and the GitHub address, with only checked versions and names in it. |
 | `runtime.mjs`, `process-info.mjs`, `identity.mjs`, `shell-pages.mjs` | Where the runtime is and how to run its CLI; questions about other processes; names; the app's own pages. |
 
-`desktop/src/renderer/` holds the app's own pages (workspace picker, crash screen, upgrade progress and result, the backups list). They are served from `app://shell/` by the main process, never from `file://`, and get a small API from `desktop/src/preload/shell.cjs`. The workspace page (`app://opendoc/`, top frame only) gets only the two bridge functions described below.
+`desktop/src/renderer/` holds the app's own pages (workspace picker, a workspace being opened, crash screen, upgrade progress and result, the backups list). They are served from `app://shell/` by the main process, never from `file://`, and get a small API from `desktop/src/preload/shell.cjs`. The workspace page (`app://opendoc/`, top frame only) gets only the two bridge functions described below.
+
+### The window at launch
+
+The app never works without a window on screen. An AppImage's copy of its runtime (about 185 MB, on its first start and after each update) runs beside the first window, not before it:
+
+- With no workspace to open, the picker comes at once. What the user chooses there waits for the copy.
+- With the workspace of last time, its window comes after a quarter of a second, at its remembered place, with `opening.html` in it, and the workspace then loads in that same window. The page says nothing for the first second, so an ordinary start shows only the window. Then it names the workspace and says what takes the time: the runtime copy, an interrupted restore, the steps of an upgrade, or a question that waits for an answer. After ten seconds without such a reason it offers "Choose another workspace". Closing the window cancels the opening and quits.
+
+What needs the runtime (opening, creating, `opendoc stop`) waits for `runtimeReady` in `desktop-shell.mjs`. `opening.spec.mjs` holds the copy, a backup or a look at the disk back (`support/hold.mjs`) and checks what is on screen meanwhile.
 
 ### Opening a workspace
 
-Everything below happens before the window loads, in this order, and any failure stops the open with a message the picker (or a dialog, for menu actions) shows:
+Everything below happens before the workspace loads in its window, in this order, and any failure stops the open with a message the picker (or a dialog, for menu actions) shows:
 
 1. The folder must hold `.opendoc/workspace.json`, or a `package.json` (a synced workspace that has not been used on this device yet: see [Workspaces and versions](#workspaces-and-versions)). On an AppImage whose runtime copy failed, the open is refused here with that error.
 2. `.opendoc/desktop.json`: a live opendoc-desktop on it means "already open elsewhere"; a stale one (its pid is gone, or now belongs to another program) is removed.
@@ -279,7 +291,7 @@ Everything below happens before the window loads, in this order, and any failure
 5. The workspace is prepared (`workspace/prepare.mjs`, see [Workspaces and versions](#workspaces-and-versions)): marker or adoption, the `node_modules` link, `.claude/skills`, the version table and the upgrade. A refusal at any step releases the lock and leaves the workspace as it was (an empty `.opendoc` folder that the lock made is removed again).
 6. Another workspace that is open is closed first (with the unsaved-edits question), then its service stops.
 7. The service host starts (see [The service host and the bridge](#the-service-host-and-the-bridge)): a run-as-Node child of the app's executable, with the workspace as its working directory, the runtime's OpenDoc loaded through tsx, and an IPC channel; it has no listener and writes no `server.json`. It runs in its own process group, guarded three ways (see [Never left behind](#never-left-behind)). A workspace that must be read-only is started with `readOnly` (see [Workspaces and versions](#workspaces-and-versions)).
-8. `desktop.json` is written, the workspace becomes `defaultWorkspace` and `lastWorkspace` and heads `recentWorkspaces` in `config.json`, the window opens, the lock is released.
+8. `desktop.json` is written, the workspace becomes `defaultWorkspace` (unless Settings holds that to one workspace) and `lastWorkspace` and heads `recentWorkspaces` in `config.json`, the window opens, the lock is released.
 
 On quit, the service is asked to close (it finishes accepted saves first; SIGKILL after 8 seconds), `desktop.json` is removed and the lock is released. A workspace that is still opening when the app quits is cancelled: its host is killed, its lock released (the shell keeps the pending open, so `shutdown()` does not depend on the open having finished) and nothing is written. After a `kill -9` of the main process the host and everything it started are gone within about a second (see [Never left behind](#never-left-behind)), and `desktop.json` and, if the app was opening a workspace, `update.lock` stay behind, stale, for the next launch to report (a stale lock is never cleared on its own; the picker offers "Clear stale lock").
 
@@ -323,7 +335,7 @@ The pin is `dependencies.opendoc` in `package.json`; the runtime's version is th
 |---|---|
 | Same minor, older or equal patch | Opens; the pin moves up to the app's version when behind. |
 | Same minor, newer patch | Read-only: "Update the app to edit it." |
-| Older minor (or major) | One dialog: **Upgrade** (backup first), **Open read-only**, or Cancel, with the box "Upgrade my workspaces without asking from now on" (`upgradeWithoutAsking`). |
+| Older minor (or major) | One dialog: **Upgrade** (backup first), **Open read-only**, or Cancel, with the box "Upgrade my workspaces without asking from now on (you can change this in Settings)" (`upgradeWithoutAsking`). |
 | Newer minor (or major) | Read-only: "This workspace was upgraded by OpenDoc x.y. Update the app to edit it." |
 
 The pin only ever moves up: `writePin` reads the file again and refuses to lower a pin that another device moved up meanwhile. `package.json` is rewritten atomically (a `package.json.opendoc-<pid>.part` temp, then a rename) with its indentation, key order, line endings, UTF-8 byte order mark and final newline kept, and `package-lock.json` is never touched. A symlinked `package.json` is written through to its real file when that is inside the workspace, and refused otherwise. The workspace format is compared before the version: an older `formatVersion` goes to the upgrade path, a newer one to the read-only path ("created by a newer OpenDoc"), and a read-only outcome writes nothing but the `node_modules` link. Temporary files beside workspace files end in `.part` (on the default exclude lists of the common sync clients, which is not verified here), and the next open removes those whose process is gone.
@@ -356,23 +368,26 @@ Before the pin moves, the upgrade writes `.opendoc/upgrade-pending.json`, and re
 
 The backup is `<data>/backups/<workspace>-<YYYY-MM-DD-HHMMSS>/`. The name never starts with a dot, so a workspace folder called `.notes` still lists. It holds:
 
-- `backup.json`: source, from and to versions, time, file count, bytes.
+- `backup.json`: source, the version the workspace was on, from and to versions, workspace format, the workspace's id, time, file count, bytes. A `before-restore` backup also lists what the restore added and which folders it removed.
 - `workspace/`: a copy of everything except the top-level `node_modules`, `.opendoc` and `output` and the metadata of version control and file sync.
 
-That metadata is neither backed up nor restored: `.git`, `.hg`, `.svn`, `.jj`, `.sync_*.db*`, `._sync_*.db*`, `.csync_journal.db*`, `.owncloudsync.log*`, `.nextcloudsync.log*`, `.~lock.*`, `.stfolder`, `.stignore`, `.stversions`, `.dropbox*`, at any depth. Restoring an old `.git` would silently roll back commits.
+That metadata is neither backed up nor restored: `.git`, `.hg`, `.svn`, `.jj`, `.sync_*.db*`, `._sync_*.db*`, `.csync_journal.db*`, `.owncloudsync.log*`, `.nextcloudsync.log*`, `.~lock.*`, `.stfolder`, `.stignore`, `.stversions`, `.dropbox*`, at any depth, and the passing files of a render (`.forme-render-*`). Restoring an old `.git` would silently roll back commits.
 
-Free space is checked first. The backup is built in `.<name>.partial` and renamed. A `.partial` folder older than ten minutes (a crash; it is only a copy) is removed when the app starts and when the backups page opens. Backups are never deleted automatically; File > Workspace Backups… lists them with Reveal and Delete (to the trash, after a question).
+Free space is checked first. The backup is built in `.<name>.partial` and renamed. A `.partial` folder older than ten minutes (a crash; it is only a copy) is removed when the app starts and when the backups page opens. Backups are never deleted automatically; File > Workspace Backups… lists them with Restore…, Show files and Delete (to the trash, after a question).
 
 #### Restore
 
 Restore works file by file and never moves a file across filesystems. In order:
 
 1. It checks the free space (for the safety copy and for the new files).
-2. It writes `.opendoc/restore-journal.json` before the first change.
-3. It copies (never moves) the current version of every file that will change or disappear into a new `before-restore` backup (`scope: "changed-files"`).
-4. It replaces files one at a time atomically, removes the files the backup lacks, and leaves identical files alone (same inode).
+2. It copies (never moves) the current version of every file that will change or disappear into a new `before-restore` backup (`scope: "changed-files"`).
+3. It writes `.opendoc/restore-journal.json` before the first change.
+4. It replaces files one at a time atomically, removes the files the backup lacks, and leaves identical files alone (same inode). A backup of changed files removes only what the restore that made it had added.
+5. It writes the workspace format and `.opendoc/restored.json`, which the journal covers too, and removes the journal.
 
-If any step fails it rolls back from the safety copy. The safety copy is deleted only when the rollback fully succeeded; if it did not, the error names the folder that holds it and keeps the journal. After a restore the workspace counts as read-only.
+If any step fails it rolls back from the safety copy. A path of the plan that by then holds neither what was there before nor what the restore puts there was written by someone else; it is first copied into a backup of changed files (`interrupted: true`), and nothing is undone when that copy cannot be made. The safety copy is deleted only when the rollback fully succeeded; if it did not, the error names the folder that holds it and keeps the journal. Restoring is one function, `restoreWorkspace` in `workspace/restore.mjs`, used by the result screen of a failed upgrade and by Restore…. While `.opendoc/restored.json` is there, an upgrade is never done without asking; it goes when the workspace is on the app's version again. It lives with the workspace, not in `config.json`, because it describes those files and must change in the same all-or-nothing step.
+
+Restore… (`restore-flow.mjs`) goes in this order: the question, from `planRestore`, the same plan the restore runs; closing the workspace; the workspace lock; the checks opening has (`workspace/in-use.mjs`); `recoverRestore`; the restore; opening. Before the first write it notes the restore in `backups/.restoring.json`, so that a start after a kill can clear its own lock, undo what was half done and say which happened.
 
 Rollback and recovery are one routine that reads the state of each path and does only what is still needed, so they can run again from any state (a kill in the middle of the restore or of the rollback, a file that became a folder or the other way round). The temporary files of the plan's paths are removed at any depth, files that already equal their saved copy are not rewritten (no room needed on a full disk), and a folder the backup lacks that holds version control or sync metadata stays and is named in the result.
 
@@ -380,7 +395,7 @@ A journal found at the next open of the workspace, or on the backups page, is ac
 
 ### Files
 
-- `config.json` in the profile folder (`~/.config/opendoc-desktop/` on Linux, `~/Library/Application Support/opendoc-desktop/` on macOS): `defaultWorkspace`, `lastWorkspace` (what the next launch opens: a path, `null` after Close Workspace, absent in an older config, which then opens the default), `recentWorkspaces` (at most 10, newest first), and the keys of other parts of the app. Written atomically with mode 0600; unknown keys are kept. Opening a workspace makes it the default, because the router skill and the agents use the default.
+- `config.json` in the profile folder (`~/.config/opendoc-desktop/` on Linux, `~/Library/Application Support/opendoc-desktop/` on macOS): `defaultWorkspace`, `lastWorkspace` (what the next launch opens: a path, `null` after Close Workspace, absent in an older config, which then opens the default), `recentWorkspaces` (at most 10, newest first), and the keys of other parts of the app. Written atomically with mode 0600; unknown keys are kept. Opening a workspace makes it the default, because the router skill and the agents use the default, unless `agentWorkspacePinned` is true (Settings > Workspace agents use).
 - `window-state.json` beside it: size, position and maximised state of the workspace window. A saved position off every connected display is dropped.
 - `logs/workspace-<id>.log` beside it: what the service printed, and when the app started and restarted it. The crash screen and the Help menu link to it.
 - The data folder (`$XDG_DATA_HOME/opendoc-desktop`, else `~/.local/share/opendoc-desktop`; on macOS the same folder as the profile, `~/Library/Application Support/opendoc-desktop`): `backups/` (one folder per upgrade or restore), `runtime/` (an AppImage's runtime copies and the `current` link; none elsewhere) `integrations/` (the stable copy of the plugin files) and `integrations.json` (the record of what the AI apps screen connected; see [AI apps](../docs/DESKTOP.md#ai-apps)). `workspace/paths.mjs` decides the location.
@@ -443,7 +458,7 @@ What a user sees for each install type is in [Updates](../docs/DESKTOP.md#update
 
 #### When it checks
 
-Once at launch and then once a day while the app is open (when the switch is on), and whenever the user chooses "Check for Updates…". Nothing is sent while the app is closed. A background check is silent unless there is something to do; a manual one always answers.
+Once at launch and then once a day while the app is open (when the switch is on), and whenever the user chooses "Check for Updates…". Nothing is sent while the app is closed. A check carries nothing that tells one installation from another: electron-updater would make a random number for each, keep it in `.updaterId` and send it along, and `classes.mjs` replaces it with the same zeros everywhere. A background check is silent unless there is something to do; a manual one always answers.
 
 #### Where it looks
 

@@ -136,6 +136,9 @@ export function hiddenNotice(status, { install, home }) {
       ? 'Remove or rename that file, choose Install Command-Line Tool, then open a new terminal.'
       : 'Remove or rename that file, then open a new terminal.';
   return {
+    path: short(status.path),
+    what,
+    remedy,
     message: 'Agents on this computer run another opendoc.',
     detail: `Agents and terminals that run "opendoc" get this file, not this app's command:\n\n${short(status.path)}\n\n${what}\n\n${remedy} The app does not change or delete it.`,
   };

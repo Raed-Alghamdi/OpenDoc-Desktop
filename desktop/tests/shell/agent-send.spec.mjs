@@ -2,12 +2,15 @@
 // agents and `opendoc` on a scratch PATH that has no node and no npx. No real terminal or agent is started.
 // Screenshots go to $OPENDOC_AGENT_SHOTS when it is set.
 import { expect, test } from '@playwright/test';
+import { execFile } from 'node:child_process';
 import { readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { fakeAgent, fakeOpendoc, fakeTerminal, received, started, terminalArguments } from './support/agent-standins.mjs';
 import { launchApp, newProfile, newWorkspace, stubNative } from './support/app.mjs';
 import { slow, waitFor, waitForOpen } from './support/helpers.mjs';
 import { integrationsWorld } from './support/integrations.mjs';
+import { unpackedDir } from './support/paths.mjs';
 import { appCommandLine } from '../../../src/app/agentPrompts.ts';
 
 const shots = process.env.OPENDOC_AGENT_SHOTS;
@@ -116,6 +119,27 @@ test.describe.serial('send to an agent', () => {
     await expect(page.getByText('Sent to Claude Code. Follow along in your terminal.').first()).toBeVisible();
     expect((await stored(page))[0]).toMatchObject({ sentTo: 'claude', brief: brief.trim() });
     await shoot(app, page, 'card-sent');
+  });
+
+  test('what was said about it goes once it is out of date, also while the window is away', async () => {
+    const opendoc = (...args) => promisify(execFile)(join(unpackedDir, 'resources', 'cli', 'opendoc'), args, { cwd: workspace, env: { PATH: '/usr/bin:/bin', HOME: world.home, LANG: 'C.UTF-8' }, timeout: 240_000 });
+    const sent = page.getByText('Sent to Claude Code. Follow along in your terminal.');
+    const ready = page.getByText('Your document is ready in Getting started');
+    // The terminal takes the focus. From here no message goes by itself: they wait for the user to come back.
+    await page.evaluate(() => { window.dispatchEvent(new Event('blur')); });
+    await expect(sent.first()).toBeVisible();
+    await opendoc('create', 'board-summary', '--project', 'getting-started', '--title', 'Board summary');
+    await opendoc('tags', 'status', 'board-summary', 'draft');
+    const card = page.locator('.handoff-card');
+    await expect(card).toContainText('Claude Code is writing Board summary', slow);
+    await expect(sent.first()).toBeVisible();
+    await opendoc('tags', 'status', 'board-summary', 'final');
+    await expect(card).toContainText('Ready: Board summary', slow);
+    await expect(ready.first()).toBeVisible();
+    await expect(sent).toHaveCount(0);
+    await page.evaluate(() => { location.hash = '#document/board-summary'; });
+    await expect(ready).toHaveCount(0);
+    await page.evaluate(() => { window.dispatchEvent(new Event('focus')); });
   });
 
   test('the menu offers Codex, by keyboard, and the button names the one used last', async () => {

@@ -130,6 +130,7 @@ test('a refusal for a missing signature never starts pkexec', async () => {
   assert.deepEqual([result.outcome, result.reason], ['failed', 'no-signature']);
   assert.deepEqual(await tools.calls('pkexec'), []);
   assert.deepEqual(await tools.calls('dpkg'), []);
+  assert.deepEqual(await tools.calls('apt-get'), []);
   // With PATH pointing at the fake tools the real install would have called pkexec; here the class stops before it.
   const before = process.env.PATH;
   process.env.PATH = tools.bin;
@@ -284,6 +285,20 @@ test('the AppImage preflight also checks free space (about the size of the AppIm
   assert.match(blocked.message, /not enough free space/);
   const roomy = await appImageSetup({ seams: { statfs: () => ({ bavail: 1e9, bsize: 4096 }) } });
   assert.deepEqual(await roomy.updater.preflight(), { ok: true });
+});
+
+test('the AppImage preflight removes the copy a killed swap left, before it counts the room', async () => {
+  const { updater, apps } = await appImageSetup();
+  await writeFile(join(apps, `.opendoc-desktop-x86_64.AppImage.update-${process.pid}`), 'copy');
+  assert.deepEqual(await updater.preflight(), { ok: true });
+  assert.deepEqual(await readdir(apps), ['opendoc-desktop-x86_64.AppImage']);
+});
+
+test('the preflight finds the copy of an AppImage with a version in its name, which was staged under the release name', async () => {
+  const { updater, apps } = await appImageSetup({ name: 'OpenDoc-0.6.1.AppImage' });
+  await writeFile(join(apps, `.opendoc-desktop-x86_64.AppImage.update-${process.pid}`), 'copy');
+  assert.deepEqual(await updater.preflight(), { ok: true });
+  assert.deepEqual(await readdir(apps), ['OpenDoc-0.6.1.AppImage']);
 });
 
 test('the stock swap is not used: doInstall does not unlink the AppImage first', async () => {

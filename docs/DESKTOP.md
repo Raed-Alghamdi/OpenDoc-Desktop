@@ -61,7 +61,7 @@ An AppImage needs FUSE 2. On Ubuntu 24.04: `sudo apt install libfuse2t64`. The `
    ./opendoc-desktop-x86_64.AppImage
    ```
 
-3. The first start copies the runtime (about 185 MB) to `~/.local/share/opendoc-desktop/runtime/<version>-<build>/`, because an AppImage's own files exist only while it runs. Workspaces link to that copy.
+3. The first start copies the runtime (about 185 MB) to `~/.local/share/opendoc-desktop/runtime/<version>-<build>/`, because an AppImage's own files exist only while it runs. Workspaces link to that copy. An update makes the new copy before it removes the old one, so for a moment both are there; if the disk has no room for it, the app says how much it needs and opens no workspace.
 
 Good to know:
 
@@ -83,7 +83,7 @@ The package installs:
 - the `opendoc` command as `/usr/bin/opendoc`;
 - where AppArmor is on (Ubuntu 24.04 and later), `/etc/apparmor.d/opendoc-desktop`, which lets the app's sandbox work.
 
-It depends on `libgtk-3-0`, `libnotify4`, `libnss3`, `libxss1`, `libxtst6`, `xdg-utils`, `libatspi2.0-0`, `libuuid1` and `libsecret-1-0`, which `apt` installs for you.
+It depends on `libgtk-3-0`, `libnotify4`, `libnss3`, `libxss1`, `libxtst6`, `xdg-utils`, `libatspi2.0-0`, `libuuid1`, `libsecret-1-0`, `openssl`, the sound and GBM libraries (`libasound2t64` or `libasound2`, `libgbm1`) and `pkexec`, which `apt` installs for you.
 
 ### rpm (Fedora, openSUSE)
 
@@ -127,6 +127,8 @@ The app needs a Mac with Apple Silicon (M1 or newer).
 
 1. Open the `.dmg` and drag opendoc-desktop to the Applications folder (or unzip the `.zip` and move the app there).
 2. Open the app from Applications. The first launch is blocked: see below.
+
+The menu bar calls the app OpenDoc Desktop. The file is `opendoc-desktop.app`, and that is the name Finder and macOS's messages about the app use. An update keeps the file's name and place.
 
 Do not run it from the disk image or from the Downloads folder: macOS then runs it from a temporary read-only copy, which cannot update itself and cannot install the `opendoc` command.
 
@@ -197,7 +199,7 @@ What the app does next depends on how it was installed:
 | Install | What you do | What happens |
 |---|---|---|
 | AUR package | Nothing in the app. Update the system as usual (`yay -Syu`). | The package carries an empty file `resources/update-disabled`, so the in-app updater does not exist and the app makes no update requests. |
-| AppImage | Nothing. | The new file is downloaded in the background (only the changed blocks, when the server allows it) and replaces the AppImage when you quit. The next start is the new build, with no password. The `opendoc` command keeps working. |
+| AppImage | Nothing. | The new file is downloaded in the background (only the changed blocks, when the server allows it) and replaces the AppImage when you quit. The next start is the new build, with no password. The `opendoc` command keeps working. If the app is killed while it replaces itself, the old AppImage stays, and the next check removes the unfinished copy beside it. |
 | deb, rpm, or a pacman file installed by hand | Click **Restart to Update** (a dialog, and a menu item that stays until used), then type your system password. | The package is downloaded in the background, together with the release's signature for it (`<package>.sig`). As root, the installer checks the package against its SHA-512 and its signature against the release key, and installs it only if both hold. |
 | macOS | Click **Restart to Update**. | The app downloads the new build, checks it, replaces itself and restarts. |
 

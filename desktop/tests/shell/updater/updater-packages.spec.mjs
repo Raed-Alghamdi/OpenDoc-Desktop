@@ -60,11 +60,11 @@ test.describe('a package install updates through one pkexec call', () => {
       expect(call).toHaveLength(9);
       // The script carries the stand-in release key, and the key the checks use is not an argument.
       expect(call[3]).toContain(key.publicPem.trimEnd());
-      const [dpkg] = await tools.calls('dpkg');
-      expect(dpkg[0]).toBe('-i');
-      expect(dpkg[1]).toMatch(/\/update\.deb$/);
-      expect(dpkg[1]).not.toBe(call[5]);
-      expect(await tools.calls('apt-get')).toEqual([]);
+      const [apt] = await tools.calls('apt-get');
+      expect(apt[0]).toBe('install');
+      expect(apt.at(-1)).toMatch(/\/update\.deb$/);
+      expect(apt.at(-1)).not.toBe(call[5]);
+      expect(await tools.calls('dpkg')).toEqual([]);
 
       // Only the metadata and the one file were asked for, and the dialogs were the offer and nothing else.
       const asked = (await feed.requests()).map(request => request.path.split('?')[0]);
@@ -81,6 +81,7 @@ test.describe('a package install updates through one pkexec call', () => {
       await run.waitForDialog('Update cancelled');
       expect(await tools.calls('pkexec')).toHaveLength(1);
       expect(await tools.calls('dpkg')).toEqual([]);
+      expect(await tools.calls('apt-get')).toEqual([]);
       expect(await run.relaunched()).toBe(false);
       expect(await exited(run.app, 1500)).toBe(false);
       expect(await readdir(join(run.updaterCache, 'pending'))).toContain(deb.name);
@@ -118,6 +119,7 @@ test.describe('a package install updates through one pkexec call', () => {
       expect(failure.detail).not.toContain('sudo apt install');
       expect(await tools.calls('pkexec')).toEqual([]);
       expect(await tools.calls('dpkg')).toEqual([]);
+      expect(await tools.calls('apt-get')).toEqual([]);
       expect(await run.relaunched()).toBe(false);
       // Asked for when the download finished, and once more when the install was tried.
       const signatureRequests = (await feed.requests()).filter(request => request.path.endsWith('.sig'));
@@ -136,6 +138,7 @@ test.describe('a package install updates through one pkexec call', () => {
       expect(failure.detail).not.toContain('sudo apt install');
       expect(await tools.calls('pkexec')).toHaveLength(1);
       expect(await tools.calls('dpkg')).toEqual([]);
+      expect(await tools.calls('apt-get')).toEqual([]);
       expect(await run.relaunched()).toBe(false);
     } finally { await run.app.close().catch(() => {}); }
   });
@@ -148,6 +151,7 @@ test.describe('a package install updates through one pkexec call', () => {
       const failure = await run.waitForDialog('The update could not be installed');
       expect(failure.detail).toContain('not signed with the OpenDoc Desktop release key');
       expect(await tools.calls('dpkg')).toEqual([]);
+      expect(await tools.calls('apt-get')).toEqual([]);
     } finally { await run.app.close().catch(() => {}); }
   });
 

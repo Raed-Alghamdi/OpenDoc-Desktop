@@ -98,7 +98,15 @@ test('a failed copy (disk full) is reported, leaves no half copy, and keeps the 
   await prepareAppImageRuntime({ source, dataDir });
   const next = await makeRuntime(join(base, 'mount2', 'resources', 'runtime'), { runtimeVersion: '0.6.2', build: 9 });
   const full = async (from, to) => { await writeFile(join(to, 'partial'), 'half'); throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }); };
-  await assert.rejects(prepareAppImageRuntime({ source: next, dataDir, copy: full }), error => /could not be copied to .*0\.6\.2-9/.test(error.message) && /no space left/.test(error.message));
+  // A full disk says so in plain words: where, how much room, and what to do (not the copy's own error).
+  await assert.rejects(prepareAppImageRuntime({ source: next, dataDir, copy: full }), error => {
+    assert.ok(error.message.startsWith(`There is not enough free space to set up OpenDoc in ${join(dataDir, 'runtime')}. It needs about 1 MB there.`), error.message);
+    assert.match(error.message, /Free some space, then quit OpenDoc Desktop and open it again\.$/);
+    assert.doesNotMatch(error.message, /ENOSPC/);
+    return true;
+  });
+  const broken = async () => { throw Object.assign(new Error('EIO: i/o error'), { code: 'EIO' }); };
+  await assert.rejects(prepareAppImageRuntime({ source: next, dataDir, copy: broken }), error => /could not be copied to .*0\.6\.2-9: EIO/.test(error.message));
   assert.deepEqual(await names(dataDir), ['0.6.1-7', 'current'], 'no .tmp folder and no 0.6.2-9');
   assert.equal(await readlink(join(dataDir, 'runtime', 'current')), '0.6.1-7');
 });

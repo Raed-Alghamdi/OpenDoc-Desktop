@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { setWritable } from '../../runtime/permissions.mjs';
-import { builderConfig, desktop, documentTypeProblems, PACK_EXTENSION, PACK_MIME_TYPE } from './builder-support.mjs';
+import { builderConfig, desktop, documentTypeProblems, helperSuffixes, PACK_EXTENSION, PACK_MIME_TYPE } from './builder-support.mjs';
 
 const config = builderConfig();
 const mimePath = path.join(desktop, 'resources', 'mime', 'opendoc-desktop.xml');
@@ -109,19 +109,26 @@ test('check-packaged.mjs accepts the unpacked apps it should and names what is w
   const plist = (types) => `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>${types}</dict></plist>\n`;
   const goodTypes = `<key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</key><string>OpenDoc design pack</string><key>LSItemContentTypes</key><array><string>${config.appId}.pack</string></array></dict></array>`
     + `<key>UTExportedTypeDeclarations</key><array><dict><key>UTTypeIdentifier</key><string>${config.appId}.pack</string><key>UTTypeConformsTo</key><array><string>public.zip-archive</string></array><key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>${PACK_EXTENSION}</string></array><key>public.mime-type</key><array><string>${PACK_MIME_TYPE}</string></array></dict></dict></array>`;
+  // The names a Mac build has (mac-name.test.mjs), so that the other checks are what differs here.
+  const names = `<key>CFBundleName</key><string>OpenDoc Desktop</string><key>CFBundleDisplayName</key><string>OpenDoc Desktop</string><key>CFBundleExecutable</key><string>opendoc-desktop</string><key>CFBundleIdentifier</key><string>${config.appId}</string>`;
   try {
     for (const resources of [path.join(scratch, 'dist', 'linux-unpacked', 'resources'), path.join(scratch, 'dist', 'mac-arm64', 'opendoc-desktop.app', 'Contents', 'Resources')]) {
       mkdirSync(resources, { recursive: true });
       cpSync(path.join(desktop, 'integrations'), path.join(resources, 'integrations'), { recursive: true });
     }
+    const contents = path.join(scratch, 'dist', 'mac-arm64', 'opendoc-desktop.app', 'Contents');
+    for (const [folder, name] of [['MacOS', 'opendoc-desktop'], ...helperSuffixes.map((suffix) => [path.join('Frameworks', `OpenDoc Desktop Helper${suffix}.app`, 'Contents', 'MacOS'), `OpenDoc Desktop Helper${suffix}`])]) {
+      mkdirSync(path.join(contents, folder), { recursive: true });
+      writeFileSync(path.join(contents, folder, name), '');
+    }
     cpSync(path.join(desktop, 'resources', 'updater'), path.join(scratch, 'dist', 'linux-unpacked', 'resources', 'updater'), { recursive: true });
-    writeFileSync(path.join(scratch, 'dist', 'mac-arm64', 'opendoc-desktop.app', 'Contents', 'Info.plist'), plist(goodTypes));
+    writeFileSync(path.join(scratch, 'dist', 'mac-arm64', 'opendoc-desktop.app', 'Contents', 'Info.plist'), plist(names + goodTypes));
     mkdirSync(path.join(macRuntime, 'node_modules', 'opendoc'), { recursive: true });
     writeFileSync(path.join(macRuntime, 'node_modules', 'opendoc', 'font.ttf'), 'a font');
     setWritable(macRuntime, false);
     const good = run('--require', 'linux', '--require', 'mac');
     assert.equal(good.status, 0, good.stdout + good.stderr);
-    assert.equal(good.stdout.match(/^ok /gm).length, 7);
+    assert.equal(good.stdout.match(/^ok /gm).length, 8);
     assert.match(good.stdout, /^ok {4}mac-arm64\/opendoc-desktop\.app runtime is read-only: nothing writable$/m);
 
     // A runtime the signing hooks left writable, in part or as a whole.
@@ -147,7 +154,7 @@ test('check-packaged.mjs accepts the unpacked apps it should and names what is w
     assert.match(dropped.stdout, /FAIL {2}linux-unpacked integrations: missing .*\.agents/);
 
     // An app that claims plain ZIP files.
-    writeFileSync(path.join(scratch, 'dist', 'mac-arm64', 'opendoc-desktop.app', 'Contents', 'Info.plist'), plist(goodTypes.replace(`<string>${config.appId}.pack</string></array></dict></array><key>UT`, `<string>${config.appId}.pack</string><string>public.zip-archive</string></array></dict></array><key>UT`)));
+    writeFileSync(path.join(scratch, 'dist', 'mac-arm64', 'opendoc-desktop.app', 'Contents', 'Info.plist'), plist(names + goodTypes.replace(`<string>${config.appId}.pack</string></array></dict></array><key>UT`, `<string>${config.appId}.pack</string><string>public.zip-archive</string></array></dict></array><key>UT`)));
     const claimed = run('--require', 'mac');
     assert.notEqual(claimed.status, 0);
     assert.match(claimed.stdout, /public\.zip-archive/);

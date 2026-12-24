@@ -1,10 +1,11 @@
 // Shared by the packaging tests and scripts: the parsed electron-builder config, an Info.plist reader, and the rule for the macOS
 // design pack document type. js-yaml and plist are electron-builder's own dependencies, reached through it so the desktop
 // package needs no new dependency.
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { displayName } from '../../src/main/identity.mjs';
 
 export const desktop = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
 
@@ -15,8 +16,29 @@ const fromBuilder = (name) => {
 };
 
 export const builderConfig = () => fromBuilder('js-yaml').load(readFileSync(path.join(desktop, 'electron-builder.yml'), 'utf8'));
+export const readYaml = (file) => fromBuilder('js-yaml').load(readFileSync(file, 'utf8'));
 export const asarModule = () => fromBuilder('@electron/asar');
 export const readPlist = (file) => fromBuilder('plist').parse(readFileSync(file, 'utf8'));
+
+// The names inside a Mac app (runtime/mac-name.mjs). Electron opens its helpers as "<CFBundleName> Helper.app", so a helper
+// named otherwise is an app that stops at launch. `contents` is the .app's Contents folder. Returns a list of problems.
+export const helperSuffixes = ['', ' (GPU)', ' (Plugin)', ' (Renderer)'];
+export function bundleNameProblems(contents, appId) {
+  const problems = [];
+  const info = readPlist(path.join(contents, 'Info.plist'));
+  const expected = { CFBundleName: displayName, CFBundleDisplayName: displayName, CFBundleExecutable: builderConfig().executableName, CFBundleIdentifier: appId };
+  for (const [key, value] of Object.entries(expected)) if (info[key] !== value) problems.push(`${key} is ${JSON.stringify(info[key])}, not ${JSON.stringify(value)}`);
+  if (info.CFBundleExecutable && !existsSync(path.join(contents, 'MacOS', info.CFBundleExecutable))) problems.push(`no executable Contents/MacOS/${info.CFBundleExecutable}`);
+  const frameworks = path.join(contents, 'Frameworks');
+  const helpers = existsSync(frameworks) ? readdirSync(frameworks).filter((name) => / Helper.*\.app$/.test(name)).map((name) => name.slice(0, -'.app'.length)).sort() : [];
+  const wanted = helperSuffixes.map((suffix) => `${info.CFBundleName} Helper${suffix}`);
+  for (const name of wanted) if (!helpers.includes(name)) problems.push(`no helper ${name}.app, which Electron looks for (found: ${helpers.join(', ') || 'none'})`);
+  for (const name of helpers) {
+    if (!name.startsWith(`${info.CFBundleName} Helper`)) problems.push(`the helper ${name}.app is not named after CFBundleName`);
+    else if (!existsSync(path.join(frameworks, `${name}.app`, 'Contents', 'MacOS', name))) problems.push(`the helper ${name}.app has no executable ${name}`);
+  }
+  return problems;
+}
 
 export const PACK_EXTENSION = 'opendoc.zip';
 export const PACK_MIME_TYPE = 'application/x-opendoc-pack';

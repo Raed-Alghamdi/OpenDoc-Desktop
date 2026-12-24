@@ -316,7 +316,7 @@ It refuses to replace an `opendoc` that is not ours, refuses when the app runs t
 
 ### When another `opendoc` comes first
 
-Agents run whichever `opendoc` comes first on your PATH. At each start the app asks your shell for its PATH (as a login shell and as an interactive one) and looks at the first `opendoc` there, without running it. If it is not this app's command, the app says so once for that file: where it is, what it is when that can be told (an npm package, an older OpenDoc Desktop launcher and the file it points to, a mise shim), and to remove or rename it. The app never changes or deletes it. A shell alias or function named `opendoc` is not seen.
+Agents run whichever `opendoc` comes first on your PATH. At each start the app asks your shell for its PATH (as a login shell and as an interactive one) and looks at the first `opendoc` there, without running it. If it is not this app's command, the app says so once for that file: where it is, what it is when that can be told (an npm package, an older OpenDoc Desktop launcher and the file it points to, a file made by the version manager mise), and to remove or rename it. The app never changes or deletes it. A shell alias or function named `opendoc` is not seen.
 
 ### Check it
 

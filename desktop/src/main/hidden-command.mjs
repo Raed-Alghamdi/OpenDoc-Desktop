@@ -122,7 +122,7 @@ export function hiddenNotice(status, { install, home }) {
       : 'It is an older OpenDoc Desktop launcher.',
     'package-launcher': 'It is the command of another OpenDoc Desktop, installed as a system package.',
     npm: `It is the npm package opendoc${status.version ? ` ${status.version}` : ''}.`,
-    mise: 'It is a mise shim.',
+    mise: 'It was made by mise, a tool that manages program versions.',
     unknown: 'It is not from this app.',
   }[status.kind];
   const remedy = status.kind === 'package-launcher'

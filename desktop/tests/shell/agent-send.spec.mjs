@@ -70,6 +70,18 @@ test.describe.serial('send to an agent', () => {
     await dialog.getByRole('textbox', { name: /^Brief/ }).fill(brief);
     expect(await dialog.getByLabel('Prompt').inputValue()).toContain(appCommandLine);
     await shoot(app, page, 'create-send');
+    // In a low window the buttons stay in view while the dialog scrolls under them.
+    await resize(app, 900, 600);
+    await expect(dialog.getByRole('button', { name: 'Send to Claude Code' })).toBeInViewport({ ratio: 1 });
+    await resize(app, 1280, 860);
+    // Without a connection the dialog itself says why Send is off.
+    const hostState = state => app.evaluate(({ BrowserWindow }, value) => BrowserWindow.getAllWindows()[0].webContents.send('opendoc:host-state', value), state);
+    await hostState('restarting');
+    await expect(dialog.getByText('Connection lost. You can still copy the prompt.')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Send to Claude Code' })).toBeDisabled();
+    await expect(dialog.getByText(/Sending still works/)).toHaveCount(0);
+    await hostState('running');
+    await expect(dialog.getByRole('button', { name: 'Send to Claude Code' })).toBeEnabled();
   });
 
   test('a prompt the page sends without a click or key press goes nowhere, and only the two agents can be named', async () => {
@@ -101,7 +113,7 @@ test.describe.serial('send to an agent', () => {
     await expect(card).toContainText('Waiting for Claude Code');
     await expect(card).toContainText('Sent to Claude Code');
     await expect(card.getByRole('button', { name: 'Copy prompt' })).toBeVisible();
-    await expect(page.getByText('Sent to Claude Code. It works in your terminal.').first()).toBeVisible();
+    await expect(page.getByText('Sent to Claude Code. Follow along in your terminal.').first()).toBeVisible();
     expect((await stored(page))[0]).toMatchObject({ sentTo: 'claude', brief: brief.trim() });
     await shoot(app, page, 'card-sent');
   });
@@ -143,8 +155,10 @@ test.describe.serial('send to an agent', () => {
     await rest(page);
     await dialog.getByRole('textbox', { name: /^Brief/ }).fill('Not sent.');
     await dialog.getByRole('button', { name: /^Send to / }).click();
-    await expect(dialog.getByRole('alert')).toHaveText('The terminal could not be started. xdg-terminal-exec stopped at once (code 4).');
+    await expect(dialog.getByRole('alert')).toHaveText('The terminal could not be started. xdg-terminal-exec stopped at once (code 4). Copy the prompt instead.');
     await expect(dialog.getByRole('textbox', { name: /^Brief/ })).toHaveValue('Not sent.');
+    // The failure is the one thing said under the buttons.
+    await expect(dialog.getByText(/Sending still works/)).toHaveCount(0);
     expect((await stored(page)).length).toBe(before);
     await shoot(app, page, 'create-failed');
     await dialog.getByRole('button', { name: 'Copy prompt' }).click();
@@ -166,6 +180,11 @@ test.describe.serial('send to an agent', () => {
     const send = panel.getByRole('button', { name: 'Send to Codex' });
     await expect(send).toBeVisible();
     await expect(panel.getByRole('button', { name: 'Copy prompt' })).toBeVisible();
+    // In the narrow panel the two halves stay one control: the name is whole and the second half stays narrow.
+    await resize(app, 640, 480);
+    expect((await panel.getByRole('button', { name: 'Choose another agent' }).boundingBox()).width).toBeLessThan(40);
+    expect(await send.locator('span').evaluate(label => label.scrollWidth <= label.clientWidth)).toBe(true);
+    await resize(app, 1280, 860);
     await shoot(app, page, 'comments-send');
     await rest(page);
     await forget(world, 'codex');
@@ -173,7 +192,7 @@ test.describe.serial('send to an agent', () => {
     const got = await received(world, 'codex');
     expect(got.prompt).toMatch(/^Apply the open comments on the document .*welcome/);
     expect(got.prompt).toContain(appCommandLine);
-    await expect(page.getByText('Sent the comment to Codex. It works in your terminal.').first()).toBeVisible();
+    await expect(page.getByText('Sent the comment to Codex. Follow along in your terminal.').first()).toBeVisible();
     await expect(panel.locator('.comment-handoff-status')).toHaveText('Sent to Codex');
     await expect(send).toBeDisabled();
     await expect(send).toBeFocused();

@@ -108,11 +108,11 @@ export function startDetached(file, args, { cwd, env, settleMs }) {
   return new Promise(accept => {
     let child;
     try { child = spawn(file, args, { cwd, env, detached: true, stdio: 'ignore' }); }
-    catch (error) { return accept(error.message); }
+    catch (error) { return accept(`${error.message}.`); }
     const name = file.split('/').pop();
     const finish = problem => { clearTimeout(timer); child.removeAllListeners('exit'); child.unref(); accept(problem); };
     const timer = setTimeout(() => finish(null), settleMs);
-    child.once('error', error => finish(error.message));
+    child.once('error', error => finish(`${error.message}.`));
     child.once('exit', (code, signal) => finish(code === 0 ? null : `${name} stopped at once (${signal ?? `code ${code}`}).`));
   });
 }
@@ -159,14 +159,14 @@ export class AgentLauncher {
     if (this.busy || this.now() - this.last < this.restMs) return { ok: false, message: 'A request was just sent. Wait a moment, then try again.' };
     this.busy = true;
     try { return await this.#send(folder, request); }
-    catch (error) { return { ok: false, message: `${request.agent.name} could not be started: ${error.message}` }; }
+    catch (error) { return { ok: false, message: `${request.agent.name} could not be started: ${error.message}. Copy the prompt instead.` }; }
     finally { this.busy = false; this.last = this.now(); }
   }
 
   async #send(folder, { agent, prompt }) {
     const context = await this.environment();
     const executable = await this.#find(agent.command, context);
-    if (!executable) return { ok: false, message: `${agent.name} was not found on this computer any more.` };
+    if (!executable) return { ok: false, message: `${agent.name} was not found on this computer any more. Copy the prompt instead.` };
     const command = await this.#commandPath(context);
     if (!command) return { ok: false, message: `The opendoc command was not found, so ${agent.name} could not work on this workspace. Copy the prompt instead.` };
     const env = childEnvironment({ env: context.env, pathDirectories: command.pathDirectories, variables: context.variables });
@@ -177,7 +177,7 @@ export class AgentLauncher {
     // be changed goes with the command itself.
     const words = [executable, prompt];
     const problem = await startDetached(terminal.executable, terminal.arguments(folder, command.added ? ['/usr/bin/env', `PATH=${env.PATH}`, ...words] : words), { cwd: folder, env, settleMs: this.settleMs });
-    return problem ? { ok: false, message: `The terminal could not be started. ${problem}` } : { ok: true };
+    return problem ? { ok: false, message: `The terminal could not be started. ${problem} Copy the prompt instead.` } : { ok: true };
   }
 
   /** The PATH on which `opendoc` is found: the user's, or theirs with the folder of this app's command first. Null when neither. */
@@ -205,7 +205,7 @@ export class AgentLauncher {
     const problem = await startDetached(this.openProgram, ['-a', 'Terminal', scriptFile], { cwd: folder, env, settleMs: 10_000 });
     if (!problem) return { ok: true };
     await rm(temporary, { recursive: true, force: true });
-    return { ok: false, message: `Terminal could not be opened. ${problem}` };
+    return { ok: false, message: `Terminal could not be opened. ${problem} Copy the prompt instead.` };
   }
 }
 

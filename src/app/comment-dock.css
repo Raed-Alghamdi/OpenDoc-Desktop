@@ -73,6 +73,10 @@
 .ui-button.comment-handoff-copy:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); }
 .comment-handoff-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 6px; max-width: 100%; margin-inline-start: auto; }
 .ui-button.comment-handoff-send { min-height: 30px; padding-block: 5px; font-size: 12px; }
+/* Beside each other or, in a narrow panel, one above the other: full width either way, never staggered. */
+.comment-handoff[data-sendable] .comment-handoff-actions { flex: 1 1 100%; }
+.comment-handoff[data-sendable] .comment-handoff-actions > * { flex: 1 1 auto; justify-content: center; }
+.comment-handoff[data-sendable] .agent-send-main.comment-handoff-send { flex: 1; }
 .comment-handoff .agent-setup { margin: 6px 2px 0; }
 .comment-handoff .comment-error { margin: 8px 2px 0; }
 .comment-handoff-prompt { width: 100%; margin: 8px 0 4px; padding: 10px; font-size: 12px; line-height: 1.6; resize: none; }

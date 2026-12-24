@@ -227,13 +227,14 @@ export function CreateDocumentDialog({ open, onOpenChange, finalFocus, preset = 
         <div className="handoff-footer">
           {/* With the buttons, so it stays in view where they do in a small window. */}
           {(error || agentSend.error) && <p className="comment-error" role="alert">{error || agentSend.error}</p>}
-          <p className="handoff-outcome" aria-hidden="true">{copied ? `Copied. Paste it into your agent; ${destination} shows the ${noun} when it arrives.` : `Your ${noun} will appear in ${destination}.`}</p>
+          {/* Why Send is off is said here too: the banner that says so is behind the dialog. */}
+          <p className="handoff-outcome" aria-hidden={connected || !sendable || undefined}>{copied ? `Copied. Paste it into your agent; ${destination} shows the ${noun} when it arrives.` : sendable && !connected ? 'Connection lost. You can still copy the prompt.' : `Your ${noun} will appear in ${destination}.`}</p>
           <div className="handoff-actions">
             <Button className={`${sendable ? '' : 'primary '}copy-prompt`} data-copied={copied || undefined} aria-keyshortcuts={sendable ? undefined : "Control+Enter Meta+Enter"} onClick={() => void copy()}><Icon name={copied ? "check" : "copy"} size={16} />{copied ? "Copied" : "Copy prompt"}{!sendable && <kbd aria-hidden="true">{shortcut} Enter</kbd>}</Button>
             <AgentSendButton agents={agents} sending={agentSend.sending} hint={connected ? undefined : 'Connection lost. Try again when OpenDoc is back.'} shortcut={`${shortcut} Enter`} onSend={agent => void send(agent)} />
           </div>
+          {connected && !error && !agentSend.error && <AgentSetupLine agent={agents[0]} />}
         </div>
-        <AgentSetupLine agent={agents[0]} />
         <span className="sr-only" role="status">{copied ? `Prompt copied. Paste it into your agent. ${destination} shows the ${noun} when it arrives.` : ""}</span>
       </Dialog.Popup>
     </Dialog.Portal>

@@ -11,7 +11,10 @@
 .agent-send .ui-button.icon-button.agent-send-more[data-disabled] { background: var(--control-active); color: var(--muted); }
 .agent-send .agent-send-more > svg { color: inherit; }
 .agent-setup, .help-dialog p.agent-setup { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 0; color: var(--muted); font-size: var(--caption-size); line-height: var(--caption-leading); }
-.agent-setup .ui-button.text-button { min-height: 0; padding: 2px 0; font-size: inherit; }
+.agent-setup .ui-button.text-button { min-height: 24px; padding: 2px 0; font-size: inherit; }
+/* Why a send failed, or why the prompt has to be copied by hand: the workspace's gray error surface, so it is not read
+   as one more line of advice. */
+.comment-handoff p.comment-error, .help-dialog.agent-handoff-dialog p.comment-error { padding: 8px 10px; border: 1px solid var(--error-line); border-radius: var(--control-radius); background: var(--error-surface); color: var(--error-ink); overflow-wrap: anywhere; }
 @media (pointer: coarse) {
   .agent-send .ui-button.icon-button.agent-send-more { width: var(--control-hit-size); }
 }

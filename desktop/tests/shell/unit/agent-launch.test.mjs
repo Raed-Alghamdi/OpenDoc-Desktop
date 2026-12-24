@@ -138,7 +138,7 @@ test('when opendoc cannot be found at all, nothing is started and the copy is of
 test('a terminal that stops at once with an error is said; one that hands over and ends cleanly is fine', async () => {
   const world = await setup();
   await fakeTerminal(world, 'exit 3\n');
-  assert.deepEqual(await world.send(), { ok: false, message: 'The terminal could not be started. xdg-terminal-exec stopped at once (code 3).' });
+  assert.deepEqual(await world.send(), { ok: false, message: 'The terminal could not be started. xdg-terminal-exec stopped at once (code 3). Copy the prompt instead.' });
   await fakeTerminal(world, 'exit 0\n');
   assert.deepEqual(await world.send(), { ok: true });
   await writeFile(join(world.bin, 'xdg-terminal-exec'), '#!/no/such/interpreter\n', { mode: 0o755 });

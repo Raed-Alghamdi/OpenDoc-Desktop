@@ -36,7 +36,7 @@ export function CommentHandoff({ openCount, prompt, connected = true }: { openCo
     if (!await send(agent, text)) return;
     chosen(agent.id);
     setSentTo(agent.name); setManual(false);
-    notifications.success(`Sent ${openCount === 1 ? 'the comment' : `${openCount} comments`} to ${agent.name}. It works in your terminal.`);
+    notifications.success(`Sent ${openCount === 1 ? 'the comment' : `${openCount} comments`} to ${agent.name}. Follow along in your terminal.`);
   }
   // A second press right after the first would start a second agent on the same comments.
   const hint = !connected ? 'Connection lost. Try again when OpenDoc is back.' : sentTo ? `Just sent to ${sentTo}.` : undefined;
@@ -49,7 +49,8 @@ export function CommentHandoff({ openCount, prompt, connected = true }: { openCo
         <AgentSendButton agents={agents} sending={sending} hint={hint} className="comment-handoff-send" onSend={agent => void sendTo(agent)} />
       </div>
     </div>
-    <AgentSetupLine agent={agents[0]} />
+    {/* Gives way to what matters more: an error, the manual copy, a lost connection. */}
+    {connected && !error && !manual && <AgentSetupLine agent={agents[0]} />}
     <span className="sr-only" role="status">{copied ? 'Prompt copied. Paste it into your agent.' : ''}</span>
     {error && <p className="comment-error" role="alert">{error}</p>}
     {manual && <>

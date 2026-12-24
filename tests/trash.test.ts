@@ -189,6 +189,16 @@ test('a new document and a copy list none of the exports of one whose folder was
   } finally { await f.cleanup(); }
 });
 
+test('a new document never shows the name given to one whose folder was removed by hand', async () => {
+  const f = await fixture();
+  try {
+    await renameDocument(f.root, 'proof', { name: 'The first contract' });
+    await rm(resolve(f.root, 'documents/proof'), { recursive: true });
+    await createDocument(f.root, { title: 'The second contract', id: 'proof', projectId: 'test-project' });
+    assert.equal((await readProjects(f.root)).names?.proof, undefined);
+  } finally { await f.cleanup(); }
+});
+
 test('documents restore takes --project and --new-id', async t => {
   const f = await fixture();
   const lines: string[] = [];

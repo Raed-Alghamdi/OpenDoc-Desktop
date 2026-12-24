@@ -159,8 +159,9 @@ async function createInProject(root: string, values: Awaited<ReturnType<typeof i
     const previous = Object.hasOwn(manifest.assignments, values.id) ? manifest.assignments[values.id] : undefined;
     const previousFormat = manifest.formats && Object.hasOwn(manifest.formats, values.id) ? manifest.formats[values.id] : undefined;
     let assigned = false;
-    // A document whose folder was removed by hand may have left its tags, status and list of exports under this ID.
+    // A document whose folder was removed by hand may have left its given name, tags, status and list of exports under this ID.
     if (!await lstat(resolve(root, 'documents', values.id)).catch(() => null)) {
+      if (manifest.names) delete manifest.names[values.id];
       await forgetDocumentTags(root, values.id).catch(() => {});
       await new ExportStore(root).setAside(values.id, randomUUID()).catch(() => {});
     }

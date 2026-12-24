@@ -1,4 +1,5 @@
 // What can be added as a picture, decided in the window before anything is uploaded (the service checks again: assets/imports.ts).
+import { compareNewest, sortItems } from './libraryFilters';
 
 export const pictureAccept = '.png,.jpg,.jpeg,image/png,image/jpeg';
 export const pictureLimit = 50_000_000;
@@ -33,6 +34,11 @@ export function pictureDrag(data: { types: readonly string[]; items?: ArrayLike<
   if (!data || !Array.from(data.types).includes('Files')) return false;
   const files = Array.from(data.items ?? []).filter(item => item.kind === 'file');
   return !files.length || !files.every(item => /zip/i.test(item.type));
+}
+
+/** The documents to choose a picture's owner from, the last edited first: that is the one a person is after. */
+export function recentFirst<T extends { updatedAt?: string }>(documents: readonly T[]): T[] {
+  return sortItems(documents, (a, b) => compareNewest(a.updatedAt, b.updatedAt));
 }
 
 /** The EXIF orientation of a JPEG, 1 to 8, where 1 (or no note at all) means the pixels are upright already. */

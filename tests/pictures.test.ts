@@ -1,7 +1,7 @@
 // "Add pictures": what the window refuses before uploading, the first title, which drags are pictures, and the agent's prompt.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isPictureName, pictureDrag, pictureLimit, pictureTitle, refusal, jpegOrientation } from '../src/app/pictures';
+import { isPictureName, pictureDrag, pictureLimit, pictureTitle, recentFirst, refusal, jpegOrientation } from '../src/app/pictures';
 import { placePicturesPrompt } from '../src/app/agentPrompts';
 
 test('only PNG and JPEG up to 50 MB are taken, and the rest are told what to do', () => {
@@ -64,4 +64,9 @@ test('a JPEG says when its pixels are not upright', () => {
   // Cut short at every length: never a throw.
   const whole = exif('II', 6);
   for (let length = 0; length < whole.length; length++) assert.doesNotThrow(() => jpegOrientation(whole.subarray(0, length)));
+});
+
+test('the documents to add a picture to are listed the last edited first', () => {
+  const documents = [{ id: 'a' }, { id: 'b', updatedAt: '2026-01-02T00:00:00Z' }, { id: 'c', updatedAt: '2026-03-01T00:00:00Z' }];
+  assert.deepEqual(recentFirst(documents).map(item => item.id), ['c', 'b', 'a']);
 });

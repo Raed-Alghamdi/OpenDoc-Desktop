@@ -103,7 +103,7 @@ For starting compositions, read workspace-root `templates/image-story/AGENTS.md`
 
 ## Add pictures by hand
 
-**Add pictures…** is on the **Media** tab of **Media & Assets** and in a document's **⋯** menu; dropping files on either page does the same. It takes PNG and JPEG up to 50 MB each. A picture belongs to one document: the reader uses the one that is open, and the Media tab asks, starting from the document it is filtered to or the card the files were dropped on.
+**Add pictures…** is on the **Media** tab of **Media & Assets** and in a document's **⋯** menu; dropping files on either page does the same. It takes PNG and JPEG up to 50 MB each. A picture belongs to one document: the reader uses the one that is open, and the Media tab asks, starting from the document it is filtered to or the card the files were dropped on. The list begins with the documents edited last.
 
 Each file has its own row with a title (from the file name), a short description, and optional alternative text, and one **Add** button adds them all. A file that cannot be used is refused by name with what to do, and one that fails does not stop the others. A photo that its camera marked as turned is stored upright, because the PDF does not read that mark. Folders are not opened. A design pack dropped on the window opens **Import** as it does elsewhere.
 

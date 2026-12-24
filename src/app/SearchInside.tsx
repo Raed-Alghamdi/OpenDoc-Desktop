@@ -76,7 +76,7 @@ function Result({ result, query, project }: { result: SearchResult; query: strin
           <span>{presentation ? 'Presentation' : 'Document'}</span>
           <span>{counted(result.matches, 'match', 'matches')}</span>
           <span>{presentation ? 'Slide' : 'Page'} {snippet?.page ?? 1}</span>
-          {project && <span><bdi lang={textLang(project)}>{project}</bdi></span>}
+          {project && <span className="inside-project" title={project}><bdi lang={textLang(project)}>{project}</bdi></span>}
         </span>
         <span className="inside-line" id={`${id}-line`} dir="auto" lang={textLang(line)}>{snippet?.parts.map((part, index) => part.match ? <mark key={index}>{part.text}</mark> : part.text)}</span>
       </span>

@@ -15,7 +15,7 @@ import {
   compareNewest, compareText, detailsText, filtering, itemFacets, itemFilterKeys, matchesFilters, matchesSearch, readItemFilters, sortItems, statusRank, type SortOption,
 } from './libraryFilters';
 import { emptyTags, itemStatus, type TagsManifest } from '../shared/tags';
-import { InsideResults, searchedAgain, useInsideSearch } from './SearchInside';
+import { InsideResults, searchedAgain, useInsideSearch, type InsideSearch } from './SearchInside';
 import { textLang } from '../shared/language';
 import './projects.css';
 
@@ -59,6 +59,9 @@ function sortDocuments(documents: DocumentSummary[], sort: string, manifest: Tag
   return sortItems(documents, newest, title);
 }
 
+/** What the count counts. With a search inside documents listed below, it says it went by name, project and tag. */
+const counted = (inside: InsideSearch, hasFilters: boolean) => inside.query ? ' matching by name, project, or tag' : hasFilters ? ' matching the filters' : '';
+
 /** Filters from the hash query, and the updates that keep it in step. */
 function useDocumentFilters() {
   const { params, update } = useHashQuery();
@@ -99,7 +102,7 @@ export function DocumentsBrowser({ format = 'document', library, projects, docum
     <FilterBar search={{ label: `Search ${format}s`, value: query, onChange: setQuery }}
       facets={itemFacets(manifest, 'documents', documents, filters)} onFacetChange={setFacet} onClearFacets={clearFacets}
       sort={{ value: sort, options: sortOptions, onChange: setSort }} view={{ value: view, onChange: onViewChange }} />
-    {loaded && documents.length > 0 && <p className="library-count" role="status">{visible.length} {visible.length === 1 ? format : plural.toLowerCase()}{hasFilters ? ' matching the filters' : ''}</p>}
+    {loaded && documents.length > 0 && <p className="library-count" role="status">{visible.length} {visible.length === 1 ? format : plural.toLowerCase()}{counted(inside, hasFilters)}</p>}
     {pending?.({ format, narrowed: hasFilters })}
     <div className={view === 'list' ? 'documents-list' : 'document-grid'} role="list">{visible.map(document => {
       const project = projectById.get(document.projectId ?? '');
@@ -109,7 +112,7 @@ export function DocumentsBrowser({ format = 'document', library, projects, docum
           : <Button className="text-button document-move" onClick={() => onMove(document)} disabled={!projects.length}>Choose a project</Button>}
       </article>;
     })}</div>
-    {!visible.length && !inside.found?.answer.results.some(result => insideIds.has(result.id)) && <div className="empty-state"><h2>{!loaded ? `Loading ${plural.toLowerCase()}…` : hasFilters ? `No matching ${plural.toLowerCase()}` : `Your ${plural.toLowerCase()} start here`}</h2><p>{!loaded ? 'Opening your local workspace.' : hasFilters ? filtering(filters) ? 'Try other filters, or another title or project name.' : 'Try a different title, project, or tag.' : projects.length ? format === 'presentation' ? 'Create a presentation with your agent and review every slide here.' : 'Create a document in a project, or choose a layout from Templates.' : 'Create your first project using the + beside Projects in the sidebar.'}</p>{loaded && hasFilters && <Button onClick={() => clearAll()}>Clear filters</Button>}</div>}
+    {!visible.length && !inside.found?.answer.results.some(result => insideIds.has(result.id)) && <div className="empty-state"><h2>{!loaded ? `Loading ${plural.toLowerCase()}…` : hasFilters ? `No matching ${plural.toLowerCase()}` : `Your ${plural.toLowerCase()} start here`}</h2><p>{!loaded ? 'Opening your local workspace.' : hasFilters ? inside.query ? filtering(filters) ? 'Try other words or filters.' : 'Try other words.' : filtering(filters) ? 'Try other filters, or another title or project name.' : 'Try a different title, project, or tag.' : projects.length ? format === 'presentation' ? 'Create a presentation with your agent and review every slide here.' : 'Create a document in a project, or choose a layout from Templates.' : 'Create your first project using the + beside Projects in the sidebar.'}</p>{loaded && hasFilters && <Button onClick={() => clearAll()}>Clear filters</Button>}</div>}
     <InsideResults search={inside} keep={id => insideIds.has(id)} projects={projects} />
   </section>;
 }
@@ -154,10 +157,10 @@ export function ProjectDocuments({ project, documents, tags, loaded, view, onVie
       ]} />}
       facets={itemFacets(manifest, 'documents', inFormat, filters)} onFacetChange={setFacet} onClearFacets={clearFacets}
       sort={{ value: sort, options: sortOptions, onChange: setSort }} view={{ value: view, onChange: onViewChange }} />
-    {loaded && documents.length > 0 && <p className="library-count" role="status">{visible.length} {format === 'all' ? visible.length === 1 ? 'item' : 'items' : visible.length === 1 ? format : `${format}s`}{hasFilters ? ' matching the filters' : ''}</p>}
+    {loaded && documents.length > 0 && <p className="library-count" role="status">{visible.length} {format === 'all' ? visible.length === 1 ? 'item' : 'items' : visible.length === 1 ? format : `${format}s`}{counted(inside, hasFilters)}</p>}
     {pending?.({ format, narrowed: Boolean(query) || filtering(filters) })}
     <div className={view === 'list' ? 'documents-list' : 'document-grid'} role="list">{visible.map(document => <article className="project-document" key={document.id} role="listitem"><DocumentCard document={document} view={view} onAction={onAction} disabled={disabled} /></article>)}</div>
-    {!visible.length && !inside.found?.answer.results.some(result => insideIds.has(result.id)) && <div className="empty-state"><h2>{!loaded ? 'Loading project…' : hasFilters ? 'No matching items' : 'Your project is ready'}</h2><p>{!loaded ? 'Opening your local workspace.' : hasFilters ? 'Try another search, format, or filter.' : 'Create a document or presentation with your agent.'}</p>{loaded && (hasFilters ? <Button onClick={() => clearAll(['format'])}>Clear filters</Button> : <a href="#templates" className="project-templates-link">Browse templates<Icon name="arrow" size={16} /></a>)}</div>}
+    {!visible.length && !inside.found?.answer.results.some(result => insideIds.has(result.id)) && <div className="empty-state"><h2>{!loaded ? 'Loading project…' : hasFilters ? 'No matching items' : 'Your project is ready'}</h2><p>{!loaded ? 'Opening your local workspace.' : hasFilters ? inside.query ? 'Try other words, or another format or filter.' : 'Try another search, format, or filter.' : 'Create a document or presentation with your agent.'}</p>{loaded && (hasFilters ? <Button onClick={() => clearAll(['format'])}>Clear filters</Button> : <a href="#templates" className="project-templates-link">Browse templates<Icon name="arrow" size={16} /></a>)}</div>}
     <InsideResults search={inside} keep={id => insideIds.has(id)} />
   </section>;
 }

@@ -12,8 +12,18 @@
 .inside-about { display: block; flex: 1; min-width: 0; }
 .inside-name { display: block; overflow: hidden; font-size: var(--title-size); line-height: var(--title-leading); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .inside-name bdi { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: top; }
-.inside-about .card-meta { flex-wrap: wrap; row-gap: 2px; margin: 2px 0 0; }
+/* One line: a long project name gives way, so the line never starts with a separator. */
+.inside-about .card-meta { flex-wrap: nowrap; margin: 2px 0 0; white-space: nowrap; }
+.inside-about .card-meta > span { flex-shrink: 0; }
+.inside-about .card-meta > .inside-project { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .inside-line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 6px; color: var(--ink); font-size: var(--body-size); line-height: var(--body-leading, 20px); overflow-wrap: anywhere; }
 .inside-line mark { background: var(--selection); color: inherit; font-weight: 600; border-radius: 2px; }
+/* When no name matches, what was found inside, or why nothing was, follows closely enough to be seen. */
+.empty-state:has(+ .inside-search:not([data-empty])) { padding-block: 24px 0; }
+.empty-state + .inside-search:not([data-empty]) { margin-top: 24px; }
+@media (max-height: 560px) {
+  .empty-state:has(+ .inside-search:not([data-empty])) { padding-block: 0; }
+  .empty-state + .inside-search:not([data-empty]) { margin-top: 16px; }
+}
 .inside-note { margin: 12px 0 0; color: var(--muted); font-size: var(--caption-size); line-height: var(--caption-leading); }
 @media (forced-colors: active) { .inside-line mark { background: Mark; color: MarkText; } }

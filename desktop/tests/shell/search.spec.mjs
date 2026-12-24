@@ -1,7 +1,7 @@
 // Search inside all documents: the library's search field also lists the documents whose words match, and Edit > Search
 // All Documents… goes to it from anywhere.
 import { expect, test } from '@playwright/test';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { launchApp, newProfile, newWorkspace, stubNative } from './support/app.mjs';
 import { writeDocument } from './support/documents.mjs';
@@ -69,6 +69,7 @@ test.describe.serial('search inside documents', () => {
     await expect(notes).toContainText('The pelican roster was agreed.');
     await expect(notes.locator('mark')).toHaveText(['pelican']);
     await expect(inside().getByRole('status')).toHaveText('Found in 2 documents');
+    await expect(page.locator('.documents-content .library-count')).toHaveText('0 documents matching by name, project, or tag');
     await expect(inside()).toContainText('1 document could not be searched.');
     // No name matches, so the library does not also say there is nothing.
     await expect(page.getByText('No matching documents')).toBeHidden();
@@ -82,6 +83,11 @@ test.describe.serial('search inside documents', () => {
     await field().fill('zebra crossing');
     await expect(inside().getByRole('status')).toHaveText('No document contains “zebra crossing”.', slow);
     await expect(page.getByText('No matching documents')).toBeVisible();
+    await expect(page.locator('.documents-content .empty-state')).toContainText('Try other words.');
+    // The answer from inside the documents is on screen in the smallest window too.
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(640, 480));
+    await expect(inside().getByRole('status')).toBeInViewport({ ratio: 1 });
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1280, 800));
   });
 
   test('a presentation is found from the Documents page and is said to be one', async () => {
@@ -164,7 +170,9 @@ test.describe.serial('search inside documents', () => {
     const file = join(workspace, 'projects.json');
     const manifest = await readJson(file);
     manifest.assignments['field-notes'] = 'committee';
-    await writeFile(file, JSON.stringify(manifest));
+    // Swapped in whole, as the app writes it: the watcher may read a file rewritten in place while it is still empty.
+    await writeFile(`${file}.tmp`, JSON.stringify(manifest));
+    await rename(`${file}.tmp`, file);
     await expect(results().filter({ hasText: 'Field notes' })).toContainText('Committee', slow);
     const asked = [];
     await page.exposeFunction('asked', url => asked.push(url));

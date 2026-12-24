@@ -71,9 +71,9 @@ Updates preserve the chosen edition: normal OpenDoc updates from `@ryanyahya/ope
 
 Both editions use the same [agent guide](../AGENTS.md) and skills. In Headless, the agent works from explicit task context and catalog IDs and delivers files remotely; it does not require an active browser selection. The following browser interactions apply to normal OpenDoc.
 
-**Skills** in the sidebar footer, and **Agent skills** in the reader's **Skills and appearance** menu, open a quick index of the shipped `opendoc-` skills with each skill's name and purpose. The root [AGENTS.md](../AGENTS.md) routes ordinary requests to the matching workflow; naming a skill is optional. The app does not run the agent itself.
+**Skills** in the sidebar footer, and **Agent skills** in the reader's **Skills, shortcuts and appearance** menu, open a quick index of the shipped `opendoc-` skills with each skill's name and purpose. The root [AGENTS.md](../AGENTS.md) routes ordinary requests to the matching workflow; naming a skill is optional. The app does not run the agent itself.
 
-**Keyboard shortcuts** lists the keys that work here, grouped by where they work. Open it with the keyboard button beside **Skills**, from the reader's **Skills and appearance** menu, or with Ctrl+/ (⌘/ on a Mac). In the desktop app it is also **Help > Keyboard Shortcuts**, and lists the menu's keys too. A key for something the current page cannot do is left out.
+**Keyboard shortcuts** lists the keys that work here, grouped by where they work. Open it with the keyboard button beside **Skills**, from the reader's **Skills, shortcuts and appearance** menu, or with Ctrl+/ (⌘/ on a Mac). In the desktop app it is also **Help > Keyboard Shortcuts**, and lists the menu's keys too. A key for something the current page cannot do is left out, and a read-only workspace lists no key that would change it.
 
 ### Create in the app
 

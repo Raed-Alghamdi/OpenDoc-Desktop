@@ -18,12 +18,19 @@ test('Ctrl+/ and Cmd+/ open the list, also on an Arabic layout and where the sla
 test('a browser lists no key that needs the app, and a command only while the page offers it', () => {
   const browser = labels({ commands: ['shortcuts', 'show-documents', 'find'] });
   assert.ok(browser.includes('Show keyboard shortcuts') && browser.includes('Save all changes'));
-  for (const label of ['Close the workspace', 'Documents', 'Find in the document', 'Quit']) assert.ok(!browser.includes(label), label);
+  for (const label of ['Close the workspace', 'Go to Documents', 'Find in the document', 'Quit']) assert.ok(!browser.includes(label), label);
   const app = labels({ app: true, commands: ['shortcuts', 'show-documents'] });
-  assert.ok(app.includes('Close the workspace') && app.includes('Documents') && app.includes('Quit'));
-  for (const label of ['Find in the document', 'Print', 'Present', 'Search all documents', 'Export', 'Trash']) assert.ok(!app.includes(label), label);
+  assert.ok(app.includes('Close the workspace') && app.includes('Go to Documents') && app.includes('Quit'));
+  for (const label of ['Find in the document', 'Print', 'Present', 'Search all documents', 'Export', 'Go to Trash']) assert.ok(!app.includes(label), label);
   const offered = labels({ app: true, commands: ['find', 'print', 'present', 'search', 'export'] });
   for (const label of ['Find in the document', 'Print', 'Present', 'Search all documents', 'Export']) assert.ok(offered.includes(label), label);
+});
+
+test('a read-only workspace lists no key that would change it', () => {
+  const shown = visibleShortcuts({ mac: false, app: true, commands: ['shortcuts'], readOnly: true });
+  assert.deepEqual(shown.map(group => group.title), ['Everywhere', 'Library', 'Reader']);
+  const names = shown.flatMap(group => group.shortcuts.map(item => item.label));
+  assert.ok(!names.includes('Add the typed tag, in Details') && names.includes('Next component'));
 });
 
 test('keys are written as each platform writes them', () => {

@@ -34,7 +34,7 @@ test.describe.serial('keyboard shortcuts', () => {
     await expect(list.getByRole('region', { name: 'Shortcuts' })).toBeFocused();
     await expect(list.getByRole('heading', { level: 3 })).toHaveText(['Everywhere', 'Library', 'Reader', 'Editing', 'Comments']);
     await expect(row(list, 'Close the workspace').locator('kbd kbd')).toHaveText(['Ctrl', 'Shift', 'W']);
-    await expect(row(list, 'Documents').locator('kbd kbd')).toHaveText(['Ctrl', '1']);
+    await expect(row(list, 'Go to Documents').locator('kbd kbd')).toHaveText(['Ctrl', '1']);
     for (const label of ['Find in the document', 'Search all documents', 'Print', 'Present']) await expect(row(list, label)).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(list).toBeHidden();
@@ -77,7 +77,7 @@ test.describe.serial('keyboard shortcuts', () => {
     await page.waitForSelector('canvas', { state: 'attached' });
     await page.getByRole('button', { name: /^Comments/ }).first().click();
     await expect(page.locator('#reader-panel')).toBeVisible();
-    const menu = page.getByRole('button', { name: 'Skills and appearance' });
+    const menu = page.getByRole('button', { name: 'Skills, shortcuts and appearance' });
     await menu.click();
     await page.getByRole('menuitem', { name: 'Keyboard shortcuts' }).click();
     await expect(listOf(page).getByRole('region', { name: 'Shortcuts' })).toBeFocused();
@@ -85,6 +85,15 @@ test.describe.serial('keyboard shortcuts', () => {
     await expect(listOf(page)).toBeHidden();
     await expect(menu).toBeFocused();
     await expect(page.locator('#reader-panel')).toBeVisible();
+  });
+
+  test('a read-only workspace lists no key that would change it', async () => {
+    await page.evaluate(() => { document.documentElement.dataset.readOnly = 'declined-upgrade'; });
+    await help(app);
+    await expect(listOf(page).getByRole('heading', { level: 3 })).toHaveText(['Everywhere', 'Library', 'Reader']);
+    await expect(row(listOf(page), 'Save all changes')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => { delete document.documentElement.dataset.readOnly; });
   });
 
   test('the browser edition opens it with Ctrl+/ and lists no key that needs the app', async () => {
@@ -103,7 +112,7 @@ test.describe.serial('keyboard shortcuts', () => {
       const list = listOf(browser);
       await expect(list).toBeVisible();
       await expect(row(list, 'Save all changes')).toHaveCount(1);
-      for (const label of ['Close the workspace', 'Documents', 'Quit', 'New document']) await expect(row(list, label)).toHaveCount(0);
+      for (const label of ['Close the workspace', 'Go to Documents', 'Quit', 'New document']) await expect(row(list, label)).toHaveCount(0);
       await browser.keyboard.press('Escape');
       await expect(list).toBeHidden();
       // An Arabic layout types another character on that key.

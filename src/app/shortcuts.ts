@@ -15,6 +15,8 @@ export interface Shortcut {
   command?: PageCommand;
   /** Needs the desktop app: its menu, or its window. */
   app?: boolean;
+  /** Changes the workspace, so a read-only one does not list it. */
+  write?: boolean;
   /** An item of the app's menu carries the first of these keys. */
   menu?: boolean;
 }
@@ -27,12 +29,12 @@ export const shortcutGroups: readonly { title: string; shortcuts: readonly Short
       { label: 'Close a dialog, menu or panel', keys: ['Escape'] },
       { label: 'New document', keys: ['CmdOrCtrl+N'], command: 'new-document', app: true, menu: true },
       { label: 'Search all documents', keys: ['CmdOrCtrl+Shift+F'], command: 'search', app: true, menu: true },
-      { label: 'Documents', keys: ['CmdOrCtrl+1'], command: 'show-documents', app: true, menu: true },
-      { label: 'Presentations', keys: ['CmdOrCtrl+2'], command: 'show-presentations', app: true, menu: true },
-      { label: 'Templates', keys: ['CmdOrCtrl+3'], command: 'show-templates', app: true, menu: true },
-      { label: 'Themes', keys: ['CmdOrCtrl+4'], command: 'show-themes', app: true, menu: true },
-      { label: 'Media & Assets', keys: ['CmdOrCtrl+5'], command: 'show-assets', app: true, menu: true },
-      { label: 'Trash', keys: ['CmdOrCtrl+6'], command: 'show-trash', app: true, menu: true },
+      { label: 'Go to Documents', keys: ['CmdOrCtrl+1'], command: 'show-documents', app: true, menu: true },
+      { label: 'Go to Presentations', keys: ['CmdOrCtrl+2'], command: 'show-presentations', app: true, menu: true },
+      { label: 'Go to Templates', keys: ['CmdOrCtrl+3'], command: 'show-templates', app: true, menu: true },
+      { label: 'Go to Themes', keys: ['CmdOrCtrl+4'], command: 'show-themes', app: true, menu: true },
+      { label: 'Go to Media & Assets', keys: ['CmdOrCtrl+5'], command: 'show-assets', app: true, menu: true },
+      { label: 'Go to Trash', keys: ['CmdOrCtrl+6'], command: 'show-trash', app: true, menu: true },
       { label: 'Open a workspace', keys: ['CmdOrCtrl+O'], app: true, menu: true },
       { label: 'New workspace', keys: ['CmdOrCtrl+Shift+N'], app: true, menu: true },
       { label: 'Close the workspace', keys: ['CmdOrCtrl+Shift+W'], app: true, menu: true },
@@ -52,7 +54,7 @@ export const shortcutGroups: readonly { title: string; shortcuts: readonly Short
     shortcuts: [
       { label: 'Create, on Documents, Presentations or a project', keys: ['Alt+N'] },
       { label: 'Copy the prompt, in Create', keys: ['CmdOrCtrl+Enter'] },
-      { label: 'Add the typed tag, in Details', keys: ['Enter', ','] },
+      { label: 'Add the typed tag, in Details', keys: ['Enter', ','], write: true },
     ],
   },
   {
@@ -60,13 +62,14 @@ export const shortcutGroups: readonly { title: string; shortcuts: readonly Short
     shortcuts: [
       { label: 'Next page', keys: ['PageDown'] },
       { label: 'Previous page', keys: ['PageUp'] },
-      { label: 'Go to the typed page number', keys: ['Enter'] },
-      { label: 'Next part of the page', keys: ['ArrowDown', 'ArrowRight'] },
-      { label: 'Previous part of the page', keys: ['ArrowUp', 'ArrowLeft'] },
-      { label: 'First or last part', keys: ['Home', 'End'] },
-      { label: 'Up to the part around this one', keys: ['Alt+ArrowUp'] },
-      { label: 'Into a part', keys: ['Alt+ArrowDown'] },
-      { label: 'Select several parts', keys: ['Shift+Click', 'CmdOrCtrl+Click'] },
+      { label: 'Go to the page number you typed', keys: ['Enter'] },
+      { label: 'Next component', keys: ['ArrowDown', 'ArrowRight'] },
+      { label: 'Previous component', keys: ['ArrowUp', 'ArrowLeft'] },
+      { label: 'First or last component', keys: ['Home', 'End'] },
+      { label: 'Move to the enclosing component', keys: ['Alt+ArrowUp'] },
+      { label: 'Move into a component’s contents', keys: ['Alt+ArrowDown'] },
+      { label: 'Add to or remove from the selection', keys: ['Shift+Enter', 'Shift+Space'] },
+      { label: 'Select several components', keys: ['Shift+Click', 'CmdOrCtrl+Click'] },
       { label: 'Find in the document', keys: ['CmdOrCtrl+F'], command: 'find', app: true, menu: true },
       { label: 'Find next', keys: ['CmdOrCtrl+G'], command: 'find-next', app: true, menu: true },
       { label: 'Find previous', keys: ['CmdOrCtrl+Shift+G'], command: 'find-previous', app: true, menu: true },
@@ -78,17 +81,17 @@ export const shortcutGroups: readonly { title: string; shortcuts: readonly Short
   {
     title: 'Editing',
     shortcuts: [
-      { label: 'Save all changes', keys: ['CmdOrCtrl+S'] },
-      { label: 'Undo', keys: ['CmdOrCtrl+Z'], menu: true },
-      { label: 'Redo', keys: ['CmdOrCtrl+Shift+Z', 'CmdOrCtrl+Y'], mac: ['CmdOrCtrl+Shift+Z', 'CmdOrCtrl+Y'], menu: true },
-      { label: 'Finish editing and keep the draft', keys: ['CmdOrCtrl+Enter', 'Escape'] },
+      { label: 'Save all changes', keys: ['CmdOrCtrl+S'], write: true },
+      { label: 'Undo', keys: ['CmdOrCtrl+Z'], menu: true, write: true },
+      { label: 'Redo', keys: ['CmdOrCtrl+Shift+Z', 'CmdOrCtrl+Y'], mac: ['CmdOrCtrl+Shift+Z', 'CmdOrCtrl+Y'], menu: true, write: true },
+      { label: 'Finish editing and keep the draft', keys: ['CmdOrCtrl+Enter', 'Escape'], write: true },
     ],
   },
   {
     title: 'Comments',
     shortcuts: [
-      { label: 'Add or save a comment', keys: ['CmdOrCtrl+Enter'] },
-      { label: 'Close the comment box or panel', keys: ['Escape'] },
+      { label: 'Add or save a comment', keys: ['CmdOrCtrl+Enter'], write: true },
+      { label: 'Close the comment box or panel', keys: ['Escape'], write: true },
     ],
   },
 ];
@@ -96,10 +99,10 @@ export const shortcutGroups: readonly { title: string; shortcuts: readonly Short
 export const shortcutKeys = (shortcut: Shortcut, mac: boolean) => mac ? shortcut.mac ?? shortcut.keys : shortcut.keys;
 
 /** The groups to show here and now; a group with nothing left is left out. */
-export function visibleShortcuts({ mac, app, commands }: { mac: boolean; app: boolean; commands: readonly string[] }) {
+export function visibleShortcuts({ mac, app, commands, readOnly = false }: { mac: boolean; app: boolean; commands: readonly string[]; readOnly?: boolean }) {
   return shortcutGroups.map(group => ({
     title: group.title,
-    shortcuts: group.shortcuts.filter(item => shortcutKeys(item, mac).length > 0 && (app || !item.app) && (!item.command || commands.includes(item.command))),
+    shortcuts: group.shortcuts.filter(item => shortcutKeys(item, mac).length > 0 && (app || !item.app) && (!readOnly || !item.write) && (!item.command || commands.includes(item.command))),
   })).filter(group => group.shortcuts.length > 0);
 }
 

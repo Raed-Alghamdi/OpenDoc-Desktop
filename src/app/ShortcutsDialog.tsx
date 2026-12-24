@@ -41,6 +41,7 @@ export function ShortcutsDialog() {
     return () => { window.removeEventListener(openEvent, requested); document.removeEventListener('keydown', pressed); };
   }, []);
   const mac = isMac();
+  const readOnly = 'readOnly' in document.documentElement.dataset; // ReadOnlyBanner sets it
   return <Dialog.Root open={open} onOpenChange={setOpen}>
     <Dialog.Portal><Dialog.Backdrop className="ui-dialog-backdrop" />
       <Dialog.Popup className="help-dialog shortcuts-dialog" initialFocus={body} finalFocus={() => { const target = opener.current(); return target?.isConnected ? target : true; }}>
@@ -49,7 +50,7 @@ export function ShortcutsDialog() {
           <Dialog.Close render={<Button className="icon-button modal-close" aria-label="Close keyboard shortcuts" />}><Icon name="close" /></Dialog.Close>
         </header>
         <div ref={body} className="shortcuts-body" tabIndex={0} role="region" aria-label="Shortcuts">
-          {visibleShortcuts({ mac, app: Boolean(desktopBridge()), commands }).map(group => <section key={group.title}>
+          {visibleShortcuts({ mac, app: Boolean(desktopBridge()), commands, readOnly }).map(group => <section key={group.title}>
             <h3>{group.title}</h3>
             <dl>{group.shortcuts.map(shortcut => <div key={shortcut.label}>
               <dt>{shortcut.label}</dt>

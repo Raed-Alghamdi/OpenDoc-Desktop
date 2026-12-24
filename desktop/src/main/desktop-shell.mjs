@@ -562,7 +562,7 @@ export class DesktopShell {
    */
   async #folderGone(current, file) {
     if (this.current !== current || this.stopped) return;
-    if (this.switching || this.opening || this.closingWorkspace) return this.#watchFolder(current, file); // the user is leaving: look again later
+    if (this.switching || this.opening || this.creating || this.closingWorkspace) return this.#watchFolder(current, file); // the user is leaving: look again later
     this.switching = true;
     this.current = null;
     this.leaving = this.#teardown(current).catch(error => console.error('Could not let go of the workspace:', error.message));
@@ -1058,7 +1058,11 @@ export class DesktopShell {
         return { ok: true };
       } catch (error) { return { ok: false, message: `The service did not start again: ${error.message}` }; }
     });
-    handle('picker', async () => { await this.showPicker(); return { ok: true }; });
+    handle('picker', async () => {
+      if (this.creating) return { ok: false, message: 'A workspace is being created. Wait a moment.' }; // its progress window goes with this one
+      await this.showPicker();
+      return { ok: true };
+    });
     handle('opening-info', () => this.early?.info() ?? null); // null: the workspace takes the window over
     handle('opening-other', () => { this.early?.giveUp(); });
     handle('status-info', () => this.statusState);

@@ -118,6 +118,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-linux
+          overwrite: true
           path: |
             desktop/dist/*.deb
             desktop/dist/*.rpm
@@ -200,6 +201,8 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-mac-arm64
+          # A later try of this run replaces the first one's files: the Mac job uploads before its last step, which can fail.
+          overwrite: true
           path: |
             desktop/dist/*.zip
             desktop/dist/*.dmg

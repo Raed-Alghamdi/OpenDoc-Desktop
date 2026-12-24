@@ -90,6 +90,12 @@ test('upstream-watch.yml: all three lookups of an issue by title leave a strange
   }
 });
 
+test('desktop.yml: every upload replaces what an earlier try of the run left, or Re-run failed jobs stops at the name', () => {
+  const { jobs } = readYaml(path.join(desktop, '..', '.github', 'workflows', 'desktop.yml'));
+  const uploads = Object.values(jobs).flatMap((job) => job.steps).filter((each) => each.uses?.startsWith('actions/upload-artifact@'));
+  assert.deepEqual(uploads.map((each) => [each.with.name, each.with.overwrite]), [['desktop-linux', true], ['desktop-mac-arm64', true]]);
+});
+
 const green = { verify: 'success', desktop: 'success', minorPublished: true };
 const row = (input) => decideRelease({ version: '0.6.2', build: 1, ...green, ...input });
 const shape = (decision) => ({ outcome: decision.outcome, release: decision.release, publish: decision.publish, promote: decision.promote, fail: decision.fail });

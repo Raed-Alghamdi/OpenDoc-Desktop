@@ -11,6 +11,7 @@ import { registerAgentCalls } from './agent-launch.mjs';
 import { AiApps, integrationOptions, refreshProblem } from './ai-apps.mjs';
 import { CommandLineTool } from './command-line-tool.mjs';
 import { aiAppsOffered, createConfig, forgetLastWorkspace, forgetWorkspace, markAiAppsOffered, rememberWorkspace, setUpgradeWithoutAsking, startingWorkspace, upgradesWithoutAsking } from './config.mjs';
+import { createDraftKeeper, readDraftsScript } from './drafts.mjs';
 import { clearStaleDesktopRecord, removeDesktopRecord, writeDesktopRecord } from './desktop-record.mjs';
 import { appVersion, environment, serviceOrigin } from './identity.mjs';
 import { acquireWorkspaceLock, clearStaleWorkspaceLock, WorkspaceLockError } from './lock.mjs';
@@ -378,6 +379,9 @@ export class DesktopShell {
       await rememberWorkspace(this.config, root);
       current.window = this.#takeEarly(root) ?? new WorkspaceWindow({ session: ses, stateFile: this.windowStateFile });
       await current.window.ready;
+      const { window } = current.window;
+      current.window.drafts = createDraftKeeper({ dataDir: this.dataDir, root, read: () => window.webContents.executeJavaScript(readDraftsScript) });
+      await current.window.drafts.load();
       current.window.closed.then(() => this.#windowClosed(current));
       // A pack that waits goes to the page each time the workspace page has loaded (also after a reload).
       current.window.window.webContents.on('did-finish-load', () => this.#deliverPack());
@@ -972,6 +976,15 @@ export class DesktopShell {
         ? this.appearance.pageStarts(stored) : null;
     });
     handlePage('commands', (current, names) => { this.#setCommands(current, names); });
+    handlePage('drafts-changed', current => current.window.drafts?.keep());
+    // Asked by the preload script before the page's first script, as appearance-start is.
+    ipcMain.on('opendoc:drafts-start', event => {
+      const current = this.current;
+      const window = current?.window?.window;
+      const frame = event.senderFrame;
+      event.returnValue = window && !window.isDestroyed() && event.sender === window.webContents && frame && frame === event.sender.mainFrame && originOf(frame.url) === serviceOrigin
+        ? current.window.drafts?.take() ?? [] : [];
+    });
     handlePage('open-settings', () => this.settings.show());
     const notify = createNotifier({
       Notification, config: this.config, focused: () => BrowserWindow.getAllWindows().some(window => window.isFocused()),

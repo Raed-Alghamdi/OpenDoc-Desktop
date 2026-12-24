@@ -126,7 +126,10 @@ export class WorkspaceWindow {
     // Answer the page's own beforeunload prompt (the page registers one only when it could not store a draft):
     // without an answer, Electron ignores close and quit while the page holds one. preventDefault means leave.
     window.webContents.on('will-prevent-unload', event => {
-      if (this.approved || confirmLeaveNow(window)) event.preventDefault();
+      if (this.approved || confirmLeaveNow(window)) {
+        event.preventDefault();
+        void this.drafts?.forget();
+      }
     });
     window.on('close', event => {
       this.#remember();
@@ -162,6 +165,7 @@ export class WorkspaceWindow {
       if (await this.hasUnsavedDrafts()) {
         if (!(await confirmLeave(this.window))) return false;
         this.approved = true;
+        await this.drafts?.forget();
       }
       if (this.window.isDestroyed()) return true;
       this.checked = true;

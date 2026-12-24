@@ -194,6 +194,7 @@ If you open a folder synced from another device (it has a `package.json` pinning
 - **File > Close Workspace** (Ctrl+Shift+W, Cmd+Shift+W on macOS) closes the workspace and keeps the app open on "Choose a workspace", with the closed one selected, so Enter opens it again. The next start shows that screen too. Agents keep using the same default workspace.
 - Closing the window quits the app. The next start opens the workspace again.
 - Closing the workspace, closing the window or quitting while the page holds an unsaved text draft asks Leave or Stay. Stay keeps the window, the service and the draft.
+- A log out, a crash or a power cut ends the window with no question. A copy of the unsaved drafts is kept in the data folder, and they are back when the workspace is next opened. A save, a discard or Leave removes the copy. Text you were still typing into a field at that instant can be missing.
 
 ## Settings
 
@@ -693,7 +694,7 @@ This is what the app puts on your disk. Linux paths follow the XDG variables whe
 | What | Where (Linux; macOS) | What it holds |
 |---|---|---|
 | The profile folder | `${XDG_CONFIG_HOME:-$HOME/.config}/opendoc-desktop/`; `~/Library/Application Support/opendoc-desktop/` | `config.json`, `window-state.json` and `logs/` |
-| The data folder | `${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/`; on macOS the same folder as the profile | `backups/`, `runtime/` (an AppImage only), `integrations/` and `integrations.json` |
+| The data folder | `${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/`; on macOS the same folder as the profile | `backups/`, `drafts/`, `runtime/` (an AppImage only), `integrations/` and `integrations.json` |
 | The update cache | `${XDG_CACHE_HOME:-$HOME/.cache}/opendoc-desktop-updater/`; `~/Library/Caches/opendoc-desktop-updater/` | The downloaded installer, under `pending/` |
 | The `opendoc` command | AppImage: `~/.local/bin/opendoc`. macOS: `/usr/local/bin/opendoc` or `~/.local/bin/opendoc`. | A small script (see [The `opendoc` command](#the-opendoc-command)) |
 | Each open workspace | `.opendoc/desktop.json` inside the workspace | Written while the workspace is open, removed when you quit |
@@ -712,6 +713,7 @@ What the files hold:
 - `window-state.json`: size, position and maximised state of the workspace window. A saved position off every connected display is dropped.
 - `logs/workspace-<id>.log`: what the service printed, and when the app started and restarted it. The crash screen and the Help menu link to it.
 - `backups/`: one folder per upgrade or restore (see [Backups](#backups)).
+- `drafts/`: one file per workspace with unsaved text edits, holding the old and new words of the document. It is removed once they are saved or discarded.
 - In a workspace: `.opendoc/workspace-id` (written at its first backup, so that a restore can tell it from another workspace in the same folder) and, after a restore until the workspace is on the app's version again, `.opendoc/restored.json`.
 - `runtime/`: an AppImage's runtime copies and the `current` link. Packages and macOS make none.
 - `integrations/` and `integrations.json`: the stable copy of the plugin files, and the record of what the AI apps screen connected (see [AI apps](#ai-apps)).
@@ -777,6 +779,7 @@ Nothing here is needed by anything else, and nothing runs. Linux paths follow th
 | The app's settings and logs: `config.json` (default workspace, recent workspaces, update switches, notices), `window-state.json`, `logs/` (`workspace-<id>.log`, `updater.log`), and the engine's own files for the app (`Partitions/`, `Crashpad/`, caches) | `${XDG_CONFIG_HOME:-$HOME/.config}/opendoc-desktop/`; `~/Library/Application Support/opendoc-desktop/` | `rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/opendoc-desktop"` |
 | The runtime copy an AppImage made (about 185 MB per build, `runtime/<version>-<build>/`, and the link `runtime/current` that workspaces point at). Packages and macOS make none. | `${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/runtime/` | `rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/runtime"` |
 | The stable copy of the plugin files and the app's record of what it connected, if you connected an AI app (Disconnect removes both) | `.../opendoc-desktop/integrations/` and `integrations.json` in the data folder | `rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/integrations" "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/integrations.json"` |
+| Unsaved text edits that were kept, if any | `.../opendoc-desktop/drafts/` in the data folder | `rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/drafts"` |
 | **Workspace backups**, one folder per upgrade or restore: `backups/<workspace>-<date and time>/` (a `workspace/` copy and `backup.json`). These are your files: look before you delete. | `.../opendoc-desktop/backups/` in the data folder | `ls "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/backups"`, then `rm -rf` the ones you do not need, or the whole folder |
 | The private working folder the AI apps module runs vendor commands from, if you connected an AI app (the last Disconnect removes it) | `.../opendoc-desktop/integrations-work/` in the data folder | `rmdir "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/integrations-work"` |
 | The data folder itself, once it is empty | `${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/` | `rmdir "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop"` |
@@ -804,7 +807,7 @@ The same on Linux, in one block (it keeps your backups; add the last line when y
 
 ```sh
 rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/opendoc-desktop"
-rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/runtime" "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/integrations" "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/integrations-work"
+rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/runtime" "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/drafts" "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/integrations" "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/integrations-work"
 rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/opendoc-desktop-updater"
 grep -q 'opendoc-desktop agent command' ~/.local/bin/opendoc 2>/dev/null && rm ~/.local/bin/opendoc
 rmdir "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop" 2>/dev/null   # works only when backups/ is gone too

@@ -198,6 +198,31 @@ test('the files, the workspace format and the record move together: a kill at ev
   }
 });
 
+test('a document the restore brings back lists its own exports again, not those of a later one with its ID', async () => {
+  const { base, root, dataDir } = await fixture();
+  const id = n => `0000000${n}-0000-4000-8000-000000000000`;
+  const record = (n, documentId, trash) => put(root, `.opendoc/exports/${id(n)}.json`, JSON.stringify({ id: id(n), documentId, trash }));
+  const deleted = (n, documentId, at) => put(root, `.opendoc/trash/${id(n)}/receipt.json`, JSON.stringify({ id: documentId, deletedAt: at.toISOString() }));
+  const hidden = n => readFile(join(root, `.opendoc/exports/${id(n)}.json`), 'utf8').then(text => JSON.parse(text).trash ?? null);
+  const after = minutes => new Date(when.getTime() + minutes * 60_000);
+  for (const name of ['report', 'old']) await put(root, `documents/${name}/index.tsx`, document(name));
+  const backup = await createBackup({ root, dataDir, from: '0.6.1', to: '0.6.1', now: when });
+  await rm(join(root, 'documents', 'report'), { recursive: true });
+  // Its own, then a second document with the ID, made and deleted after the backup.
+  await deleted(1, 'report', after(1)); await record(1, 'report', id(1));
+  await deleted(2, 'report', after(2)); await record(2, 'report', id(2));
+  // Deleted before the backup: what the backup holds under `old` is another document.
+  await deleted(3, 'old', after(-1)); await record(3, 'old', id(3));
+  // Deleted since, and not in the backup.
+  await deleted(4, 'stranger', after(1)); await record(4, 'stranger', id(4));
+  const outside = join(base, 'outside.json');
+  await writeFile(outside, JSON.stringify({ documentId: 'report', trash: id(1) }));
+  await symlink(outside, join(root, `.opendoc/exports/${id(5)}.json`));
+  await restoreWorkspace({ root, dataDir, name: backup.name, workspaceFormat: 1 });
+  assert.deepEqual([await hidden(1), await hidden(2), await hidden(3), await hidden(4)], [null, id(2), id(3), id(4)]);
+  assert.equal(JSON.parse(await readFile(outside, 'utf8')).trash, id(1), 'Never through a link.');
+});
+
 test('a file that cannot be written: everything is put back', async () => {
   const made = await upgraded();
   const before = await whole(made.root);

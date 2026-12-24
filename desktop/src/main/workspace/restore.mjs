@@ -8,7 +8,7 @@
 // app's version again. It is kept with the workspace and not in config.json: it describes these files, it must change in the
 // same all-or-nothing step as they do, and it goes wherever the folder goes.
 import { lstat, mkdir, readFile, readdir, realpath, rm, rmdir, writeFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { backupManifest, isMetadata, planRestore, putText, readWorkspaceId, recoverRestore, restoreBackup } from './backup.mjs';
 import { backupsDirectory } from './paths.mjs';
 import { adoptWorkspace, readMarker, setFormatVersion } from './marker.mjs';
@@ -237,6 +237,29 @@ export async function inspectTarget(path, { manifest, backupRoot, appVersion, wo
 // ---------- the act
 
 /**
+ * Deleting a document hides its list of exports (src/server/exports.ts) in `.opendoc`, which no backup holds, so one that a
+ * restore brings back would have none. The mark goes for the first document deleted under an ID since the backup was made,
+ * which is the one the backup holds. Later ones with that ID keep theirs.
+ */
+async function showExportsAgain(root, since) {
+  const exports = join(root, '.opendoc', 'exports'), trash = join(root, '.opendoc', 'trash');
+  // Never through a link: these come with the folder.
+  const is = (path, kind) => lstat(path).then(info => info[kind](), () => false);
+  for (const folder of [dirname(exports), exports, trash]) if (!await is(folder, 'isDirectory')) return;
+  const first = new Map();
+  for (const entry of await readdir(trash)) {
+    const file = join(trash, entry, 'receipt.json');
+    const gone = await is(dirname(file), 'isDirectory') && await is(file, 'isFile') ? await json(file) : null;
+    if (Date.parse(gone?.deletedAt) > Date.parse(since) && !(first.get(gone.id)?.at < gone.deletedAt)) first.set(gone.id, { at: gone.deletedAt, entry });
+  }
+  for (const name of await readdir(exports)) {
+    const file = join(exports, name);
+    const record = /^[0-9a-f-]{36}\.json$/.test(name) && await is(file, 'isFile') ? await json(file) : null;
+    if (record?.trash && record.trash === first.get(record.documentId)?.entry && await is(join(root, 'documents', record.documentId), 'isDirectory')) await putText(file, JSON.stringify({ ...record, trash: undefined }));
+  }
+}
+
+/**
  * Put the backup back into `root`: the files, the workspace format the backup had, and the record. It is all or nothing
  * (backup.mjs's journal). `fresh`: the folder was gone or empty, so the marker is made as for a workspace opened for the
  * first time, and the safety copy, which holds nothing, is not kept.
@@ -261,6 +284,7 @@ export async function restoreWorkspace({ root, dataDir, name, workspaceFormat, f
     },
   });
   await clearPending(root);
+  await showExportsAgain(root, manifest.time).catch(() => {}); // A list is not worth failing a restore for.
   if (fresh) await rm(restored.before.directory, { recursive: true, force: true });
   return { before: fresh ? null : restored.before, kept: restored.kept, version, record };
 }

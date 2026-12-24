@@ -236,13 +236,15 @@ jobs:
           else
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
           fi
-      # Commands the new release brought and the window lacks (tests/window-parity.test.ts). Most runs have none, so no artifact.
+      # Commands the new release brought and the window lacks (tests/window-parity.test.ts). Most runs have none,
+      # so there is no artifact: a pattern that finds nothing succeeds, where a name that finds nothing is an error.
       - name: Fetch what the window lacks
         if: needs.verify.result != 'skipped'
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: window-warnings
+          pattern: window-warnings
+          merge-multiple: true
           path: ${{ runner.temp }}/window
       - name: Write the report
         id: report

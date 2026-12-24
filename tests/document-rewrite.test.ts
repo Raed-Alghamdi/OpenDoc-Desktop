@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import fs, { mkdir, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { resolve } from 'node:path';
 import { createOpenDocService } from '../src/server/service';
 import { Workspace } from '../src/server/workspace';
@@ -33,6 +34,27 @@ test('a document whose file is deleted and added again stays listed, with its la
     assert.equal(w.states.get('proof'), state);
     assert.equal(state.status, 'ready'); assert.equal(state.artifact!.meta.title, 'Written again');
   } finally { await w.close(); await f.cleanup(); }
+});
+
+test('a slow look at the folder does not take a document for missing that a newer look has found again', async () => {
+  const f = await fixture(); const w = new Workspace(f.root); const { access } = fs;
+  const restore = () => { fs.access = access; syncBuiltinESMExports(); };
+  try {
+    await w.refresh(); await settled(w);
+    await rm(f.entry);
+    let saw = () => {}, goOn = () => {};
+    const seen = new Promise<void>(accept => { saw = accept; }), gate = new Promise<void>(accept => { goOn = accept; });
+    fs.access = async (path, mode) => { restore(); try { await access(path, mode); } catch (error) { saw(); await gate; throw error; } };
+    syncBuiltinESMExports();
+    const older = w.refreshProjects();
+    await seen;
+    await writeFile(f.entry, source().replace('Proof document', 'Written again'));
+    w.noteChange(f.entry); const newer = w.flushChanges();
+    await Promise.race([newer, new Promise(done => setTimeout(done, 300))]);
+    goOn(); await Promise.all([older, newer]);
+    const state = w.states.get('proof')!;
+    await until(() => state.status === 'ready' && state.artifact!.meta.title === 'Written again', 10_000);
+  } finally { restore(); await w.close(); await f.cleanup(); }
 });
 
 test('a deleted document leaves at once, and one whose file never comes back leaves by itself', async () => {

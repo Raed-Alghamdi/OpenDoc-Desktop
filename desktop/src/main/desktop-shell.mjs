@@ -36,6 +36,7 @@ import { serviceLocation, startTransport, TransportError } from './transport.mjs
 import { RestoreFlow } from './restore-flow.mjs';
 import { deleteQuestion } from './workspace/restore.mjs';
 import { createUpdates } from './updater/electron.mjs';
+import { forgetRestart } from './updater/restart.mjs';
 import { prepareAppImageRuntime } from './workspace/appimage-runtime.mjs';
 import { cleanPartials, deleteBackup, inspectBackup, journalName, listBackups, recoverRestore } from './workspace/backup.mjs';
 import { inUseProblem } from './workspace/in-use.mjs';
@@ -724,7 +725,7 @@ export class DesktopShell {
     const window = createShellWindow(this.#shellSession(), { width: 960, height: 560, title: 'Workspace backups', parent: this.#parent() });
     this.backupsWindow = window;
     this.#trackShellWindow(window);
-    window.on('close', event => { if (this.restore.writing) event.preventDefault(); });
+    window.on('close', event => { if (this.restore.writing) { event.preventDefault(); forgetRestart(); } }); // a quit ends here too: a later one is not the restart an update asked for
     window.on('closed', () => { if (this.backupsWindow === window) this.backupsWindow = null; });
     await window.loadURL(shellPageUrl('backups.html')).catch(() => {});
   }

@@ -4,8 +4,10 @@
 import { expect, test } from '@playwright/test';
 import { chmod, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { createBackup } from '../../../src/main/workspace/backup.mjs';
 import { newWorkspace, readConfig } from '../support/app.mjs';
 import { libraryReady, waitFor } from '../support/helpers.mjs';
+import { newHold } from '../support/hold.mjs';
 import { workDir } from '../support/paths.mjs';
 import { fakeTools, testReleaseKey } from '../support/updater.mjs';
 import { fakePackage, publish, sha512, startFeed } from './support/feed.mjs';
@@ -137,6 +139,32 @@ test.describe('a package install updates through one pkexec call', () => {
       expect(await exited(run.app, 60_000)).toBe(true);
       expect(await run.relaunched()).toBe(false);
     } finally { await run.app.close().catch(() => {}); }
+  });
+
+  test('Restart to Update while a restore writes: the restore goes on, and a later quit does not start the app again', async () => {
+    await publish(feed, { version: '0.6.1', build: 8, files: [deb], signWith: key });
+    const workspace = await newWorkspace('updater-restore');
+    const hold = newHold();
+    const run = await updaterApp({ config: { updateFeed: feed.url, defaultWorkspace: workspace }, resources, path: [tools.bin], args: hold.args, env: hold.env, answers: [[ready, 'Later']] });
+    try {
+      await libraryReady(await run.app.firstWindow());
+      await waitFor(async () => (await menuLabels(run.app, ['Help'])).includes('Restart to Update'), { what: 'the Restart to Update menu item' });
+      await createBackup({ root: workspace, dataDir: join(run.home, '.local', 'share', 'opendoc-desktop'), from: '0.6.1', to: '0.6.1' });
+      await writeFile(join(workspace, 'later.txt'), 'made after the backup');
+      hold.hold('copy', workspace);
+      await clickItem(run.app, ['File', 'Workspace Backups…']);
+      const backups = await waitFor(() => run.app.windows().find(page => page.url() === 'app://shell/backups.html'), { what: 'the backups window' });
+      await backups.locator('li[data-backup]').getByRole('button', { name: /^Restore/ }).click();
+      await expect(backups.getByText('Keeping a copy of the files as they are…')).toBeVisible({ timeout: 60_000 });
+      await clickItem(run.app, ['Help', 'Restart to Update']);
+      await waitFor(async () => (await tools.calls('pkexec')).length === 1, { what: 'the installation' });
+      expect(await exited(run.app, 3000)).toBe(false);
+      hold.let('copy');
+      await run.waitForDialog('is as it was on');
+      await quit(run.app);
+      expect(await exited(run.app, 60_000)).toBe(true);
+      expect(await run.relaunched()).toBe(false);
+    } finally { hold.let('copy'); await run.app.close().catch(() => {}); }
   });
 
   test('a cancelled password prompt says so, keeps the download, and the app carries on', async () => {

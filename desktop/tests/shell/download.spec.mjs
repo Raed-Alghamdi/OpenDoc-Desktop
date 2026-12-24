@@ -47,8 +47,9 @@ test('an Arabic file name does not turn the sentence around', async () => {
   const name = 'محضر الاجتماع.pdf';
   await setNative(app, { saveDialog: { canceled: false, filePath: join(locked, name) }, messageChoice: 'Cancel' });
   await download();
-  await waitFor(async () => (await questions()).length === 2, { what: 'the message' });
-  expect((await questions())[1].message).toBe(`\u200e\u2068${name}\u2069 was not saved.`);
+  const said = async () => (await questions()).find(options => options.message.includes(name));
+  await waitFor(said, { what: 'the message' });
+  expect((await said()).message).toBe(`\u200e\u2068${name}\u2069 was not saved.`);
 });
 
 test('choosing another folder asks where again, and saves there', async () => {

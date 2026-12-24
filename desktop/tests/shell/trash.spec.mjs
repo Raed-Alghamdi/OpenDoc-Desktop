@@ -57,7 +57,11 @@ test.describe.serial('Trash', () => {
 
   test('a deleted document is listed, and Restore puts it back and offers to open it', async () => {
     await clickView(app, 'Documents');
+    // Whose button the keyboard should be on afterwards: the next card's, or the one before for the last.
+    const menus = await page.locator('[data-document-menu]').evaluateAll(nodes => nodes.map(node => node.dataset.documentMenu));
+    const at = menus.indexOf('field-notes');
     await deleteFromLibrary(page, 'Field notes');
+    await expect(page.locator(`[data-document-menu="${menus[at + 1] ?? menus[at - 1]}"]`)).toBeFocused();
     await page.getByRole('link', { name: 'Trash', exact: true }).click();
     await expect(row('Field notes')).toContainText('Document');
     await expect(row('Field notes')).toContainText('Getting started');

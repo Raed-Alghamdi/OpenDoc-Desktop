@@ -92,12 +92,12 @@ test('"Choose another workspace" is remembered, also when it comes before the op
 
 test('the page hears what takes long while it does, also when that fails', async context => {
   const { opening } = setup(context);
-  assert.deepEqual(opening.info(), { title: '', text: '' });
+  assert.deepEqual(opening.info(), { name: 'notes', title: '', text: '' });
   assert.equal(await opening.during({ text: 'Setting up' }, async () => opening.info().text), 'Setting up');
-  assert.deepEqual(opening.info(), { title: '', text: '' });
+  assert.deepEqual(opening.info(), { name: 'notes', title: '', text: '' });
   await assert.rejects(opening.during({ text: 'Setting up' }, async () => { throw new Error('no'); }), /no/);
-  assert.deepEqual(opening.info(), { title: '', text: '' });
+  assert.deepEqual(opening.info(), { name: 'notes', title: '', text: '' });
   opening.doing = { title: 'Upgrading notes', text: 'Checking' };
-  assert.deepEqual(opening.info(), { title: 'Upgrading notes', text: 'Checking' });
+  assert.deepEqual(opening.info(), { name: 'notes', title: 'Upgrading notes', text: 'Checking' });
   opening.hold();
 });

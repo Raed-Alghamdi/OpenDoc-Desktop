@@ -88,6 +88,31 @@ test('a disk that does not answer: after a while there is a way out to the other
   } finally { await app.close(); }
 });
 
+test('another workspace chosen in the menu meanwhile stays, also when the disk answers after all', async () => {
+  const workspace = await newWorkspace('opening-late');
+  const other = await newWorkspace('opening-chosen');
+  const held = newHold();
+  held.hold('look', workspace);
+  const app = await launch(workspace, held, { recentWorkspaces: [workspace, other] });
+  try {
+    await heading(await app.firstWindow(), new RegExp(basename(workspace)));
+    await app.evaluate(({ Menu }, name) => {
+      const file = Menu.getApplicationMenu().items.find(item => item.label === 'File').submenu;
+      file.items.find(item => item.label === 'Open Recent').submenu.items.find(item => item.label.includes(name)).click();
+    }, basename(other));
+    await waitForOpen(other);
+    await libraryReady(await waitFor(() => app.windows().find(item => isWorkspaceUrl(item.url())), { what: 'the chosen workspace' }));
+    await waitFor(() => app.windows().length === 1, { what: 'the first window to go' });
+    const window = await onScreen(app);
+    held.let('look');
+    await new Promise(accept => setTimeout(accept, 2500));
+    expect(await onScreen(app)).toEqual(window);
+    expect(app.windows()).toHaveLength(1);
+    expect(await exists(join(other, '.opendoc', 'desktop.json'))).toBe(true);
+    expect(await exists(join(workspace, '.opendoc', 'desktop.json'))).toBe(false);
+  } finally { await app.close(); }
+});
+
 test('closing the window while the workspace is being opened ends the app and leaves nothing behind', async () => {
   const workspace = await newWorkspace('opening-closed');
   const held = newHold();

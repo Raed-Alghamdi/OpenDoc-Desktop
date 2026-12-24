@@ -4,6 +4,8 @@
 // app's own opening.html in it, and the workspace then loads in the same window. No Electron import, so the rules are tested without
 // Electron.
 
+import { basename } from 'node:path';
+
 /** How long the workspace gets before the window comes without it. */
 export const momentMs = 250;
 
@@ -15,6 +17,7 @@ export class OpeningWindow {
    */
   constructor({ path, create, onClosed, moment = momentMs }) {
     this.path = path;
+    this.name = basename(path); // of what is being opened: the user may choose another one in the menu meanwhile
     this.window = null;
     this.doing = null; // { title, text } while something other than the opening itself takes the time
     this.over = false; // taken by the workspace, put away, or closed
@@ -47,7 +50,7 @@ export class OpeningWindow {
   hold() { clearTimeout(this.timer); }
 
   /** What the page shows. */
-  info() { return { title: this.doing?.title ?? '', text: this.doing?.text ?? '' }; }
+  info() { return { name: this.name, title: this.doing?.title ?? '', text: this.doing?.text ?? '' }; }
 
   /** The workspace goes on in this window (null: it was quicker than the window), or the caller closes it. */
   take() {

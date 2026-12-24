@@ -138,9 +138,11 @@ export class DesktopShell {
     const found = early ? await Promise.race([this.#isWorkspace(last), early.givenUp.then(() => false)]) : false;
     // Before anything is opened: a restore the app did not live to finish.
     const interrupted = await this.restore.settleAtStart(settling => early ? early.during({ text: 'Checking a restore that was interrupted.' }, settling) : settling());
-    const result = found && !early.gaveUp && !early.closed ? await this.openWorkspace(last) : undefined;
+    // A disk that does not answer can hold this up for long: the user may have chosen another workspace in the menu, which stays.
+    const chosen = async () => { while (this.opening) await this.openTask?.catch(() => {}); return Boolean(this.current); };
+    const result = found && !(await chosen()) && !early.gaveUp && !early.closed ? await this.openWorkspace(last) : undefined;
     if (early?.closed || this.stopped) return; // The window was closed meanwhile, and the app is quitting.
-    if (!result?.ok) await this.showPicker(result);
+    if (!result?.ok && !(await chosen())) await this.showPicker(result);
     if (interrupted) void ask('showMessageBox', this.#parent(), { type: 'info', title: 'A restore was interrupted', message: interrupted.message, detail: interrupted.detail, buttons: ['OK'], noLink: true });
     // The agent command (AppImage launcher, macOS refresh) is set up once a window is up, and never holds the app back.
     // Then the user hears, once, if their shell runs another opendoc.
@@ -155,7 +157,7 @@ export class DesktopShell {
   #openEarly(path) {
     const create = () => {
       const window = new WorkspaceWindow({ session: this.#sessionFor(path).session, stateFile: this.windowStateFile });
-      const loading = window.ready.then(() => { if (this.early?.window === window) void window.window.loadURL(shellPageUrl('opening.html', { name: basename(path) })).catch(() => {}); });
+      const loading = window.ready.then(() => { if (this.early?.window === window) void window.window.loadURL(shellPageUrl('opening.html')).catch(() => {}); });
       return Object.assign(window, { shown: () => loading.then(() => whenShown(window.window)) });
     };
     this.early = new OpeningWindow({ path, create, onClosed: () => { this.opening?.abort.abort(); app.quit(); } });
@@ -303,6 +305,7 @@ export class DesktopShell {
       try { root = await realpath(resolve(input)); } catch { return { ok: false, code: 'missing', message: `The folder ${input} was not found.`, path: input }; }
       if (!(await this.#isWorkspace(root)) && !(await this.#hasPackage(root))) return { ok: false, code: 'not-a-workspace', message: `${root} is not an OpenDoc workspace. A workspace has a package.json that pins OpenDoc and, on this device, a .opendoc/workspace.json file; create a new one instead.`, path: root };
       if (this.current?.root === root) { this.#focus(); return { ok: true }; }
+      if (this.early) this.early.name = basename(root);
       await this.#whenRuntimeReady(signal);
       if (signal.aborted) return { ok: false, canceled: true };
       if (this.runtimeProblem) return { ok: false, code: 'runtime-unavailable', message: this.runtimeProblem, path: root };

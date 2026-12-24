@@ -269,12 +269,12 @@ test.describe.serial('unsaved edits across a lost session', () => {
     await libraryReady(page);
     await nothingIn('العقد التاسع');
     await bothIn('العقد الثامن', 'a remark on the eighth contract');
-    // And it can be saved there, though the files lie in another folder and an agent has worked on them since.
+    // And it can be saved there, though the files lie in another folder and an agent has changed another paragraph since.
     const file = id => join(workspace, 'documents', id, 'index.tsx'), text = id => readFile(file(id), 'utf8');
-    await writeFile(file('document-2'), (await text('document-2')).replace('Start with the idea', 'Begin with the idea'));
+    await writeFile(file('document-2'), (await text('document-2')).replace('Add the evidence', 'Bring the evidence'));
     await waitFor(() => page.evaluate(async () => {
       const { status, artifact } = await (await fetch('/api/documents/document-2')).json();
-      return status === 'ready' && JSON.stringify(artifact.blocks).includes('Begin with the idea');
+      return status === 'ready' && JSON.stringify(artifact.blocks).includes('Bring the evidence');
     }), { what: 'the copy, rendered again' });
     await open('العقد الثامن');
     await page.getByRole('button', { name: 'Refresh draft' }).click(slow);

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { cp, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
+import { runInNewContext } from 'node:vm';
 import { documentKey, followKey, keptInMemory, noteDocument, takeOver } from '../src/app/documentKey';
 import { claimFillingIn, isFillingIn, startFillingIn } from '../src/app/fillIn';
 import { madeTime } from '../src/server/document-made';
@@ -290,6 +291,15 @@ test('while the page is open, everything goes along at once when a document’s 
   assert.equal(list(7, [10]), 'open@7');
   assert.deepEqual([kept.get('opendoc:text-draft:open%407'), editors.get('open@7')], ['typed', 'half a word']);
   assert.equal(documentKey({ id: 'open', made: 12 }), 'open@7');
+});
+
+test('a folder that comes back a second time, after another document had the ID, does not send the page round in circles', () => {
+  const kept = new Map([['opendoc:text-draft:round%405', 'typed']]);
+  const lists = [{ made: 5 }, { made: 7 }, { made: 9, origin: { since: 9 } }, { made: 5 }, { made: 7 }];
+  // With a limit: a page that never comes back from this must fail the test, not hang the run.
+  runInNewContext('note()', { note: () => { for (const document of lists) noteDocument({ id: 'round', ...document }, storage(kept)); } }, { timeout: 5000 });
+  assert.equal(documentKey({ id: 'round', made: 7 }), 'round@7');
+  assert.deepEqual([...kept], [['opendoc:text-draft:round%407', 'typed']]);
 });
 
 test('a document that OpenDoc made gets nothing of one that was removed by hand, only what was noted for it by ID', () => {

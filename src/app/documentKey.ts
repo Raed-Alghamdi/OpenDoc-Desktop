@@ -78,6 +78,7 @@ export function noteDocument(document: Identity, storage?: () => Kept) {
   last.set(document.id, document);
   if (!before?.made || isAnother(document, before) || isAnother(before, document)) { takeOver(document, storage); return; }
   const from = documentKey(before), to = `${document.id}@${document.made}`;
-  again.delete(to); again.set(from, to);
+  // A folder that was there before may have the key already: a key that led to itself would never be left again.
+  if (from !== to) { again.delete(to); again.set(from, to); }
   takeOver(document, storage, from);
 }

@@ -123,6 +123,22 @@ test.describe.serial('the reading place', () => {
     const { across } = await place(page);
     await zoom('200%');
     expect((await place(page)).across).toBeCloseTo(across, 1);
+    // Its edge, which only the larger size shows, is there again after a look at the whole page. Read on, it is the middle.
+    await zoom('300%');
+    await page.locator('.reader-scroll').evaluate(element => { element.scrollLeft = element.scrollWidth; });
+    await frames(page);
+    const edge = await place(page);
+    await zoom('Fit width');
+    await zoom('300%');
+    expect((await place(page)).across).toBeCloseTo(edge.across, 2);
+    await zoom('Fit width');
+    await page.locator('.reader-scroll').evaluate(element => { element.scrollTop += 50; });
+    await frames(page);
+    // The panel makes the view narrower than the page for a moment: that is no place someone chose.
+    await comments();
+    await zoom('300%');
+    expect((await place(page)).across).toBeCloseTo(0.5, 1);
+    await comments();
     await zoom('Fit width');
     await size(1400);
   });
@@ -142,6 +158,31 @@ test.describe.serial('the reading place', () => {
       await expect(box(), name).toHaveValue('30');
       await expect.poll(told).toBe(30);
     }
+    // The very end, which smaller pages cannot scroll to: the size it was read at shows it again.
+    await page.locator('.reader-scroll').evaluate(element => { element.scrollTop = element.scrollHeight; });
+    await frames(page);
+    const end = await place(page);
+    for (const [name, there, back] of [['the comments panel', comments, comments], ['75%', () => zoom('75%'), () => zoom('Fit width')]]) {
+      await there();
+      expect((await place(page)).width, name).toBeLessThan(end.width);
+      await back();
+      expect(Math.abs((await place(page)).top - end.top), name).toBeLessThan(2);
+    }
+    // It is over with a page number typed there, where the view cannot move any further, and for someone who read elsewhere meanwhile.
+    const view = page.locator('.reader-scroll');
+    const scroll = async change => { await view.evaluate((element, by) => { element.scrollTop += by; }, change); await frames(page); };
+    for (const [name, move] of [['a page number', () => goTo(30)], ['away and back', async () => { await scroll(-900); await scroll(5000); }]]) {
+      await zoom('300%');
+      await goTo(30);
+      await scroll(-400);
+      await expect(box()).toHaveValue('29');
+      await zoom('75%');
+      await move();
+      await zoom('300%');
+      expect((await place(page)).sheet, name).toBe(30);
+      await expect(box()).toHaveValue('30');
+    }
+    await zoom('Fit width');
   });
 
   test('what moves the view on purpose wins, with a change of size at the same time', async () => {

@@ -25,7 +25,7 @@ import { ExportMenu } from "./ExportMenu";
 import { getBlock, documentFormat, documentName, type Comment, type CommentTarget, type DocumentState } from "../shared/types";
 import { PageNumberInput } from "./PageNumberInput";
 import { useWheelZoom, zoomItems } from "./readerZoom";
-import { useReaderPlace } from "./readerPlace";
+import { readerScrolled, readerSent, useReaderPlace } from "./readerPlace";
 import { FixWithAgent } from "./FixWithAgent";
 import { commentDraftKey, componentCommentDraftKey, multiCommentDraftKey, commentDrafts, type CommentDrafts } from "./commentDrafts";
 import { commentBlockIds, commentPlaces, selectionsByPlace } from "./commentPlaces";
@@ -368,6 +368,7 @@ export function Reader({
   const goPage = useCallback(
     (number: number) => {
       const next = Math.max(1, Math.min(number, pages.length || 1));
+      if (scroll.current) readerSent(scroll.current);
       scroll.current
         ?.querySelector(`[data-sheet="${next}"]`)
         ?.scrollIntoView({ block: "start" });
@@ -411,6 +412,7 @@ export function Reader({
       scrollFrame.current = null;
       const container = scroll.current;
       if (!container) return;
+      readerScrolled(container);
       const top = container.getBoundingClientRect().top + 20;
       const elements = container.querySelectorAll<HTMLElement>("[data-sheet]");
       // At small zoom levels the last page cannot reach the top of the viewport.

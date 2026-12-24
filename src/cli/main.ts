@@ -120,7 +120,7 @@ export async function main(rawArgs = process.argv.slice(2)) {
       if (startFolder && parsed.workspace) throw usageError('Choose start <folder> or --workspace <folder>, not both.');
     }
     const root = parsed.workspace || startFolder
-      ? await explicitWorkspace(parsed.workspace ?? startFolder!)
+      ? await explicitWorkspace(parsed.workspace ?? startFolder!).catch(error => { throw error.code === 'ENOENT' ? failing(`The folder ${parsed.workspace ?? startFolder} was not found.`, 'no-workspace') : error; })
       : await discoverWorkspace();
     if (root) {
       // A broken installation still answers --version; every other command needs it.
@@ -141,6 +141,8 @@ export async function main(rawArgs = process.argv.slice(2)) {
     if (!root && command === 'packs') {
       await (await import('../packs/cli')).runPacksCli([...(json ? ['--json'] : []), ...args]); return;
     }
+    // A mistyped command is one wherever it is run, not a missing workspace.
+    if (!root && !(await import('./registry')).commandNames.includes(command)) throw usageError(`Unknown command: ${command}. Use npx opendoc --help.`);
     if (!root) throw failing(`No OpenDoc workspace found. Run npx --yes ${identity.name} init <folder>, or use --workspace <folder> for an existing workspace.`, 'no-workspace');
     const flags = [...(json ? ['--json'] : []), ...args];
     // A workspace the app opened read-only refuses every command that writes (the version policy); reading, rendering and exporting go on.

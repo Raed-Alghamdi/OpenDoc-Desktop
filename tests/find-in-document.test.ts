@@ -32,6 +32,14 @@ test('a match on the second line of a paragraph is on that line\'s page', () => 
   assert.deepEqual(layoutBoxes(artifact([]), match, 2), [{ x: 10, y: 40, width: 100, height: 12 }]);
 });
 
+test('a page number not yet filled in is neither found nor read out, and the words around it keep their places', () => {
+  const artifact = { pages: [{ fragments: [{ id: 'number' }, { id: 'footer' }] }], blocks: { number: { text: '{{pageNumber}} / {{totalPages}}' }, footer: { text: 'Page {{pageNumber}} of the report' } } } as unknown as RenderArtifact;
+  const units = findUnits(artifact);
+  assert.deepEqual(units.map(unit => unit.text), [`Page ${' '.repeat(14)} of the report`]);
+  assert.equal(findInUnits(units, 'pageNumber').length, 0);
+  assert.equal(findInUnits(units, 'report')[0].start, 'Page {{pageNumber}} of the '.length);
+});
+
 test('a block with text targets is not searched twice; one without uses its own text on its own page', () => {
   const made = artifact([target('p', 'p', 'alpha', [line(1, 0, 5)])], { p: 'alpha', chart: 'alpha', gone: 'alpha' }, [['p'], ['chart']]);
   const matches = findInUnits(findUnits(made), 'alpha');

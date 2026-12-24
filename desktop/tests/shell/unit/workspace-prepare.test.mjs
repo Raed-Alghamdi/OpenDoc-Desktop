@@ -333,6 +333,19 @@ test('the pin moves only after the backup exists (a backup that fails leaves the
   assert.equal(context.calls.cli.length, 0);
 });
 
+test('a backups folder that cannot be written is said in a sentence, with the folder', async () => {
+  const context = await setup({ workspace: { pin: '0.5.0' } });
+  const backups = join(context.dataDir, 'backups');
+  await mkdir(backups, { recursive: true });
+  await chmod(backups, 0o500);
+  try {
+    const result = await attempt(context);
+    assert.equal(result.code, 'backup-failed');
+    assert.match(result.message, /^The backup could not be made, so nothing was changed: the backups folder cannot be written \(permission denied\)\. Backups are kept in /);
+    assert.doesNotMatch(result.message, /EACCES|partial/);
+  } finally { await chmod(backups, 0o700); }
+});
+
 test('ticking "upgrade without asking" is remembered; with upgradeWithoutAsking set the dialog is not shown', async () => {
   const remembered = await setup({ workspace: { pin: '0.5.0' }, answers: { upgrade: { choice: 'upgrade', remember: true } } });
   await attempt(remembered);

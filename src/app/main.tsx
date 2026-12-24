@@ -21,6 +21,8 @@ import "./selection.css";
 import "./reader-toolbar.css";
 import "./edit-workbench.css";
 import { CreateDocumentDialog, type CreatePreset } from "./CreateDocumentDialog";
+import { FillTemplateDialog, type FillPreset } from "./FillTemplateDialog";
+import { startFillingIn } from "./fillIn";
 import { PendingHandoffs } from "./PendingHandoffs";
 import { useWorkNotices } from "./useWorkNotices";
 import { dismissHandoff, filteredHandoffs, ignoreDocument, pendingHandoffs, reconcileHandoffs, recordHandoff, savePendingHandoffs, subscribePendingHandoffs, visibleHandoffs, type HandoffFilters } from "./pendingHandoffStore";
@@ -298,6 +300,13 @@ function App() {
     createOpener.current = active instanceof HTMLElement && active !== document.body && !active.closest('[role="menu"]') ? active : document.querySelector<HTMLElement>('[data-create-trigger]');
     setCreatePreset(preset); setCreating(true);
   };
+  const [filling, setFilling] = useState<FillPreset | null>(null);
+  const fillTemplate = readOnly ? undefined : (preset: FillPreset) => {
+    // From a template's page the button keeps the opener; from the create dialog, the one that opened that.
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== document.body && !active.closest('[role="dialog"]')) createOpener.current = active;
+    setFilling({ ...preset, projectId: preset.projectId ?? project?.id });
+  };
   const createDocument = (format: DocumentFormat = 'document') => openCreate({ format, projectId: project?.id });
   // The desktop app's menu creates from any view, the reader included.
   usePageCommand('new-document', () => createDocument('document'), loaded && connected && !readOnly);
@@ -382,15 +391,23 @@ function App() {
         : current.view === "project" ? project ? <ProjectDocuments key={project.id} project={project} documents={projectDocuments} tags={tagState} loaded={loaded} view={documentView} onViewChange={changeDocumentView} onCreate={() => createDocument()} onCreatePresentation={() => createDocument('presentation')} pending={pendingFor({ projectId: project.id })} onSettings={() => setProjectDialog({ project })} onAction={onDocumentAction} disabled={!connected || duplicating} /> : <div className="empty-state"><h1>{loaded ? "Project not found" : "Loading project…"}</h1><p>{loaded ? "It may have been removed. Your other projects are still available." : "Opening your local workspace."}</p><Button onClick={() => go("library")}>Back to documents</Button></div>
         : current.view === "trash" ? <TrashBrowser projects={manifest.projects} generation={generation} connected={connected} readOnly={Boolean(readOnly)} onRestored={id => { ignoreDocument(id); return refresh(); }} />
         : current.view === "assets" ? <AssetsBrowser selection={current.id} generation={generation} documents={documents} themes={themes} connected={connected} />
-        : current.view === "templates" ? <TemplatesBrowser selection={current.id} generation={generation} format={current.templateFormat} connected={connected} tags={tagState} onEditTags={setTagTarget} onCreate={openCreate} />
+        : current.view === "templates" ? <TemplatesBrowser selection={current.id} generation={generation} format={current.templateFormat} connected={connected} tags={tagState} onEditTags={setTagTarget} onCreate={openCreate} onFill={fillTemplate} />
         : current.view === "themes" ? <ThemesBrowser connected={connected} themes={themes} selection={current.id} generation={generation} loaded={loaded} documents={documents} projects={manifest.projects} onRefresh={() => void refresh()} onCreate={openCreate}
           organization={themeOrganization} onOrganizationChange={next => { setThemeOrganization({ manifest: next }); void refresh(); }} tags={tagState} onEditTags={setTagTarget} /> : <DocumentsBrowser key={current.view} library={documents} format={current.view === 'presentations' ? 'presentation' : 'document'} pending={pendingFor({ format: current.view === 'presentations' ? 'presentation' : 'document' })} projects={manifest.projects} documents={documents.filter(document => documentFormat(document) === (current.view === 'presentations' ? 'presentation' : 'document'))} tags={tagState} loaded={loaded} view={documentView} onViewChange={changeDocumentView} onCreate={() => createDocument(current.view === 'presentations' ? 'presentation' : 'document')} onMove={setMoving} onAction={onDocumentAction} disabled={!connected || duplicating} />}
       </Suspense>
       </LoadBoundary>
     </main>
-    <CreateDocumentDialog open={creating} onOpenChange={setCreating} finalFocus={() => createOpener.current?.isConnected ? createOpener.current : true} preset={createPreset} projects={manifest.projects} themes={themes} themeFolders={themeOrganization.manifest} tags={tagState.manifest} generation={generation} connected={connected}
+    <CreateDocumentDialog open={creating} onOpenChange={setCreating} finalFocus={() => filling ? false : createOpener.current?.isConnected ? createOpener.current : true} preset={createPreset} projects={manifest.projects} themes={themes} themeFolders={themeOrganization.manifest} tags={tagState.manifest} generation={generation} connected={connected}
+      onFill={fillTemplate}
       onSent={agent => { saidSent.current = notifications.success(`Sent to ${agent}. Follow along in your terminal.`); }}
       onCopied={handoff => { if (loaded) recordHandoff({ ...handoff, knownIds: documents.map(document => document.id) }); }} />
+    <FillTemplateDialog preset={filling} onClose={() => setFilling(null)} finalFocus={() => createOpener.current?.isConnected ? createOpener.current : document.querySelector<HTMLElement>('.reader-scroll') ?? true} projects={manifest.projects} themes={themes} themeFolders={themeOrganization.manifest} documentIds={documents.map(document => document.id)} connected={connected}
+      onProjectCreated={made => setManifest(previous => ({ ...previous, projects: [...previous.projects, made] }))}
+      onCreated={async id => {
+        // Not the arrival an agent's waiting card is looking for.
+        ignoreDocument(id); startFillingIn(id);
+        await refresh(); go(`document/${id}`);
+      }} />
     <ProjectDialog themes={themes} themeFolders={themeOrganization.manifest} open={Boolean(projectDialog)} project={projectDialog?.project ?? null} documentCount={documents.filter(document => document.projectId === projectDialog?.project?.id).length} connected={connected} onOpenChange={open => { if (!open) setProjectDialog(null); }} onSaved={saved => {
       setManifest(previous => ({ ...previous, projects: previous.projects.some(project => project.id === saved.id) ? previous.projects.map(project => project.id === saved.id ? saved : project) : [...previous.projects, saved] }));
       go(`project/${saved.id}`); void refresh();

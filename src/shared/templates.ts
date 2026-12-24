@@ -9,6 +9,13 @@ export interface TemplateDescriptor {
   format: string;
   structure: string[];
 }
+/** See `templateHand` in the server: whether a new document from this template can be filled in by hand. */
+export interface HandSupport {
+  /** The content comes from a data file: its wording can be edited, but rows cannot be added or removed, nor calculated text. */
+  data: boolean;
+  /** The starter needs pictures placed in its source, which only an agent can do. */
+  pictures: boolean;
+}
 export interface TemplateItem {
   id: string;
   descriptor: TemplateDescriptor;
@@ -17,6 +24,8 @@ export interface TemplateItem {
   language?: Language;
   /** When the template's files last changed, for sorting by last edited. */
   updatedAt?: string;
+  /** Absent for a template that needs attention. */
+  hand?: HandSupport;
   error?: string;
 }
 

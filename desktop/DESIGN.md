@@ -1,6 +1,6 @@
 ---
 name: OpenDoc Desktop
-description: One quiet grayscale look with one blue accent, for the workspace page and for the app's own windows (choosing a workspace, upgrades, crashes, backups, AI app connections).
+description: One quiet grayscale look with one blue accent, for the workspace page and for the app's own windows (choosing a workspace, opening it, upgrades, crashes, backups, AI app connections).
 colors:
   background: "#f8f8f8"
   surface: "#f2f2f2"
@@ -202,7 +202,7 @@ components:
 OpenDoc Desktop has one look, in two places.
 
 1. **The workspace UI** fills the main window. It is OpenDoc's own web interface (the upstream code in `src/app/`), loaded by the desktop app. Its tokens live in `src/app/colors.css`, `src/app/ui/ui.css` and `src/app/ui/fonts.css`. It is the reference: where the two differ, the app's windows change. Dialogs for exporting and importing design packs belong here too (`src/app/packs.css`, `src/app/PackDialogs.tsx`).
-2. **The app's windows** are the desktop package's own: the workspace chooser, the upgrade status and result, the crash page, the workspace backups list and "Connect your AI apps". They are plain HTML in `desktop/src/renderer/`, styled by `shell.css`, on a copy of the workspace's tokens and fonts.
+2. **The app's windows** are the desktop package's own: the workspace chooser, the page shown while a workspace opens, the upgrade status and result, the crash page, the workspace backups list and "Connect your AI apps". They are plain HTML in `desktop/src/renderer/`, styled by `shell.css`, on a copy of the workspace's tokens and fonts.
 
 The copy exists because `src/app` is not inside the packaged app. `node desktop/scripts/shell-look.mjs` writes `tokens.css`, `fonts.css` and `fonts/` into `desktop/src/renderer/`; do not edit those files. `tests/shell/unit/shell-look.test.mjs` fails when they drift from `src/app` (an upstream release can change it) and says to run the script. The fonts are under the SIL Open Font License 1.1: the licence is `OFL.txt` beside the files, in `desktop/src/renderer/fonts/geist/` and `fonts/noto-naskh-arabic/`, copied from `assets/ui-fonts/`.
 

@@ -176,7 +176,7 @@ The packages carry no signature of their own that your package manager knows (no
 
 ## First run
 
-1. Start OpenDoc Desktop: the menu entry, `opendoc-desktop` in a terminal for a package install, or the AppImage file. With an AppImage the first start takes a few seconds longer while it copies its runtime.
+1. Start OpenDoc Desktop: the menu entry, `opendoc-desktop` in a terminal for a package install, or the AppImage file. An AppImage copies its runtime on its first start and after each update, which takes a few seconds: the window is there meanwhile, and says so when it opens your last workspace.
 2. A window titled "Choose a workspace" asks for a folder. A workspace is a folder that holds your documents, themes and templates; the app opens one at a time. Choose one of:
    - **Create new workspace...** asks for a new or empty folder, and creates the workspace there with OpenDoc's own `init` command. It needs no network and no npm: the new folder's `node_modules` is a link to the app's runtime, and its marker file `.opendoc/workspace.json` says `"managed": true`.
    - **Open existing workspace...** opens a folder that already is one. [Which workspaces open](#which-workspaces-open) says what happens when its OpenDoc version differs from the app's.

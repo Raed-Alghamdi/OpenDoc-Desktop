@@ -16,9 +16,16 @@ export function PageNumberInput({
   // Only a number being typed is kept: the field follows the page also while it has the keyboard, after Enter.
   const [typing, setTyping] = useState(false);
   const givingUp = useRef(false);
+  const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!typing) setDraft(page);
   }, [page, typing]);
+  // Whoever types a number means that one, not a digit more of the one shown (115 for 15). It stays selected while it follows the page.
+  useEffect(() => {
+    if (typing || document.activeElement !== field.current) return;
+    const frame = requestAnimationFrame(() => field.current?.select());
+    return () => cancelAnimationFrame(frame);
+  }, [draft, typing]);
   function commit(value: number | null) {
     if (givingUp.current) return;
     const next = Math.max(1, Math.min(Math.round(value ?? page), count || 1));
@@ -40,9 +47,17 @@ export function PageNumberInput({
       disabled={!count}
     >
       <NumberField.Input
+        ref={field}
         aria-label={label}
         onInput={() => setTyping(true)}
         onBlur={() => setTyping(false)}
+        onFocus={(event) => event.currentTarget.select()}
+        onMouseDown={(event) => {
+          // The press that gives the field the keyboard would also put the caret into the number, and take the selection away.
+          if (event.button !== 0 || document.activeElement === event.currentTarget) return;
+          event.preventDefault();
+          event.currentTarget.focus({ preventScroll: true });
+        }}
         onKeyDown={(event) => {
           if (event.key === "Enter") {
             event.preventDefault();

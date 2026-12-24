@@ -89,6 +89,37 @@ test.describe.serial('the reading place', () => {
 
   test.afterAll(async () => { await app?.close().catch(() => {}); });
 
+  test('a number typed into the page box takes the place of the one shown there, by mouse and by keyboard', async () => {
+    const type = async (number, leads = number) => { await page.keyboard.type(String(number)); await page.keyboard.press('Enter'); await named(leads); await frames(page); };
+    await expect(box()).toHaveValue('1');
+    // With the 1 still in it this would be 115, and so the last page.
+    await box().click();
+    await type(15);
+    expect((await place(page)).sheet).toBe(15);
+    // The keyboard stays in the box: the next number needs no click, also after one that had to be put right.
+    await type(12);
+    await type(99, 30);
+    await type(14);
+    // Nor after the pages have moved on under it.
+    await page.locator('.reader-scroll').hover();
+    await page.mouse.wheel(0, 3000);
+    await expect(box()).not.toHaveValue('14');
+    await frames(page);
+    await type(11);
+    await page.keyboard.type('2');
+    await page.keyboard.press('Escape');
+    await expect(box()).toHaveValue('11');
+    await frames(page);
+    await type(13);
+    await page.getByRole('button', { name: 'Previous page' }).focus();
+    await page.keyboard.press('Tab');
+    await expect(box()).toBeFocused();
+    await type(16);
+    // A second click is for the caret, to change one digit.
+    await box().click();
+    expect(await box().evaluate(field => field.selectionEnd - field.selectionStart)).toBe(0);
+  });
+
   test('zoom, the wheel, a narrower window and the comments panel leave page 15 where it was', async () => {
     await goTo(15);
     await page.locator('.reader-scroll').evaluate(element => { element.scrollTop += 300; });

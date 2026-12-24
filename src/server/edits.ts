@@ -1,10 +1,10 @@
-import { readFile, realpath, rm, writeFile } from 'node:fs/promises';
-import { readFileSync, realpathSync, renameSync } from 'node:fs';
+import { access, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { constants, readFileSync, realpathSync, renameSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { DocumentState, TextEditPreview } from '../shared/types';
 import type { ManualEditSummary, TextEditBatchInput, TextEditChange, TextEditInput, TextSourceValue } from '../shared/selection';
-import { containedFile } from './files';
+import { containedFile, unwritable } from './files';
 import { documentEntry, renderOnce } from './render';
 import { Conflict } from './comments';
 import { serializeSourceValue, textDigest, validateTextSyntax } from './text-source';
@@ -16,7 +16,11 @@ interface UndoRecord { summary: ManualEditSummary; files: FileChange[] }
 interface Prepared { files: FileChange[]; overrides: SourceOverride[]; summary: Omit<ManualEditSummary, 'id' | 'at' | 'canUndo'>; entry: string }
 interface PreviewRecord { id: string; directory: string; at: number; pages: number }
 
+const notSaved = () => new Conflict('Could not save: this folder cannot be written. Your edits are kept.');
+
 function current(state: DocumentState, input: Pick<TextEditInput, 'revision' | 'hash'>, id: string) {
+  // A source that does not render is not one that changed: the draft may still fit it once it does.
+  if (state.id === id && state.status === 'error' && state.artifact?.hash === input.hash) throw new Conflict('This draft can’t be saved until the document renders again. Your edits are kept.');
   if (state.id !== id || state.status !== 'ready' || !state.artifact || state.revision !== input.revision || state.artifact.hash !== input.hash) throw new Conflict('This document changed. Your unsaved edits are still available; refresh or discard them before saving.');
 }
 
@@ -141,7 +145,9 @@ export class TextEditService {
       for (const file of files) {
         const temporary = `${file.path}.${randomUUID()}.tmp`;
         staged.push({ file, temporary });
-        await writeFile(temporary, file.after);
+        await writeFile(temporary, file.after).catch(error => {
+          throw unwritable(error) ? notSaved() : error;
+        });
       }
       check();
       // No awaits between the final checks and renames, so our own watcher cannot
@@ -217,6 +223,8 @@ export class TextEditService {
   apply(id: string, input: EditInput, state: DocumentState): Promise<ManualEditSummary> {
     return this.serialize(id, async () => {
       const prepared = await this.prepare(id, input, state);
+      // Said here, in words about saving: the validation render would be the first to run into it.
+      for (const file of prepared.files) await access(dirname(file.path), constants.W_OK).catch(error => { throw unwritable(error) ? notSaved() : error; });
       const result = await renderOnce(this.root, id, 30_000, prepared.overrides);
       await rm(result.directory, { recursive: true, force: true });
       await this.verifySources(prepared, input, state, id);

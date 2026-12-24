@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, writeFile, symlink, mkdir } from 'node:fs/promises';
+import { chmod, readFile, writeFile, symlink, mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { TextEditService } from '../src/server/edits';
 import { createTextSourceResolver } from '../src/server/text-source';
@@ -51,6 +51,24 @@ test('corrections change one exact value, preserve surrounding source, and Undo 
     assert.equal(await readFile(f.entry, 'utf8'), original);
     assert.equal((await service.summary('proof'))?.canUndo, false);
   } finally { await f.cleanup(); }
+});
+
+test('a save into a folder that cannot be written says so, changes nothing, and works once it can be', async () => {
+  const f = await fixture(), folder = resolve(f.root, 'documents/proof');
+  try {
+    const original = document('<Paragraph id="text">First draft</Paragraph>');
+    await writeFile(f.entry, original);
+    const current = sourceState(original);
+    const service = new TextEditService(f.root);
+    await chmod(folder, 0o555);
+    await assert.rejects(service.apply('proof', input(current, 'Second draft'), current), { message: 'Could not save: this folder cannot be written. Your edits are kept.' });
+    assert.equal(await readFile(f.entry, 'utf8'), original);
+    // The render that the folder's change started has failed: that is not a source that changed.
+    await assert.rejects(service.apply('proof', input(current, 'Second draft'), { ...current, status: 'error', revision: 2 }), /can’t be saved until the document renders again/);
+    await chmod(folder, 0o755);
+    await service.apply('proof', input(current, 'Second draft'), current);
+    assert.ok((await readFile(f.entry, 'utf8')).includes('Second draft'));
+  } finally { await chmod(folder, 0o755); await f.cleanup(); }
 });
 
 test('concurrent corrections serialize, stale targets conflict, and stale Undo never undoes a newer edit', async () => {

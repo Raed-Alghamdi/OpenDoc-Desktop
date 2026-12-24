@@ -11,6 +11,9 @@ export async function atomicWrite(file: string, contents: string | Uint8Array, {
   try { await writeFile(temp, contents); await rename(temp, file); }
   finally { await rm(temp, { force: true }); }
 }
+/** A folder, a file or a disk that cannot be written. The system's own words name files nobody asked about. */
+export const unwritable = (error: unknown) => ['EACCES', 'EPERM', 'EROFS'].includes((error as NodeJS.ErrnoException)?.code ?? '');
+
 export async function readJSON<T>(file: string, fallback: T): Promise<T> {
   try { return JSON.parse(await readFile(file, 'utf8')); }
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return fallback; throw error; }

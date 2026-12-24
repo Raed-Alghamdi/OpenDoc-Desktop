@@ -55,6 +55,8 @@ test.describe.serial('start from a template by hand', () => {
     await dialog().getByRole('button', { name: 'Create and fill in' }).click();
     await rendered();
     await expect(page).toHaveURL(/#document\/board-update$/);
+    // The keyboard lands on the pages, not nowhere.
+    await expect(page.locator('.reader-scroll')).toBeFocused();
     await expect(line()).toContainText('Click any text to replace it. To add or remove parts, ask your agent.');
 
     await page.getByRole('button', { name: /Board update/ }).and(page.locator('[data-text-target]')).click();
@@ -128,6 +130,8 @@ test.describe.serial('start from a template by hand', () => {
     await create.getByRole('button', { name: 'Or fill it in yourself…' }).click();
     await expect(create).toHaveCount(0);
     await expect(dialog()).toContainText('Quotation');
+    // The dialog that closed must not take the keyboard back a moment later.
+    await page.waitForTimeout(600);
     await expect(dialog().getByRole('textbox', { name: 'Name', exact: true })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('button', { name: 'Use with your agent' })).toBeFocused();

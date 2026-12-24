@@ -374,11 +374,11 @@ function App() {
       </Suspense>
       </LoadBoundary>
     </main>
-    <CreateDocumentDialog open={creating} onOpenChange={setCreating} finalFocus={() => createOpener.current?.isConnected ? createOpener.current : true} preset={createPreset} projects={manifest.projects} themes={themes} themeFolders={themeOrganization.manifest} tags={tagState.manifest} generation={generation} connected={connected}
+    <CreateDocumentDialog open={creating} onOpenChange={setCreating} finalFocus={() => filling ? false : createOpener.current?.isConnected ? createOpener.current : true} preset={createPreset} projects={manifest.projects} themes={themes} themeFolders={themeOrganization.manifest} tags={tagState.manifest} generation={generation} connected={connected}
       onFill={fillTemplate}
       onSent={agent => { notifications.success(`Sent to ${agent}. Follow along in your terminal.`); }}
       onCopied={handoff => { if (loaded) recordHandoff({ ...handoff, knownIds: documents.map(document => document.id) }); }} />
-    <FillTemplateDialog preset={filling} onClose={() => setFilling(null)} finalFocus={() => createOpener.current?.isConnected ? createOpener.current : true} projects={manifest.projects} themes={themes} themeFolders={themeOrganization.manifest} documentIds={documents.map(document => document.id)} connected={connected}
+    <FillTemplateDialog preset={filling} onClose={() => setFilling(null)} finalFocus={() => createOpener.current?.isConnected ? createOpener.current : document.querySelector<HTMLElement>('.reader-scroll') ?? true} projects={manifest.projects} themes={themes} themeFolders={themeOrganization.manifest} documentIds={documents.map(document => document.id)} connected={connected}
       onProjectCreated={made => setManifest(previous => ({ ...previous, projects: [...previous.projects, made] }))}
       onCreated={async id => {
         // Not the arrival an agent's waiting card is looking for.

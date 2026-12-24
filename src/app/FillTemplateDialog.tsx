@@ -13,7 +13,7 @@ import { Icon } from './ui/Icon';
 import './fill-in.css';
 
 const projectDefault = '__project_default__';
-export const dataNote = 'Its content comes from a data file: you can change the wording, but not add or remove rows. Amounts, totals and other calculated text stay as they are. Ask your agent to change those.';
+export const dataNote = 'You can change the wording, but not add or remove rows. Amounts, totals and other calculated text stay as they are: ask your agent to change them.';
 
 /** A template, and what the entry point already knows about where the new document goes. */
 export type FillPreset = CreatePreset & { template: NonNullable<CreatePreset['template']>; hand: HandSupport };

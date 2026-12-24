@@ -89,7 +89,8 @@ test('the service keeps its place in the library through a rewrite on disk, and 
     assert.equal((await get('/api/documents/proof')).status, 200);
     await writeFile(f.entry, source().replace('Proof document', 'Written again'));
     await until(async () => { const [now] = await listed(); return now.status === 'ready' && now.artifact?.meta.title === 'Written again'; });
-    assert.equal((await listed())[0].updatedAt, (await stat(f.entry)).mtime.toISOString());
+    // From `mtimeMs`, as the service does: Node rounds `mtime` to the next millisecond, which gives another time in half of all cases.
+    assert.equal((await listed())[0].updatedAt, new Date((await stat(f.entry)).mtimeMs).toISOString());
     await rename(resolve(f.root, 'documents/proof'), resolve(f.root, 'gone'));
     await until(async () => !(await listed()).length, 5_000);
     assert.equal((await get('/api/documents/proof')).status, 404);

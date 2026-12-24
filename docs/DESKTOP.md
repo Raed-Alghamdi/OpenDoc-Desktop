@@ -167,7 +167,7 @@ To check a download by hand (OpenSSL 3):
 openssl pkeyutl -verify -pubin -inkey release-key.pem -rawin -in <file> -sigfile <file>.sig
 ```
 
-It prints "Signature Verified Successfully". The app's own updater does this check for deb, rpm and Arch updates (see [Updates](#updates)).
+It prints "Signature Verified Successfully". A Mac comes with another `openssl` (LibreSSL): without OpenSSL 3, compare the SHA-512 below. The app's own updater does this check for deb, rpm and Arch updates (see [Updates](#updates)).
 
 Each release's `latest-*.yml` also lists the SHA-512 of every file. To compare, print the same base64 form:
 

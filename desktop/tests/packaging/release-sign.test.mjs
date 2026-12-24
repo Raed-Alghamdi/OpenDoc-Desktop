@@ -1,7 +1,7 @@
 // desktop/release/sign.mjs: one raw Ed25519 signature per file, checked against the public key before anything is attached to a release,
 // and the committed public key is a real Ed25519 key that openssl accepts.
 import assert from 'node:assert/strict';
-import { generateKeyPairSync } from 'node:crypto';
+import { generateKeyPairSync, verify } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -16,7 +16,9 @@ const pair = () => {
   const { privateKey, publicKey } = generateKeyPairSync('ed25519');
   return { privateKey, publicKey, privatePem: privateKey.export({ type: 'pkcs8', format: 'pem' }), publicPem: publicKey.export({ type: 'spki', format: 'pem' }) };
 };
-const hasOpenssl = spawnSync('openssl', ['version']).status === 0;
+// Checking an Ed25519 signature over a whole file needs OpenSSL 3. A Mac has LibreSSL or an older one, and only the Linux updater uses it.
+const opensslHelp = spawnSync('openssl', ['pkeyutl', '-help'], { encoding: 'utf8' });
+const hasOpenssl = /-rawin/.test(`${opensslHelp.stdout}${opensslHelp.stderr}`);
 const sign = (args, env = {}) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env: { PATH: process.env.PATH, ...env } });
 
 test('the committed public key is an Ed25519 key', () => {
@@ -24,7 +26,8 @@ test('the committed public key is an Ed25519 key', () => {
   assert.match(readFileSync(publicKeyFile, 'utf8'), /^-----BEGIN PUBLIC KEY-----\n[A-Za-z0-9+/=\n]+-----END PUBLIC KEY-----\n$/);
 });
 
-test('each file gets a 64-byte .sig that verifies with the public key, and openssl agrees', { skip: !hasOpenssl && 'openssl is not installed' }, () => {
+test('each file gets a 64-byte .sig that verifies with the public key, and openssl agrees', () => {
+  assert.ok(hasOpenssl || process.platform !== 'linux', 'the updater of the Linux packages needs OpenSSL 3');
   const folder = scratch();
   try {
     const keys = pair();
@@ -35,13 +38,17 @@ test('each file gets a 64-byte .sig that verifies with the public key, and opens
     const run = sign(['--public-key', publicFile, ...files], { DESKTOP_SIGNING_KEY: keys.privatePem });
     assert.equal(run.status, 0, run.stderr);
     for (const file of files) {
-      assert.equal(readFileSync(`${file}.sig`).length, 64);
+      const signature = readFileSync(`${file}.sig`);
+      assert.equal(signature.length, 64);
+      assert.ok(verify(null, readFileSync(file), keys.publicKey, signature));
+      if (!hasOpenssl) continue;
       const check = spawnSync('openssl', ['pkeyutl', '-verify', '-pubin', '-inkey', publicFile, '-rawin', '-in', file, '-sigfile', `${file}.sig`], { encoding: 'utf8' });
       assert.equal(check.status, 0, check.stdout + check.stderr);
     }
     // A changed file no longer verifies.
     writeFileSync(files[0], 'changed');
-    assert.notEqual(spawnSync('openssl', ['pkeyutl', '-verify', '-pubin', '-inkey', publicFile, '-rawin', '-in', files[0], '-sigfile', `${files[0]}.sig`]).status, 0);
+    assert.equal(verify(null, readFileSync(files[0]), keys.publicKey, readFileSync(`${files[0]}.sig`)), false);
+    if (hasOpenssl) assert.notEqual(spawnSync('openssl', ['pkeyutl', '-verify', '-pubin', '-inkey', publicFile, '-rawin', '-in', files[0], '-sigfile', `${files[0]}.sig`]).status, 0);
     assert.doesNotMatch(run.stdout + run.stderr, /PRIVATE KEY/);
   } finally { rmSync(folder, { recursive: true, force: true }); }
 });

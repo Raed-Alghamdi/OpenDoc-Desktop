@@ -647,6 +647,7 @@ A presentation has a **Present** button in its toolbar. `F5` (also `Cmd+Shift+En
 | Go on | Right, Down, Space, Enter, Page Down or a click |
 | Go back | Left, Up, Backspace or Page Up |
 | Jump to the first or last slide | Home or End |
+| Black the screen, and bring the slide back | B or the full stop (a clicker's blank button) |
 | Leave | Escape, or the close button that appears with the pointer |
 
 - The pointer and the slide number leave the screen after two seconds without movement. The screen does not sleep while a presentation fills it.

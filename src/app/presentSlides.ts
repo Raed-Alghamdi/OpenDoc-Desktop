@@ -10,6 +10,8 @@ const keys: Record<string, SlideStep> = {
 };
 /** Right goes on in a right-to-left presentation too, as presentation programs do. */
 export const presentKey = (key: string): SlideStep | undefined => keys[key];
+/** A clicker's blank-screen button. The key's place counts too: with an Arabic layout it types no Latin letter or full stop. */
+export const blankKey = ({ key, code }: { key: string; code: string }) => code === 'KeyB' || code === 'Period' || key === 'b' || key === 'B' || key === '.';
 
 /** Where a step leads: a slide, the black screen after the last one, or nowhere, which leaves the presentation. */
 export function stepSlide({ page, ended }: { page: number; ended: boolean }, step: SlideStep, count: number): { page: number; ended: boolean } | null {

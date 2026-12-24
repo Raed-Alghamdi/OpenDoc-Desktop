@@ -103,6 +103,20 @@ test.describe.serial('presenting', () => {
     await expect(page.locator('.present-counter')).toHaveCSS('opacity', '1');
   });
 
+  test('B and the full stop black the screen, and the next step brings the same slide back', async () => {
+    const slide = await stage(page).getAttribute('data-slide');
+    for (const key of ['b', '.']) {
+      await page.keyboard.press(key);
+      await expect(page.locator('.present-blank')).toBeVisible();
+      await page.keyboard.press(key);
+      await expect(page.locator('.present-blank')).toHaveCount(0);
+    }
+    await page.keyboard.press('b');
+    await page.keyboard.press('PageDown');
+    await expect(page.locator('.present-blank')).toHaveCount(0);
+    await at(page, slide);
+  });
+
   test('after the close button has had the focus, a step goes back to the slide, and high contrast keeps the screen black', async () => {
     const close = page.getByRole('button', { name: 'End presentation' });
     await page.keyboard.press('Home');

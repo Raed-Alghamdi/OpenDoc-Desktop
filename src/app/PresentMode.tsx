@@ -10,7 +10,7 @@ import { useReaderPreview } from './useReaderPreview';
 import { dialogOpen, usePageCommand } from './pageCommands';
 import { desktopBridge } from './desktopBridge';
 import { findUnits } from './findInDocument';
-import { fitSlide, presentKey, sameSlide, stepSlide, type SlideStep } from './presentSlides';
+import { blankKey, fitSlide, presentKey, sameSlide, stepSlide, type SlideStep } from './presentSlides';
 import { textLang, type Language } from '../shared/language';
 import type { RenderArtifact } from '../shared/types';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
@@ -115,9 +115,13 @@ function Presenter({ id, saved, start, language, onPage, onClose }: {
   }, []);
   useEffect(() => { stir(); return () => clearTimeout(timer.current); }, [stir]);
 
+  // Black on purpose, so that the room looks at the speaker.
+  const [blank, setBlank] = useState(false);
   function step(move: SlideStep) {
     // Back on the slide, so Space and Enter go on again after the close button has had the focus.
     stage?.focus({ preventScroll: true });
+    // The first step after a black screen only brings the slide back.
+    if (blank) { setBlank(false); return; }
     if (!count) return;
     const to = stepSlide({ page, ended: position.ended }, move, count);
     if (to) setPosition({ ...position, ...to });
@@ -133,6 +137,12 @@ function Presenter({ id, saved, start, language, onPage, onClose }: {
     }
     if (event.key === 'F5') { event.preventDefault(); return; }
     if ((event.key === 'Enter' || event.key === ' ') && (event.target as HTMLElement).closest('button')) return;
+    if (blankKey(event.nativeEvent)) {
+      event.preventDefault();
+      stage?.focus({ preventScroll: true });
+      if (!event.repeat) setBlank(value => !value);
+      return;
+    }
     const move = presentKey(event.key);
     if (!move) return;
     event.preventDefault();
@@ -142,7 +152,7 @@ function Presenter({ id, saved, start, language, onPage, onClose }: {
   // Placed as Find places it, which also covers words the layout names no lines for, such as capitals set by a style.
   const units = useMemo(() => artifact ? findUnits(artifact) : [], [artifact]);
   const slideText = useMemo(() => units.filter(unit => unit.page === page), [units, page]);
-  const announcement = !count ? '' : position.ended ? 'The presentation has ended' : `Slide ${page} of ${count}`;
+  const announcement = !count ? '' : blank ? 'The screen is black' : position.ended ? 'The presentation has ended' : `Slide ${page} of ${count}`;
   let content: ReactNode;
   if (position.ended) content = <p className="present-message">The presentation has ended. Press Escape or click to leave.</p>;
   else if (pdf && artifact && size.width > 0) content = <Slides pdf={pdf} artifact={artifact} page={page} size={size} />;
@@ -159,6 +169,7 @@ function Presenter({ id, saved, start, language, onPage, onClose }: {
     {content}
     {!position.ended && count > 0 && <div className="present-counter" aria-hidden="true">{page} / {count}</div>}
     <Button className="present-close" aria-label="End presentation" onClick={event => { event.stopPropagation(); onClose(); }}><Icon name="close" size={18} /></Button>
+    {blank && <div className="present-blank" />}
     <p className="sr-only" role="status">{announcement}</p>
     {!position.ended && <div className="sr-only">{slideText.map(unit => <p key={unit.key} dir="auto" lang={textLang(unit.text, language)}>{unit.text}</p>)}</div>}
   </div>;

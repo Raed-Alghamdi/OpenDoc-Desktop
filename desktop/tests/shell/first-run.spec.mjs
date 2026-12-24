@@ -209,6 +209,10 @@ test('with no AI app the step says what one is and where to get it, and the card
     await page.keyboard.press('Escape');
     await expect(page.locator('.handoff-card')).toBeVisible();
     await expect(card).toHaveCount(0);
+    // Help brings it back beside the waiting card: this is when a newcomer looks for help.
+    await helpItem(app, 'Getting Started');
+    await expect(card).toBeVisible();
+    await expect(page.locator('.handoff-card')).toBeVisible();
     await page.getByRole('button', { name: 'Dismiss' }).click();
     await expect(card).toBeVisible();
   } finally { await app.close(); }

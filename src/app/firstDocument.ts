@@ -21,16 +21,16 @@ export function examplesNote(documentIds: readonly string[]) {
 
 export function firstDocumentShown({ documentIds, waiting, choice, asked, loaded, readOnly }: {
   documentIds: readonly string[];
-  /** The agent is at work on something: its waiting card has the place. */
+  /** The agent is at work on something: its waiting card has the place, unless the card was asked for. */
   waiting: boolean;
   choice: FirstDocumentChoice | null;
   /** Asked for again from the menu: the documents there were then. It stays until another is made. */
   asked: readonly string[] | null;
   loaded: boolean; readOnly: boolean;
 }) {
-  if (!loaded || readOnly || waiting) return false;
+  if (!loaded || readOnly) return false;
   if (asked) return documentIds.every(id => asked.includes(id) || starterDocuments.includes(id));
-  if (choice) return false;
+  if (waiting || choice) return false;
   return documentIds.every(id => starterDocuments.includes(id));
 }
 

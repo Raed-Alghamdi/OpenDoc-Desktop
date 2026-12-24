@@ -8,7 +8,9 @@ import type { FSWatcher } from 'chokidar';
 export function ignoredByWatcher(applicationRoot: string, root: string, path: string) {
   const installed = relative(applicationRoot, path);
   const rel = installed === '' || (!installed.startsWith('../') && installed !== '..') ? installed : relative(root, path);
-  return /(^|[/\\])(node_modules|\.git|\.opendoc|\.history|output|tmp|dist|tests)([/\\]|$)/.test(rel) || /\.forme-render-|\.tmp$/.test(rel);
+  // An item is named after its title: the folder of a document called Tests is content, whatever its name.
+  const folders = rel.replace(/^(documents|themes|templates|assets)([/\\])(output|tmp|dist|tests)(?=[/\\]|$)/, '$1$2item');
+  return /(^|[/\\])(node_modules|\.git|\.opendoc|\.history|output|tmp|dist|tests)([/\\]|$)/.test(folders) || /\.forme-render-|\.tmp$/.test(rel);
 }
 
 /** Opens a watcher and waits until it has attached to everything that exists now. A failed start closes it. */

@@ -222,6 +222,13 @@ test('history folders never trigger rendering, copying, or packaging', async () 
     assert.equal(ignoredByWatcher(projectRoot, f.root, resolve(f.root, 'documents/proof/.history/versions/x.json')), true);
     assert.equal(ignoredByWatcher(projectRoot, f.root, resolve(f.root, 'documents/proof/.history')), true);
     assert.equal(ignoredByWatcher(projectRoot, f.root, resolve(f.root, 'documents/proof/index.tsx')), false);
+    // IDs come from titles, so an item can have the name of a folder that is ignored anywhere else.
+    for (const folder of ['documents', 'themes', 'templates', 'assets']) for (const id of ['tests', 'output', 'dist', 'tmp']) {
+      assert.equal(ignoredByWatcher(projectRoot, f.root, resolve(f.root, folder, id)), false, `${folder}/${id}`);
+      assert.equal(ignoredByWatcher(projectRoot, f.root, resolve(f.root, folder, id, 'index.tsx')), false, `${folder}/${id}/index.tsx`);
+      assert.equal(ignoredByWatcher(projectRoot, f.root, resolve(f.root, folder, id, 'output/report.pdf')), true, `${folder}/${id}/output`);
+    }
+    for (const path of ['output/proof.pdf', 'tests/a.test.ts', 'documents/proof/dist/a.js', 'documents/tests/.history/versions/x.json', 'documents/node_modules/x/index.js', 'documents/tests/index.tsx.tmp']) assert.equal(ignoredByWatcher(projectRoot, f.root, resolve(f.root, path)), true, path);
     await workspace.refresh(); await settled(workspace);
     const revision = workspace.states.get('proof')!.revision;
     assert.deepEqual(workspace.noteChange('documents/proof/.history/blobs/abc.gz'), []);

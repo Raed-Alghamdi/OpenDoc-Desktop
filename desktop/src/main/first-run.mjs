@@ -1,0 +1,83 @@
+// The first workspace: the folder offered before the user has any, and creating a workspace so that giving up leaves
+// nothing behind. No Electron, so the unit tests run all of it.
+import { lstat, mkdir, mkdtemp, readdir, rename, rm, rmdir, stat } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
+
+/** What OpenDoc's own setup calls a workspace in Documents (src/cli/init.ts). */
+export const defaultName = 'My OpenDoc';
+const holdingPrefix = '.opendoc-new-'; // where a workspace is built, inside the folder it is for
+
+const holdsWorkspace = async path => { try { return (await stat(join(path, '.opendoc', 'workspace.json'))).isFile(); } catch { return false; } };
+
+/** A folder `opendoc init` would take: not there yet, or empty. What an interrupted creation left does not count. */
+async function isFree(path) {
+  try {
+    if (!(await lstat(path)).isDirectory()) return false; // a file, or a link: init refuses both
+    return (await readdir(path)).every(name => name.startsWith(holdingPrefix));
+  } catch (error) { return error.code === 'ENOENT'; }
+}
+
+/**
+ * The folder to create a workspace in, inside `parent`: "My OpenDoc", or the next free "My OpenDoc 2", "My OpenDoc 3"…
+ * `existing` is the workspace that has the plain name already, so it can be opened instead.
+ */
+export async function freeFolder(parent) {
+  const first = join(parent, defaultName);
+  const existing = await holdsWorkspace(first) ? first : undefined;
+  for (let number = 1; number < 1000; number++) {
+    const path = number === 1 ? first : join(parent, `${defaultName} ${number}`);
+    if (await isFree(path)) return { path, ...(existing ? { existing } : {}) };
+  }
+  return { path: first, ...(existing ? { existing } : {}) };
+}
+
+/** What a folder the user picked means: itself when it is empty, a new folder inside it when it is not. */
+export async function proposeFolder(chosen) {
+  if (await holdsWorkspace(chosen)) return { existing: chosen };
+  return await isFree(chosen) ? { path: chosen } : freeFolder(chosen);
+}
+
+/**
+ * Create a workspace at `target` with `run(folder)` (`opendoc init`, resolving { code, stdout, stderr }). It is built in a
+ * private folder inside the target and moved into place when it is complete, so that a creation that fails or is given up
+ * (`signal`) leaves the computer as it was. Where that private folder cannot be made (no permission, not an empty folder),
+ * `run` gets the target itself and says why in its own words. Resolves what `run` did, or { canceled: true }.
+ */
+export async function createFolderWorkspace({ target, run, signal }) {
+  if (!(await isFree(target))) return run(target);
+  let made; // the first folder that was not there before
+  let holding;
+  try {
+    made = await mkdir(target, { recursive: true });
+    const left = (await readdir(target)).filter(name => name.startsWith(holdingPrefix)); // never anything but our own
+    for (const name of left) await rm(join(target, name), { recursive: true, force: true });
+    holding = await mkdtemp(join(target, holdingPrefix));
+  } catch {
+    await removeMade(target, made);
+    return run(target);
+  }
+  let done = false;
+  try {
+    if (signal?.aborted) return { canceled: true };
+    const into = join(holding, basename(target));
+    const result = await run(into);
+    if (signal?.aborted) return { canceled: true };
+    const named = text => text.replaceAll(into, target);
+    if (result.code !== 0) return { ...result, stdout: named(result.stdout), stderr: named(result.stderr) };
+    for (const entry of await readdir(into)) await rename(join(into, entry), join(target, entry));
+    done = true;
+    return result;
+  } finally {
+    await rm(holding, { recursive: true, force: true, maxRetries: 5 });
+    if (!done) await removeMade(target, made);
+  }
+}
+
+/** Remove the folders `mkdir` made (from `target` up to `made`), as long as they are empty. */
+async function removeMade(target, made) {
+  if (!made) return;
+  for (let folder = target; ; folder = dirname(folder)) {
+    try { await rmdir(folder); } catch { return; }
+    if (folder === made) return;
+  }
+}

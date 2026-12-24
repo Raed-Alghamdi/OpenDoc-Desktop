@@ -181,7 +181,7 @@ test('a pack opened while no workspace is open waits, the picker says so, and th
     await stubNative(app, { openDialog: { canceled: false, filePaths: [workspace] } });
     const picker = await app.firstWindow();
     expect(picker.url()).toBe('app://shell/picker.html');
-    await expect(picker.locator('#message')).toContainText('Choose a workspace to review waiting.opendoc.zip');
+    await expect(picker.locator('#message')).toContainText('Create or open a workspace to review waiting.opendoc.zip');
     expect(await menuItem(app, ['File', 'Import Design Pack…'])).toEqual({ enabled: false });
     await picker.getByRole('button', { name: /Open existing workspace/ }).click();
     await waitFor(() => workspacePage(app), { timeout: 120_000, what: 'the workspace page' });

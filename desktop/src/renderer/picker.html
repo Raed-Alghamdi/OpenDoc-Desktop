@@ -9,16 +9,35 @@
 </head>
 <body>
 <main>
-  <header class="page-header">
-    <h1>Choose a workspace</h1>
-    <p class="lede">A workspace is a folder that holds your documents, themes and templates. OpenDoc Desktop opens one at a time.</p>
+  <header class="page-header" hidden>
+    <h1 id="title" tabindex="-1"></h1>
+    <p id="lede" class="lede"></p>
   </header>
-  <div class="actions">
-    <button id="open" class="primary" type="button">Open existing workspace&hellip;</button>
-    <button id="create" type="button">Create new workspace&hellip;</button>
+  <div id="first" hidden>
+    <p id="folder-label" class="folder-label">Your documents will be kept in this folder:</p>
+    <div class="folder-row">
+      <span id="folder" class="folder-path" aria-labelledby="folder-label"></span>
+      <button id="change" type="button" aria-label="Change the folder">Change&hellip;</button>
+    </div>
+    <p class="hint folder-note">This folder is your workspace: it holds your documents, templates and themes.</p>
+    <div id="found" class="notice" hidden><p id="found-text"></p><div class="actions"><button id="open-found" type="button">Open it</button></div></div>
+    <div class="actions"><button id="create-here" class="primary" type="button">Create workspace</button></div>
+    <p class="hint next">Next you connect your AI app, then make your first document.</p>
+    <p class="aside"><button id="open-other" class="link" type="button">Open existing workspace&hellip;</button></p>
   </div>
-  <h2>Recent</h2>
-  <div id="recent"></div>
+  <div id="choose" hidden>
+    <div class="actions">
+      <button id="open" class="primary" type="button">Open existing workspace&hellip;</button>
+      <button id="create" type="button">Create new workspace&hellip;</button>
+    </div>
+    <h2>Recent</h2>
+    <div id="recent"></div>
+  </div>
+  <div id="making" hidden>
+    <div class="progress"><span class="spinner" aria-hidden="true"></span><p id="stage" role="status"></p></div>
+    <p id="slow" class="hint" hidden>Still working. On a slow computer or disk this can take a few minutes.</p>
+    <div class="actions making-actions"><button id="cancel" type="button">Cancel</button></div>
+  </div>
   <div id="message" role="status" aria-live="polite"></div>
 </main>
 <script src="text.js"></script>

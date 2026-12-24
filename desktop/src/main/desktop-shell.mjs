@@ -11,6 +11,7 @@ import { registerAgentCalls } from './agent-launch.mjs';
 import { AiApps, integrationOptions, refreshProblem } from './ai-apps.mjs';
 import { CommandLineTool } from './command-line-tool.mjs';
 import { aiAppsOffered, createConfig, forgetLastWorkspace, forgetWorkspace, markAiAppsOffered, rememberWorkspace, setUpgradeWithoutAsking, startingWorkspace, upgradesWithoutAsking } from './config.mjs';
+import { createFolderWorkspace, freeFolder, proposeFolder } from './first-run.mjs';
 import { clearStaleDesktopRecord, removeDesktopRecord, writeDesktopRecord } from './desktop-record.mjs';
 import { appVersion, environment, serviceOrigin } from './identity.mjs';
 import { acquireWorkspaceLock, clearStaleWorkspaceLock, WorkspaceLockError } from './lock.mjs';
@@ -93,6 +94,8 @@ export class DesktopShell {
     this.picker = null;
     this.opening = null; // while a workspace is being opened: { abort, lock }, so that quitting can undo it
     this.openTask = null;
+    this.creating = null; // while a workspace is being created: { abort, target, task }
+    this.created = null; // the workspace this run created, whose first AI apps screen is a step of the first start
     this.stopped = false;
     this.healthInterval = Number(process.env[environment.healthInterval]) || 5000;
     this.restore = new RestoreFlow(this.#restoreHost());
@@ -216,6 +219,8 @@ export class DesktopShell {
     if (this.stopped) return;
     this.stopped = true;
     await this.restore.settled(); // Files that are being put back are not left half way.
+    this.creating?.abort.abort(); // a workspace that is half made leaves nothing behind
+    await this.creating?.task.catch(() => {});
     const opening = this.opening;
     if (opening) {
       opening.abort.abort();
@@ -283,6 +288,7 @@ export class DesktopShell {
   openWorkspace(input, { fromRestore = false, justRestored = false } = {}) {
     if (this.restore.busy && !fromRestore) return Promise.resolve({ ok: false, message: 'A backup is being restored. Wait a moment.' });
     if (this.opening) return Promise.resolve({ ok: false, message: 'Another workspace is opening. Wait a moment.' });
+    if (this.creating && resolve(input) !== this.creating.target) this.creating.abort.abort(); // the user chose another one
     if (this.stopped) return Promise.resolve({ ok: false, canceled: true });
     const opening = { abort: new AbortController(), lock: null, created: null, justRestored };
     this.opening = opening;
@@ -489,16 +495,46 @@ export class DesktopShell {
     return true;
   }
 
-  async createWorkspace(path) {
-    const target = resolve(path);
-    await this.#whenRuntimeReady();
+  createWorkspace(path) {
+    if (this.creating) return Promise.resolve({ ok: false, message: 'A workspace is already being created. Wait a moment.' });
+    const creating = { abort: new AbortController(), target: resolve(path) };
+    this.creating = creating;
+    creating.task = this.#create(creating.target, creating.abort.signal).finally(() => { this.creating = null; this.#creationStage(null); });
+    return creating.task;
+  }
+
+  async #create(target, signal) {
+    this.#creationStage('preparing', target);
+    await this.#whenRuntimeReady(signal);
+    if (signal.aborted) return { ok: false, canceled: true };
     if (this.runtimeProblem) return { ok: false, code: 'runtime-unavailable', message: this.runtimeProblem };
     if (!existsSync(cliPath(this.runtime))) return { ok: false, code: 'no-runtime', message: 'The OpenDoc runtime that comes with the app was not found, so a new workspace cannot be created.' };
+    this.#creationStage('making', target);
     let result;
-    try { result = await runCli(this.runtime, ['init', target, '--no-start', '--json'], { cwd: dirname(target) }); }
+    try { result = await createFolderWorkspace({ target, signal, run: folder => runCli(this.runtime, ['init', folder, '--no-start', '--json'], { cwd: dirname(folder), signal, group: true }) }); }
     catch (error) { return { ok: false, code: 'init-failed', message: `Creating the workspace failed: ${error.message}` }; }
+    if (result.canceled) return { ok: false, canceled: true };
     if (result.code !== 0) return { ok: false, code: 'init-failed', message: lastLine(result.stderr) || lastLine(result.stdout) || 'Creating the workspace failed.' };
+    this.created = await realpath(target);
+    this.#creationStage('opening', target);
     return this.openWorkspace(target);
+  }
+
+  /** What is happening while a workspace is made: on the picker, or in a small window when another workspace is open. */
+  #creationStage(stage, path) {
+    if (this.picker && !this.picker.isDestroyed()) { this.picker.webContents.send('shell:creating', stage ? { stage, path } : null); return; }
+    // From the menu of an open workspace. The window belongs to the old one, so it goes before the new one opens.
+    this.#progress(stage && stage !== 'opening' ? `Creating the workspace in \u2068${path}\u2069…` : null, 'Creating a workspace', {
+      lede: 'Please wait. Cancel stops it and leaves nothing behind.', cancel: true, onDismiss: () => this.creating?.abort.abort(),
+    });
+  }
+
+  /** The user's Documents folder, under the name their system gives it. A system that names none answers with the home folder. */
+  #documentsFolder() {
+    const home = app.getPath('home');
+    let named = home;
+    try { named = app.getPath('documents'); } catch { /* none is set */ }
+    return resolve(named) === resolve(home) ? join(home, 'Documents') : named;
   }
 
   /** Something that happened while the workspace was prepared; `show` is a folder the note offers to show. */
@@ -553,8 +589,11 @@ export class DesktopShell {
     };
   }
 
-  /** The progress window of an upgrade: `text` is what is happening; null closes the window. At launch the workspace's own window says it. */
-  #progress(text, title) {
+  /**
+   * The progress window of an upgrade or of a creation: `text` is what is happening; null closes the window. At launch the
+   * workspace's own window says it. `onDismiss`: the user closed this window.
+   */
+  #progress(text, title, { onDismiss, ...shown } = {}) {
     if (this.early) { this.early.doing = text === null ? null : { title, text }; return; }
     if (text === null) {
       const window = this.status;
@@ -563,12 +602,12 @@ export class DesktopShell {
       if (window && !window.isDestroyed()) window.close();
       return;
     }
-    this.statusState = { title, text };
+    this.statusState = { title, text, ...shown };
     if (this.status || this.statusDismissed) return;
     const window = createShellWindow(this.#shellSession(), { width: 520, height: 300, title: 'Upgrading the workspace', parent: this.#parent() });
     this.status = window;
     this.#trackShellWindow(window);
-    window.on('closed', () => { if (this.status === window) { this.status = null; this.statusDismissed = true; } });
+    window.on('closed', () => { if (this.status === window) { this.status = null; this.statusDismissed = true; onDismiss?.(); } });
     void window.loadURL(shellPageUrl('status.html')).catch(() => {});
   }
 
@@ -753,13 +792,23 @@ export class DesktopShell {
     finally { this.reporting = false; }
   }
 
+  /** Where the workspace dialogs start: beside the workspace of last time, else in Documents. */
+  async #workspaceFolder() {
+    const { recentWorkspaces } = await this.config.read();
+    const last = this.current?.root ?? (Array.isArray(recentWorkspaces) ? recentWorkspaces.find(item => typeof item === 'string') : undefined);
+    const beside = last ? dirname(last) : null;
+    // A disk that does not answer must not keep the dialog from opening.
+    const there = beside && await Promise.race([stat(beside).then(info => info.isDirectory(), () => false), new Promise(accept => setTimeout(accept, 1000, false))]);
+    return there ? beside : app.getPath('documents');
+  }
+
   async #chooseExisting() {
-    const choice = await ask('showOpenDialog', this.#parent(), { title: 'Open a workspace', buttonLabel: 'Open', properties: ['openDirectory'] });
+    const choice = await ask('showOpenDialog', this.#parent(), { title: 'Open a workspace', buttonLabel: 'Open', defaultPath: await this.#workspaceFolder(), properties: ['openDirectory'] });
     return choice.canceled || !choice.filePaths[0] ? { canceled: true } : { path: choice.filePaths[0] };
   }
 
   async #chooseNew() {
-    const choice = await ask('showOpenDialog', this.#parent(), { title: 'Create a new workspace', message: 'Choose a new or empty folder.', buttonLabel: 'Create here', properties: ['openDirectory', 'createDirectory'] });
+    const choice = await ask('showOpenDialog', this.#parent(), { title: 'New workspace: choose a new or empty folder', message: 'Choose a new or empty folder.', buttonLabel: 'Create here', defaultPath: await this.#workspaceFolder(), properties: ['openDirectory', 'createDirectory'] });
     return choice.canceled || !choice.filePaths[0] ? { canceled: true } : { path: choice.filePaths[0] };
   }
 
@@ -804,7 +853,7 @@ export class DesktopShell {
   // ---------- AI apps ----------
 
   /** The window of "Connect your AI apps". `first`: the first-run offer (its button says Skip). */
-  async #showAiApps({ first = false } = {}) {
+  async #showAiApps({ first = false, created = false } = {}) {
     if (this.aiAppsWindow && !this.aiAppsWindow.isDestroyed()) { this.aiAppsWindow.focus(); return; }
     // As tall as the list wants, but never taller than the screen it opens on: the list scrolls inside the window and the buttons stay in view.
     const parent = this.#parent();
@@ -813,7 +862,7 @@ export class DesktopShell {
     this.aiAppsWindow = window;
     this.#trackShellWindow(window);
     window.on('closed', () => { if (this.aiAppsWindow === window) this.aiAppsWindow = null; this.settings.changed(); });
-    await window.loadURL(shellPageUrl('ai-apps.html', first ? { first: '1' } : {})).catch(() => {});
+    await window.loadURL(shellPageUrl('ai-apps.html', first ? { first: '1', ...(created ? { new: '1' } : {}) } : {})).catch(() => {});
   }
 
   /** Once, after the first workspace is open: show the screen and record that it was shown, whatever the user does with it. */
@@ -821,7 +870,7 @@ export class DesktopShell {
     try {
       if (this.stopped || await aiAppsOffered(this.config)) return;
       await markAiAppsOffered(this.config);
-      await this.#showAiApps({ first: true });
+      await this.#showAiApps({ first: true, created: this.created !== null && this.current?.root === this.created });
     } catch (error) { console.error('Could not offer the AI apps screen:', error.message); }
   }
 
@@ -897,6 +946,12 @@ export class DesktopShell {
     handle('create-dialog', () => this.#chooseNew());
     handle('open', path => this.openWorkspace(String(path)));
     handle('create', path => this.createWorkspace(String(path)));
+    handle('cancel-create', () => { this.creating?.abort.abort(); return { ok: true, quiet: true }; });
+    handle('suggest-folder', () => freeFolder(this.#documentsFolder()));
+    handle('change-folder', async () => {
+      const choice = await ask('showOpenDialog', this.#parent(), { title: 'Choose where to keep your documents', buttonLabel: 'Choose', defaultPath: this.#documentsFolder(), properties: ['openDirectory', 'createDirectory'] });
+      return choice.canceled || !choice.filePaths[0] ? { canceled: true } : proposeFolder(choice.filePaths[0]);
+    });
     handle('forget', async path => { await forgetWorkspace(this.config, String(path)); await this.#refreshMenu(); return { ok: true, quiet: true }; });
     handle('clear-lock', async path => { const result = await this.#clearLock(String(path)); return result.ok ? this.openWorkspace(String(path)) : result; });
     handle('stop-service', async path => { const result = await this.#stopService(String(path)); return result.ok ? this.openWorkspace(String(path)) : result; });

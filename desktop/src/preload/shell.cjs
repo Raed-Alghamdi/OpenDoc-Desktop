@@ -13,6 +13,11 @@ if (location.protocol === 'app:' && location.host === 'shell') {
     createDialog: call('create-dialog'),
     open: call('open'),
     create: call('create'),
+    cancelCreate: call('cancel-create'),
+    suggestFolder: call('suggest-folder'),
+    changeFolder: call('change-folder'),
+    // How far the workspace being created is: { stage, path }, or null when that is over.
+    onCreating: listener => { ipcRenderer.on('shell:creating', (_event, state) => listener(state)); },
     forget: call('forget'),
     clearLock: call('clear-lock'),
     stopService: call('stop-service'),

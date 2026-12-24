@@ -21,6 +21,8 @@ if (location.protocol === 'app:' && location.host === 'shell') {
     retry: call('retry'),
     picker: call('picker'),
     crashInfo: call('crash-info'),
+    openingInfo: call('opening-info'),
+    openingOther: call('opening-other'),
     statusInfo: call('status-info'),
     resultInfo: call('result-info'),
     resultAction: call('result-action'),

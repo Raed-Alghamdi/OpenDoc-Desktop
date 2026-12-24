@@ -291,8 +291,9 @@ export const clearRunning = dataDir => rm(runningFile(dataDir), { force: true })
 /**
  * At launch: a restore was under way when the app stopped. Its lock is ours to clear (it names the dead process), an unfinished
  * restore is undone, and the answer says which of the two the workspace is. Null when there is nothing to say.
+ * `during(run)` runs the undoing, for a caller that shows meanwhile what is going on.
  */
-export async function settleInterrupted(dataDir) {
+export async function settleInterrupted(dataDir, during = run => run()) {
   const running = await json(runningFile(dataDir));
   if (!running || typeof running.root !== 'string') return null;
   const { root } = running;
@@ -306,7 +307,7 @@ export async function settleInterrupted(dataDir) {
   } catch { return null; } // Someone else is working there: opening the workspace says so, and recovers then.
   try {
     let message; let detail;
-    const undone = await recoverRestore({ root });
+    const undone = await during(() => recoverRestore({ root }));
     if (undone) [message, detail] = [`The app stopped during ${about}, and has undone it.`, `The workspace is as it was before the restore began. Restore it again from Workspace Backups… in the File menu.${undone.kept ? `\n\nFiles that were changed after the app stopped were kept first: they are a backup in the same list, and in ${undone.kept}.` : ''}`];
     else if ((await readRestored(root))?.at === running.at) [message, detail] = [`The app stopped just after ${about} finished.`, 'The workspace is restored. The copy of the earlier files is in Workspace Backups.'];
     else [message, detail] = [`The app stopped before ${about} changed anything.`, 'The workspace is as it was.'];

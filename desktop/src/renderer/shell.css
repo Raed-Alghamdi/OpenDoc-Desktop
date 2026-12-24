@@ -157,6 +157,13 @@ ul.problems li { padding: 10px 14px; overflow-wrap: anywhere; }
 ul.problems strong { font-weight: 500; }
 ul.problems pre { margin: 4px 0 0; white-space: pre-wrap; font: var(--caption-size)/var(--caption-leading) var(--mono); color: var(--muted); }
 
+/* ---- the workspace window before its workspace ---- */
+main.opening { display: grid; grid-template-columns: 16px minmax(0, auto); gap: 0 12px; justify-content: center; }
+main.opening .spinner { margin-top: 5px; }
+main.opening > :not(.spinner) { grid-column: 2; }
+main.opening p { margin: 4px 0 0; color: var(--muted); }
+main.opening button { justify-self: start; margin-top: 14px; }
+
 /* ---- backups ---- */
 .backup-group { margin-top: 24px; }
 .backup-group:first-of-type { margin-top: 0; }

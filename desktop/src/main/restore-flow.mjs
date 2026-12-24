@@ -35,7 +35,11 @@ export class RestoreFlow {
 
   async settled() { await this.writing; }
 
-  settleAtStart() { return settleInterrupted(this.host.dataDir).catch(error => { console.error('Could not settle an interrupted restore:', error); return null; }); }
+  /** Finish what a restore left when the app stopped in the middle of it. `during` runs the part that can take a while. */
+  settleAtStart(during) {
+    this.writing = settleInterrupted(this.host.dataDir, during).catch(error => { console.error('Could not settle an interrupted restore:', error); return null; });
+    return this.writing.finally(() => { this.writing = null; });
+  }
 
   async #facts(entry, runtime) {
     const { manifest } = entry;

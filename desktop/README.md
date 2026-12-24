@@ -20,7 +20,7 @@ This page is for people who build, test and release the app, and for people who 
 - `src/main/`: the Electron main process (the shell). `src/main/workspace/` holds the workspace link, the version table, the upgrade with its backups, restoring one, and the AppImage's runtime copy; `src/main/restore-flow.mjs` is Restore… in Workspace Backups.
 - `src/host/`: the service host, the code that runs in the child process beside the OpenDoc service and carries requests over its IPC channel (no port), and the watchdog that ends it when the app is gone.
 - `src/preload/`: the preload script. It gives the app's own pages their calls to the main process, and the workspace page its bridge functions (`onChange`, `onHostState`, `onImportPack`, `showInFolder`, `printFile`).
-- `src/renderer/`: the app's own pages (workspace picker, crash screen, upgrade progress and result, the backups list).
+- `src/renderer/`: the app's own pages (workspace picker, a workspace being opened, crash screen, upgrade progress and result, the backups list).
 - `src/main/updater/`: the in-app updater (install type, build-aware comparison, feed address rules, schedule, package and macOS installs). How it behaves: [How the updater works](#how-the-updater-works).
 - `resources/cli/`: the `opendoc` command for agents: `opendoc` (installed as `/usr/bin/opendoc` by the Linux packages) and `opendoc-appimage.sh` (the template the app fills in and writes to `~/.local/bin/opendoc` for an AppImage).
 - `runtime/`: the scripts that build the runtime and the installers (see "Build").
@@ -260,6 +260,7 @@ Tests of a packaged app (the updater specs against a real package, the AppImage 
 | `session-policy.mjs` | Rules for every Electron session: permissions, allowed requests, downloads, the content security policy, and the one `app://` handler that serves the shell's pages and forwards the rest to the transport. |
 | `windows.mjs` | Window security settings, the navigation and new-window rules, the unsaved-edits guard, window state. |
 | `window-show.mjs` | When a window that was created hidden is shown: on `ready-to-show`, or a moment after its page has loaded when that event stays away (it can on Wayland, which left the app with no window). Tested without Electron. |
+| `opening-window.mjs` | The workspace's window before the workspace is open, at launch: when it comes, what it says meanwhile, who goes on in it (see [The window at launch](#the-window-at-launch)). Tested without Electron. |
 | `policy.mjs` | The rules above as pure functions (tested without Electron). |
 | `config.mjs`, `desktop-record.mjs`, `lock.mjs`, `service-session.mjs`, `window-state.mjs` | The files the app reads and writes, each with its own tests. |
 | `presenting.mjs` | What presenting needs of the main process: the display stays awake while a page fills the screen, and the Present menu item counts as the user's own action. |
@@ -268,11 +269,20 @@ Tests of a packaged app (the updater specs against a real package, the AppImage 
 | `report-problem.mjs` | Help > Report a Problem…: the question and the GitHub address, with only checked versions and names in it. |
 | `runtime.mjs`, `process-info.mjs`, `identity.mjs`, `shell-pages.mjs` | Where the runtime is and how to run its CLI; questions about other processes; names; the app's own pages. |
 
-`desktop/src/renderer/` holds the app's own pages (workspace picker, crash screen, upgrade progress and result, the backups list). They are served from `app://shell/` by the main process, never from `file://`, and get a small API from `desktop/src/preload/shell.cjs`. The workspace page (`app://opendoc/`, top frame only) gets only the two bridge functions described below.
+`desktop/src/renderer/` holds the app's own pages (workspace picker, a workspace being opened, crash screen, upgrade progress and result, the backups list). They are served from `app://shell/` by the main process, never from `file://`, and get a small API from `desktop/src/preload/shell.cjs`. The workspace page (`app://opendoc/`, top frame only) gets only the two bridge functions described below.
+
+### The window at launch
+
+The app never works without a window on screen. An AppImage's copy of its runtime (about 185 MB, on its first start and after each update) runs beside the first window, not before it:
+
+- With no workspace to open, the picker comes at once. What the user chooses there waits for the copy.
+- With the workspace of last time, its window comes after a quarter of a second, at its remembered place, with `opening.html` in it, and the workspace then loads in that same window. The page says nothing for the first second, so an ordinary start shows only the window. Then it names the workspace and says what takes the time: the runtime copy, an interrupted restore, the steps of an upgrade, or a question that waits for an answer. After ten seconds without such a reason it offers "Choose another workspace". Closing the window cancels the opening and quits.
+
+What needs the runtime (opening, creating, `opendoc stop`) waits for `runtimeReady` in `desktop-shell.mjs`. `opening.spec.mjs` holds the copy, a backup or a look at the disk back (`support/hold.mjs`) and checks what is on screen meanwhile.
 
 ### Opening a workspace
 
-Everything below happens before the window loads, in this order, and any failure stops the open with a message the picker (or a dialog, for menu actions) shows:
+Everything below happens before the workspace loads in its window, in this order, and any failure stops the open with a message the picker (or a dialog, for menu actions) shows:
 
 1. The folder must hold `.opendoc/workspace.json`, or a `package.json` (a synced workspace that has not been used on this device yet: see [Workspaces and versions](#workspaces-and-versions)). On an AppImage whose runtime copy failed, the open is refused here with that error.
 2. `.opendoc/desktop.json`: a live opendoc-desktop on it means "already open elsewhere"; a stale one (its pid is gone, or now belongs to another program) is removed.

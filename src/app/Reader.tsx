@@ -1,4 +1,5 @@
 import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from 'react-dom';
 import { Menu } from '@base-ui/react/menu';
 import { LoadBoundary, lazyView } from "./LoadBoundary";
 import { Popover } from '@base-ui/react/popover';
@@ -737,8 +738,11 @@ export function Reader({
     if (mutationPending.current || !connected) return;
     mutationPending.current = true;
     setChanging(comment.id);
-    try { await changeCommentStatus({ documentId: id, comment, status, show: setComments, notify, hold: () => { ++commentRequest.current; commentAbort.current?.abort(); } }); }
-    finally { mutationPending.current = false; setChanging(null); }
+    let refocus: (() => void) | undefined;
+    // Drawn at once, list and buttons, so that there is something to move the keyboard to.
+    try { refocus = await changeCommentStatus({ documentId: id, comment, status, show: rows => flushSync(() => setComments(rows)), notify, hold: () => { ++commentRequest.current; commentAbort.current?.abort(); } }); }
+    finally { mutationPending.current = false; flushSync(() => setChanging(null)); }
+    refocus?.();
   }
   const unresolvedComments = useMemo(() => comments.filter((comment) => comment.status === "open"), [comments]);
   // Every place of a comment on several components carries its marker.

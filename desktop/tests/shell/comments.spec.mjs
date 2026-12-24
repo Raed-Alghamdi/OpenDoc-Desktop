@@ -113,5 +113,16 @@ test.describe.serial('resolve and reopen comments', () => {
     await expect(page.getByText('This comment changed elsewhere, so nothing was done.').first()).toBeVisible();
     await expect(card('one').getByText('Changed by the agent.')).toBeVisible();
     expect((await statuses()).one).toBe('open');
+    // The button was disabled while the answer was awaited; the keyboard comes back to it.
+    await expect(card('one').getByRole('button', { name: 'Resolve comment' })).toBeFocused();
+  });
+
+  test('after Resolve, focus skips an open comment that is being edited', async () => {
+    for (const id of ['two', 'three']) await card(id).getByRole('button', { name: 'Reopen comment' }).click();
+    await expect(openCards()).toHaveCount(3);
+    await card('two').getByRole('button', { name: 'Edit comment' }).click();
+    await card('one').getByRole('button', { name: 'Resolve comment' }).click();
+    await expect(openCards()).toHaveCount(2);
+    await expect(card('three').getByRole('button', { name: 'Resolve comment' })).toBeFocused();
   });
 });

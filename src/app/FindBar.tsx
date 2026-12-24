@@ -289,7 +289,8 @@ export function useFind({ id, artifact, ready, scroll, page, goPage, phrase, sel
 
   // A link from a search result: #document/<id>?find=<text>&page=<n>. Used once, so Back and reload stay plain.
   const link = useRef((_text: string, _page: number) => {});
-  link.current = (text, from) => { if (text) show(text, from); else goPage(from); };
+  // The page first: a search elsewhere may match words this one does not, such as a running header.
+  link.current = (text, from) => { goPage(from); if (text) show(text, from); };
   useEffect(() => {
     if (!ready) return;
     const follow = () => {

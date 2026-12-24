@@ -38,6 +38,14 @@ test('a block with text targets is not searched twice; one without uses its own 
   assert.deepEqual(layoutBoxes(made, matches[1], 2), [{ x: 1, y: 2, width: 3, height: 4 }]);
 });
 
+test('text whose lines the layout could not name is still found, and marked by its block', () => {
+  const made = artifact([target('p', 'p', 'quiet words', []), target('gone', 'gone', 'quiet', [])], { p: 'QUIET WORDS' }, [[], ['p']]);
+  const matches = findInUnits(findUnits(made), 'quiet');
+  assert.deepEqual(matches.map(match => [match.unit.key, match.page]), [['text:p', 2]], 'a block on no page is not a match');
+  assert.deepEqual(matchPages(matches[0]), [2]);
+  assert.deepEqual(layoutBoxes(made, matches[0], 2), [{ x: 1, y: 2, width: 3, height: 4 }]);
+});
+
 test('the current match stays with its words when the document changes, and starts from the page being read', () => {
   const before = findInUnits(findUnits(artifact([target('a', 'a', 'cat', [line(1, 0, 3)]), target('b', 'b', 'a cat', [line(2, 0, 5)])])), 'cat');
   assert.equal(currentMatch(before, { page: 2 }), 1);
@@ -65,6 +73,7 @@ test('in a real render, words in nested blocks are found once, as the author wro
   try {
     await writeFile(workspace.entry, source(`
       <Section id="outer" title="Outer title" lead="Outer lead"><Callout id="note" title="Aside"><Paragraph id="inner">A zanzibar nested three deep.</Paragraph></Callout></Section>
+      <Paragraph id="shout" style={{ textTransform: 'uppercase' }}>shouted quokka words</Paragraph>
       <Paragraph id="arabic" style={{ direction: 'rtl' }}>اللُّغَةُ العربيّة جميلة</Paragraph>
     `).replace('Document,', 'Document,Section,Callout,'));
     const { artifact } = await renderEntry(workspace.root, workspace.entry, 'proof', 60_000);
@@ -72,5 +81,6 @@ test('in a real render, words in nested blocks are found once, as the author wro
     assert.deepEqual(findInUnits(units, 'zanzibar').map(match => [match.unit.blockId, match.page]), [['inner', 1]]);
     assert.equal(findInUnits(units, 'اللغه العربيه').length, 1);
     assert.equal(findInUnits(units, 'office efficiency').length, 1);
+    assert.deepEqual(findInUnits(units, 'quokka').map(match => [match.unit.blockId, match.page]), [['shout', 1]], 'capitals set by a style');
   } finally { await workspace.cleanup(); }
 });

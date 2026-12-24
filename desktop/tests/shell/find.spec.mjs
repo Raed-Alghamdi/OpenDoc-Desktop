@@ -158,6 +158,13 @@ test.describe.serial('find in a document', () => {
     expect(new URL(page.url()).hash).toBe('#document/find-proof');
   });
 
+  test('a link whose words are not in the text still opens at its page', async () => {
+    await page.evaluate(() => { location.hash = 'library'; });
+    await page.evaluate(() => { location.hash = 'document/find-proof?find=quetzalcoatl&page=3'; });
+    await expect(count()).toHaveText('No matches');
+    await expect(page.getByRole('textbox', { name: 'Page number' })).toHaveValue('3');
+  });
+
   test('the count follows a change to the document while the bar is open', async () => {
     await search('lantern');
     await expect(count()).toContainText('of 4');

@@ -555,7 +555,7 @@ Press `Ctrl+F` (`Cmd+F` on a Mac), or choose **Edit > Find…**, while a documen
 - The whole document is searched, including pages you have not scrolled to. The bar counts the matches, highlights them on the pages and marks the current one more strongly.
 - `Enter` or **Next match** (`Ctrl+G`) moves on; `Shift+Enter` or **Previous match** (`Ctrl+Shift+G`) goes back. The pages scroll only when the match is out of view.
 - Capital letters, accents and the kind of dash or quote do not matter. In Arabic neither do the short vowels, the tatweel, the form of alef, yaa or taa marbuta, or the kind of digit.
-- Where the exact letters cannot be placed on the page, as in some Arabic lines, the whole line is highlighted.
+- Where the exact letters cannot be placed on the page, as in some Arabic lines, the whole line is highlighted. Text that a style sets in capitals is found too, and its whole paragraph is highlighted.
 - The search follows the document as it changes. It reads the document’s text, not the running headers, footers and page numbers, or words inside pictures and charts.
 - `Escape` or **Close find** closes the bar.
 

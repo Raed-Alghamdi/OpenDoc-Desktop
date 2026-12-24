@@ -35,6 +35,8 @@ test.describe.serial('start from a template by hand', () => {
     await openTemplate('invoice');
     await expect(page.getByRole('button', { name: 'Fill it in yourself…', exact: true })).toBeVisible();
     await expect(page.getByText('not add or remove rows')).toBeVisible();
+    // Prices and totals are calculated from the data, so they are not text a click can replace: the page says so first.
+    await expect(page.getByText('Amounts, totals and other calculated text stay as they are')).toBeVisible();
     await openTemplate('image-story');
     await expect(page.getByRole('button', { name: 'Fill it in yourself…', exact: true })).toHaveCount(0);
     await expect(page.getByText('needs pictures placed by your agent')).toBeVisible();

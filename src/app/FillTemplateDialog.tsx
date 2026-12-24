@@ -13,7 +13,7 @@ import { Icon } from './ui/Icon';
 import './fill-in.css';
 
 const projectDefault = '__project_default__';
-export const dataRowsNote = 'Its content comes from a data file: you can change the text, but not add or remove rows.';
+export const dataNote = 'Its content comes from a data file: you can change the wording, but not add or remove rows. Amounts, totals and other calculated text stay as they are. Ask your agent to change those.';
 
 /** A template, and what the entry point already knows about where the new document goes. */
 export type FillPreset = CreatePreset & { template: NonNullable<CreatePreset['template']>; hand: HandSupport };
@@ -113,7 +113,7 @@ export function FillTemplateDialog({ preset, onClose, finalFocus, projects, them
         <Dialog.Close render={<Button className="icon-button modal-close" aria-label="Close" disabled={busy} />}><Icon name="close" /></Dialog.Close>
         <Dialog.Title>Fill it in yourself</Dialog.Title>
         <Dialog.Description>A new {noun} from <bdi dir="auto" lang={textLang(template.name)}>{template.name}</bdi>. You then replace its text on the page.</Dialog.Description>
-        {hand.data && <p className="fill-data-note">{dataRowsNote}</p>}
+        {hand.data && <p className="fill-data-note">{dataNote}</p>}
         <form onSubmit={event => void create(event)} aria-busy={busy}>
           <div className="create-field"><label htmlFor="fill-name">Name</label>
             <Input ref={nameField} id="fill-name" aria-describedby={leftToRight ? 'fill-name-note' : undefined} value={name} required maxLength={TITLE_MAX_LENGTH} autoComplete="off" readOnly={busy} aria-invalid={nameError || undefined}

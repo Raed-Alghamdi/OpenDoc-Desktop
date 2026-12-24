@@ -176,7 +176,7 @@ test('the version table in a managed workspace: older patch opens, newer patch a
   if (minor > 0) {
     result = await opendoc(workspace, 'projects', 'list', '--json');
     assert.equal(result.code, 1);
-    assert.match(json(result.stdout).error, /Open this workspace in opendoc-desktop to upgrade it\./);
+    assert.match(json(result.stdout).error, /Open this workspace in OpenDoc Desktop to upgrade it\./);
     assert.doesNotMatch(json(result.stdout).error, /npm install/);
     assert.equal((await opendoc(workspace, '--version')).code, 0);
   }
@@ -333,7 +333,7 @@ for (const reason of ['declined-upgrade', 'restored-backup'] as const) {
     await rm(record);
     const gone = await opendoc(workspace, 'projects', 'list', '--json');
     assert.equal(gone.code, 1);
-    assert.match(json(gone.stdout).error, /Open this workspace in opendoc-desktop to upgrade it\./);
+    assert.match(json(gone.stdout).error, /Open this workspace in OpenDoc Desktop to upgrade it\./);
     // A record whose app has stopped does not count either.
     await writeFile(record, JSON.stringify({ pid: 2 ** 22 - 3, startedAt: '2026-01-01T00:00:00.000Z', version: pkg.version, build: 1, readOnly: { reason, message } }));
     assert.match(json((await opendoc(workspace, 'projects', 'list', '--json')).stdout).error, /to upgrade it\./);

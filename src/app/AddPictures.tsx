@@ -7,7 +7,7 @@ import { placePicturesPrompt, withAppCommand } from './agentPrompts';
 import { api, failureMessage } from './api';
 import type { AgentApp } from './desktopBridge';
 import { isPackFileName, openPackImport } from './packs';
-import { pictureAccept, pictureDrag, pictureTitle, refusal, uploadBytes } from './pictures';
+import { pictureAccept, pictureDrag, pictureTitle, recentFirst, refusal, uploadBytes } from './pictures';
 import { Button, Dialog, HintButton, IconButton, SelectControl, useNotifications } from './ui';
 import { Icon } from './ui/Icon';
 import './add-pictures.css';
@@ -281,7 +281,7 @@ function PictureDialog({ documents, preset, reading, connected }: { documents: D
           <form ref={form} onSubmit={event => void add(event)} aria-busy={busy} noValidate>
             {!fixedOwner && <div className="create-field" data-picture-document={owner ? 'set' : 'unset'}><span aria-hidden="true">Document</span><div className="purpose-select" inert={busy || added.length > 0 || undefined}>
               <SelectControl label="Document" value={owner ? documentId : ''} onValueChange={value => { setDocumentId(value); setMissing(''); }}
-                items={[...(owner ? [] : [{ value: '', label: documents.length ? 'Choose a document' : 'No documents yet' }]), ...documents.map(item => ({ value: item.id, label: `${documentName(item)} · ${formatLabel(documentFormat(item))}` }))]} />
+                items={[...(owner ? [] : [{ value: '', label: documents.length ? 'Choose a document' : 'No documents yet' }]), ...recentFirst(documents).map(item => ({ value: item.id, label: `${documentName(item)} · ${formatLabel(documentFormat(item))}` }))]} />
             </div></div>}
             <ul className="add-pictures-rows">{rows.map(row => <li key={row.key} data-status={row.refused ? 'refused' : row.status}>
               {row.refused ? <span className="add-pictures-thumb"><Icon name="image" size={24} /></span> : <Thumbnail file={row.file} />}

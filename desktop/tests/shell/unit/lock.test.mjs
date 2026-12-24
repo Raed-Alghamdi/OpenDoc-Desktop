@@ -105,3 +105,12 @@ test('a kill between the temporary file and the link leaves only a .part file, w
   const { cleanStaleTemps } = await import('../../../src/main/workspace/temps.mjs');
   assert.deepEqual(await cleanStaleTemps(root), [leftover]);
 });
+
+test('a lock the app left is said as the app closing unexpectedly, not as a command', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'opendoc-lock-app-'));
+  await mkdir(join(root, '.opendoc'));
+  await writeFile(join(root, '.opendoc', 'update.lock'), JSON.stringify({ pid: 2 ** 22 - 3, id: 'x', app: true }));
+  await assert.rejects(acquireWorkspaceLock(root), { code: 'stale-lock', byApp: true, message: 'OpenDoc Desktop closed unexpectedly while it had this workspace open.' });
+  await writeFile(join(root, '.opendoc', 'update.lock'), JSON.stringify({ pid: 2 ** 22 - 3, id: 'x' }));
+  await assert.rejects(acquireWorkspaceLock(root), { byApp: false, message: /OpenDoc command stopped/ });
+});

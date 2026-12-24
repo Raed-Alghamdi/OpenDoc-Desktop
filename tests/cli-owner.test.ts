@@ -150,7 +150,7 @@ test('status reports the owner without the session token', async t => {
   await runStatus(['--json'], root);
   assert.deepEqual(JSON.parse(lines.pop()!), { running: true, mode: 'desktop', pid });
   await runStatus([], root);
-  assert.match(lines.pop()!, /opendoc-desktop/);
+  assert.match(lines.pop()!, /OpenDoc Desktop/);
   await assert.rejects(runStatus(['extra'], root), /Usage/);
 });
 
@@ -178,7 +178,7 @@ test('status and stop are registered commands of the opendoc CLI', async t => {
   await main(['--workspace', root, 'stop', '--json']);
   assert.equal(process.exitCode, 1, 'Stopping the desktop app is refused.');
   process.exitCode = undefined;
-  assert.match(JSON.parse(lines.splice(0).at(-1)!).error, /Close opendoc-desktop/);
+  assert.match(JSON.parse(lines.splice(0).at(-1)!).error, /Close OpenDoc Desktop/);
   assert.match((await run('--help'))[0], /opendoc status[\s\S]*opendoc stop/);
 });
 
@@ -231,7 +231,7 @@ process.on('SIGTERM', () => { rmSync('.opendoc/server.json', { force: true }); p
 
   const app = alive(t);
   await control(root, 'desktop.json', desktopJson(app));
-  await assert.rejects(runStop([], root), /Close opendoc-desktop.*delete \.opendoc\/desktop\.json/);
+  await assert.rejects(runStop([], root), /Close OpenDoc Desktop.*delete \.opendoc\/desktop\.json/);
   process.kill(app, 0);
 
   await control(root, 'desktop.json', desktopJson(await dead()));
@@ -243,7 +243,7 @@ test('start refuses beside the desktop app before validating the installation', 
   const f = await fixture();
   try {
     await control(f.root, 'desktop.json', desktopJson(alive(t)));
-    await assert.rejects(runStart(['--no-open'], f.root), /open in opendoc-desktop.*delete \.opendoc\/desktop\.json/);
+    await assert.rejects(runStart(['--no-open'], f.root), /open in OpenDoc Desktop.*delete \.opendoc\/desktop\.json/);
     await assert.rejects(readFile(resolve(f.root, '.opendoc/server.json')), { code: 'ENOENT' });
     await assert.rejects(readFile(resolve(f.root, '.opendoc/update.lock')), { code: 'ENOENT' }, 'The lock is released.');
   } finally { await f.cleanup(); }
@@ -370,7 +370,7 @@ test('packs install refuses beside the desktop app, after taking the lock, and c
   const f = await packFixture(t);
   await control(f.recipient, 'desktop.json', desktopJson(alive(t)));
   const before = await snapshot(f.recipient);
-  await assert.rejects(installPack(f.recipient, f.file, { trust: true }), /open in opendoc-desktop.*Use Import in the app, or close it.*delete \.opendoc\/desktop\.json/);
+  await assert.rejects(installPack(f.recipient, f.file, { trust: true }), /open in OpenDoc Desktop.*Use Import in the app, or close it.*delete \.opendoc\/desktop\.json/);
   assert.deepEqual(await snapshot(f.recipient), before, 'Neither catalog files nor the lock are left behind.');
   // A dry run only inspects the pack, so it still works.
   assert.equal((await installPack(f.recipient, f.file, { dryRun: true })).installed, false);

@@ -12,7 +12,7 @@ test('the first-document card shows while a workspace holds only what it started
 
 test('it gives way to a waiting card, and never shows while loading or in a read-only workspace', () => {
   assert.equal(firstDocumentShown({ ...base, waiting: true }), false);
-  assert.equal(firstDocumentShown({ ...base, waiting: true, asked: [] }), false);
+  assert.equal(firstDocumentShown({ ...base, waiting: true, asked: [] }), true, 'asked for from the Help menu: a menu item must do something');
   assert.equal(firstDocumentShown({ ...base, loaded: false }), false);
   assert.equal(firstDocumentShown({ ...base, readOnly: true, asked: [] }), false);
 });

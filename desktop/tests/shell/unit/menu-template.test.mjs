@@ -51,3 +51,10 @@ test('Settings is after About in the app menu on a Mac and at the end of Edit on
   }
   assert.equal(calls.length, 4);
 });
+
+test('Help has Connect AI Apps beside Getting Started and About last; macOS keeps it in the app menu', () => {
+  const help = menu('help').map(item => item.label);
+  assert.equal(help[help.indexOf('Getting Started') + 1], 'Connect AI Apps…');
+  assert.match(help.at(-1), /^About /);
+  assert.ok(!menu('help', { platform: 'darwin' }).some(item => item.label === 'Connect AI Apps…'));
+});

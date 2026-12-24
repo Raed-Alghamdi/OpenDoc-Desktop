@@ -71,6 +71,15 @@ export async function runChecks({ root, runCli, progress = () => {}, signal }) {
   return { failures, checked: documents.length, canceled: false };
 }
 
+/** Why no backup could be made, as a sentence: the system's own words name a half-made folder nobody asked about. */
+function backupProblem(error, folder) {
+  const why = {
+    EACCES: 'the backups folder cannot be written (permission denied).', EPERM: 'the backups folder cannot be written (not permitted).',
+    EROFS: 'the disk it is on is read-only.', ENOSPC: 'the disk is full.', EDQUOT: 'the disk quota is used up.',
+  }[error.code] ?? error.message;
+  return `The backup could not be made, so nothing was changed: ${why} Backups are kept in \u2068${folder}\u2069.`;
+}
+
 /**
  * Run an upgrade. `runCli(args, { cwd })` runs the app's CLI (rejects only when it cannot run at all).
  * Order: back up, the registry's steps, `.opendoc/upgrade-pending.json`, the new pin, the new `formatVersion` in the marker,
@@ -85,7 +94,7 @@ export async function runUpgrade({ root, from, to, edition = 'normal', formatVer
   const canceled = () => ({ ok: false, stage: 'canceled', backup: backup ?? null, steps: [], failures: [], checked: 0, message: 'The upgrade was stopped. The backup is kept; the next time the workspace is opened it asks again.' });
   progress('Backing up the workspace…');
   try { backup = await createBackup({ root, dataDir, from, to, now, free }); }
-  catch (error) { return { ok: false, stage: 'backup', backup: null, steps: [], failures: [], checked: 0, message: error.message }; }
+  catch (error) { return { ok: false, stage: 'backup', backup: null, steps: [], failures: [], checked: 0, message: backupProblem(error, join(dataDir, 'backups')) }; }
 
   if (signal?.aborted) return canceled();
   progress('Running the upgrade steps…');

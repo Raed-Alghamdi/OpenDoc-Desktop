@@ -9,6 +9,7 @@ export const terminals = [
   { name: 'alacritty', arguments: (folder, command) => ['--working-directory', folder, '-e', ...command] },
   { name: 'foot', arguments: (folder, command) => [`--working-directory=${folder}`, ...command] },
   { name: 'wezterm', arguments: (folder, command) => ['start', '--cwd', folder, '--', ...command] },
+  { name: 'ptyxis', arguments: (folder, command) => ['--new-window', `--working-directory=${folder}`, '--', ...command] },
   { name: 'gnome-terminal', arguments: (folder, command) => [`--working-directory=${folder}`, '--', ...command] },
   { name: 'kgx', arguments: (folder, command) => [`--working-directory=${folder}`, '--', ...command] },
   { name: 'konsole', arguments: (folder, command) => ['--workdir', folder, '-e', ...command] },

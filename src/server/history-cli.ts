@@ -1,3 +1,4 @@
+import { opendocCommand } from '../shared/command';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -100,7 +101,7 @@ export async function runHistoryCli(args: string[], root = process.cwd()): Promi
     const lines = [describe(comparison.version), comparison.identical ? 'Identical to the current source.' : 'Compared with the current source:'];
     for (const block of blocks) lines.push(...changeText(block, blocks.filter(item => item.parent === block.id).length));
     for (const file of comparison.files) if (!/\.(?:tsx|jsx|ts|js|mjs)$/.test(file.path)) lines.push(`  ${(file.status === 'added' ? 'Added since' : file.status === 'removed' ? 'Removed since' : 'Changed').padEnd(22)} file ${file.path}`);
-    if (!comparison.identical) lines.push(`Restore the whole version with: npx opendoc history restore ${doc} ${comparison.version.id}`);
+    if (!comparison.identical) lines.push(`Restore the whole version with: ${opendocCommand()} history restore ${doc} ${comparison.version.id}`);
     print({ ...comparison, blocks }, lines.join('\n'));
   } else if (action === 'block' && target && positionals.length === 3) {
     const history = await blockHistory(store, doc, target);
@@ -120,7 +121,7 @@ export async function runHistoryCli(args: string[], root = process.cwd()): Promi
     }
     const result = await restoreVersion(store, doc, target, { scope, blockId });
     const what = scope === 'version' ? 'the whole version' : scope === 'section' ? `${blockId} with its contents` : blockId;
-    const undo = `npx opendoc history restore ${doc} ${result.previous}${scope === 'version' ? '' : ` --${scope} ${blockId}`}`;
+    const undo = `${opendocCommand()} history restore ${doc} ${result.previous}${scope === 'version' ? '' : ` --${scope} ${blockId}`}`;
     print(result, `Restored ${what} from ${target} (${result.files.join(', ')}).\nUndo with: ${undo}`);
   } else throw new Error(`Unknown history command or missing arguments.\n${usage}`);
 }

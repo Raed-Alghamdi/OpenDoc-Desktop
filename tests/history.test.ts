@@ -91,6 +91,29 @@ test('history tolerates sync conflict copies and damaged manifests, and prunes a
   } finally { await f.cleanup(); }
 });
 
+test('the first change in months keeps the wording it replaces for 90 more days', async () => {
+  const f = await fixture();
+  try {
+    const time = clock();
+    const store = new HistoryStore(f.root, { now: time.now });
+    const settled = (await store.capture('proof', 'external')).version!;
+    const blobs = resolve(f.root, 'documents/proof/.history/blobs');
+    const age = async () => { for (const name of await readdir(blobs)) await utimes(resolve(blobs, name), new Date(time.now()), new Date(time.now())); };
+    await age();
+    time.advance(120 * day);
+    await writeFile(f.entry, source('<Paragraph id="added">Rewritten in spring.</Paragraph>'));
+    const rewritten = (await store.capture('proof', 'external')).version!;
+    assert.deepEqual((await store.list('proof')).map(item => item.id), [rewritten.id, settled.id]);
+    assert.doesNotMatch(await store.readBlob('proof', (await store.version('proof', settled.id)).files['index.tsx'].hash), /Rewritten in spring/);
+    await age();
+    time.advance(89 * day);
+    assert.equal((await store.prune('proof')).removed, 0);
+    time.advance(2 * day);
+    assert.deepEqual(await store.prune('proof'), { removed: 1, blobs: 1 }, 'It was replaced more than 90 days ago.');
+    assert.deepEqual((await store.list('proof')).map(item => item.id), [rewritten.id]);
+  } finally { await f.cleanup(); }
+});
+
 test('the recorder debounces bursts into one version and ignores feedback, media, and history paths', async () => {
   const f = await fixture();
   try {
@@ -199,6 +222,13 @@ test('history folders never trigger rendering, copying, or packaging', async () 
     assert.equal(ignoredByWatcher(projectRoot, f.root, resolve(f.root, 'documents/proof/.history/versions/x.json')), true);
     assert.equal(ignoredByWatcher(projectRoot, f.root, resolve(f.root, 'documents/proof/.history')), true);
     assert.equal(ignoredByWatcher(projectRoot, f.root, resolve(f.root, 'documents/proof/index.tsx')), false);
+    // IDs come from titles, so an item can have the name of a folder that is ignored anywhere else.
+    for (const folder of ['documents', 'themes', 'templates', 'assets']) for (const id of ['tests', 'output', 'dist', 'tmp']) {
+      assert.equal(ignoredByWatcher(projectRoot, f.root, resolve(f.root, folder, id)), false, `${folder}/${id}`);
+      assert.equal(ignoredByWatcher(projectRoot, f.root, resolve(f.root, folder, id, 'index.tsx')), false, `${folder}/${id}/index.tsx`);
+      assert.equal(ignoredByWatcher(projectRoot, f.root, resolve(f.root, folder, id, 'output/report.pdf')), true, `${folder}/${id}/output`);
+    }
+    for (const path of ['output/proof.pdf', 'tests/a.test.ts', 'documents/proof/dist/a.js', 'documents/tests/.history/versions/x.json', 'documents/node_modules/x/index.js', 'documents/tests/index.tsx.tmp']) assert.equal(ignoredByWatcher(projectRoot, f.root, resolve(f.root, path)), true, path);
     await workspace.refresh(); await settled(workspace);
     const revision = workspace.states.get('proof')!.revision;
     assert.deepEqual(workspace.noteChange('documents/proof/.history/blobs/abc.gz'), []);

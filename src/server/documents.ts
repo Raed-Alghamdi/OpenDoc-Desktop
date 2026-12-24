@@ -7,9 +7,10 @@ import ts from 'typescript';
 import { atomicWrite } from './files';
 import { validId } from './render';
 import { documentDisplayName, ProjectError, requireProject, withProjects } from './projects';
-import { staticMeta } from './document-listing';
+import { statedTitle } from './document-listing';
+import { ExportStore } from './exports';
 import { historyFolder } from './history-paths';
-import { readTagsFile, restoreDocumentTags } from './tags';
+import { forgetDocumentTags, readTagsFile, restoreDocumentTags } from './tags';
 import type { DocumentStatus } from '../shared/tags';
 import type { ProjectsManifest } from '../shared/projects';
 
@@ -164,6 +165,7 @@ export async function duplicateDocument(root: string, id: string, title: string,
       await save();
       try { await rename(staging, resolve(root, 'documents', copyId)); }
       catch (error) { delete manifest.assignments[copyId]; delete manifest.names[copyId]; if (manifest.formats) delete manifest.formats[copyId]; await save(); throw error; }
+      await forgetDocumentTags(root, copyId).catch(() => {});
       await restoreTags(root, copyId, { tags: (await documentTags(root, id)).tags, version: 2 });
       return { id: copyId, projectId: project.id, name };
     } finally { await rm(staging, { recursive: true, force: true }); }
@@ -186,7 +188,7 @@ export async function deleteDocument(root: string, id: string, title?: string) {
     const trash = resolve(await trashFolder(root), restoreId);
     await mkdir(trash);
     const { tags, status } = await documentTags(root, id);
-    const stated = async () => staticMeta('index.tsx', await readFile(resolve(source, 'index.tsx'), 'utf8')).title;
+    const stated = async () => statedTitle(source, await readFile(resolve(source, 'index.tsx'), 'utf8'));
     const shown = oneLine(manifest.names && Object.hasOwn(manifest.names, id) ? manifest.names[id] : title ?? await stated().catch(() => undefined));
     const projectName = oneLine(manifest.projects.find(project => project.id === manifest.assignments[id])?.name);
     const receipt: TrashReceipt = { id, title: shown, projectName, format: manifest.formats && Object.hasOwn(manifest.formats, id) ? manifest.formats[id] : 'document', projectId: Object.hasOwn(manifest.assignments, id) ? manifest.assignments[id] : null, name: manifest.names && Object.hasOwn(manifest.names, id) ? manifest.names[id] : undefined, ...(tags?.length ? { tags } : {}), ...(status ? { status } : {}), ...(tags?.length || status ? { tagsVersion: 2 as const } : {}), deletedAt: new Date().toISOString() };
@@ -197,6 +199,9 @@ export async function deleteDocument(root: string, id: string, title?: string) {
     if (manifest.formats) delete manifest.formats[id];
     try { await save(); }
     catch (error) { await rename(resolve(trash, 'document'), source); await rm(trash, { recursive: true, force: true }); throw error; }
+    // Neither the list of exports nor the tags file ever blocks a delete.
+    await new ExportStore(root).setAside(id, restoreId).catch(() => {});
+    await forgetDocumentTags(root, id).catch(() => {});
     return { id, restoreId };
   });
 }
@@ -329,6 +334,7 @@ export async function restoreDocument(root: string, restoreId: string, options: 
       throw error;
     }
     await rm(trash, { recursive: true, force: true });
+    await new ExportStore(root).bringBack(restoreId, id).catch(() => {});
     return { id, projectId, name: receipt.name };
   });
 }

@@ -3,7 +3,7 @@ import { parseArgs } from 'node:util';
 import { codedError } from './errors';
 import { desktopRecordAdvice, workspaceOwner } from './owner';
 
-const usage = 'Usage: npx opendoc stop [--json]\nStops the OpenDoc service started with npx opendoc start. It does not stop opendoc-desktop.';
+const usage = 'Usage: npx opendoc stop [--json]\nStops the OpenDoc service started with npx opendoc start. It does not stop OpenDoc Desktop.';
 
 const exited = (pid: number) => {
   try { process.kill(pid, 0); return false; }
@@ -15,7 +15,7 @@ export async function runStop(args: string[], root: string, options: { timeoutMs
   if (values.help) { console.log(values.json ? JSON.stringify({ usage }) : usage); return; }
   if (positionals.length) throw codedError(usage, 'usage');
   const owner = await workspaceOwner(root);
-  if (owner.mode === 'desktop') throw codedError(`This workspace is open in opendoc-desktop. Close opendoc-desktop to stop it; opendoc stop only stops the browser edition. ${desktopRecordAdvice}`, 'desktop-owns-workspace');
+  if (owner.mode === 'desktop') throw codedError(`This workspace is open in OpenDoc Desktop. Close OpenDoc Desktop to stop it; opendoc stop only stops the browser edition. ${desktopRecordAdvice}`, 'desktop-owns-workspace');
   if (owner.mode === null) {
     console.log(values.json ? JSON.stringify({ stopped: false, running: false }) : 'OpenDoc is not running for this workspace.');
     return;

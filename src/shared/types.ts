@@ -28,7 +28,7 @@ export function getBlock(artifact: RenderArtifact | null | undefined, id: string
   if (!artifact || typeof id !== 'string' || !Object.hasOwn(artifact.blocks, id)) return undefined;
   return artifact.blocks[id];
 }
-export interface DocumentState { format?: DocumentFormat; id: string; name?: string; projectId?: string | null; status: 'rendering' | 'ready' | 'error'; error?: string; revision: number; artifact?: RenderArtifact; manualEdit?: ManualEditSummary }
+export interface DocumentState { format?: DocumentFormat; id: string; name?: string; /** What the saved files call it, until the first render has. */ title?: string; projectId?: string | null; status: 'rendering' | 'ready' | 'error'; error?: string; revision: number; artifact?: RenderArtifact; manualEdit?: ManualEditSummary }
 /** Browsing needs metadata and paper sizes, not text targets or layout fragments. */
 export type ArtifactSummary = Pick<RenderArtifact, 'meta' | 'hash' | 'renderedAt' | 'format'> & { pages: Pick<PageInfo, 'width' | 'height'>[] };
 /**
@@ -41,7 +41,7 @@ export function summarizeDocument(state: DocumentState): DocumentSummary {
   return { ...summary, ...(artifact ? { artifact: { format: artifact.format, meta: artifact.meta, hash: artifact.hash, renderedAt: artifact.renderedAt, pages: artifact.pages.map(({ width, height }) => ({ width, height })) } } : {}) };
 }
 export function documentFormat(document: DocumentSummary): DocumentFormat { return document.format ?? document.artifact?.format ?? 'document'; }
-export function documentName(document: DocumentSummary) { return document.name ?? document.artifact?.meta.title ?? document.id; }
+export function documentName(document: DocumentSummary) { return document.name ?? document.artifact?.meta.title ?? document.title ?? document.id; }
 /** User-facing format and page-unit words; presentations count slides, documents count pages. */
 export function formatLabel(format: DocumentFormat) { return format === 'presentation' ? 'Presentation' : 'Document'; }
 export function pageUnit(format: DocumentFormat, count = 1) { return `${format === 'presentation' ? 'slide' : 'page'}${count === 1 ? '' : 's'}`; }

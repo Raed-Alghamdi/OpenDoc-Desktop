@@ -24,6 +24,8 @@ import { api, ApiError, failureMessage } from "./api";
 import { ExportMenu } from "./ExportMenu";
 import { getBlock, documentFormat, documentName, type Comment, type CommentTarget, type DocumentState } from "../shared/types";
 import { PageNumberInput } from "./PageNumberInput";
+import { useWheelZoom, zoomItems } from "./readerZoom";
+import { FixWithAgent } from "./FixWithAgent";
 import { commentDraftKey, componentCommentDraftKey, multiCommentDraftKey, commentDrafts, type CommentDrafts } from "./commentDrafts";
 import { commentBlockIds, commentPlaces, selectionsByPlace } from "./commentPlaces";
 import type { DocumentSelection, TextAnchor } from "../shared/selection";
@@ -35,7 +37,8 @@ import { addsToSelection, carryRange, isPhrase, phraseFromText, savedPhrase, typ
 import { missingGlyphs, pageList } from "./missingGlyphs";
 import { pageSlices, type PageSlice } from "./pageSlices";
 import { useMarquee, type MarqueeHit } from "./useMarquee";
-import { sessionForDocument, sourceIdentity } from './editSession';
+import { draftConflict, sessionForDocument, sourceIdentity } from './editSession';
+import { CopyWording } from './CopyWording';
 import { readOpenEditor, recoverEditor, type EditorBaseline, type OpenEditorRecord } from './editorRecovery';
 import "./selection.css";
 import "./reader-toolbar.css";
@@ -188,6 +191,7 @@ export function Reader({
     zoom === "fit"
       ? Math.max(120, Math.min(availableWidth - pageGutter * 2, 920))
       : 595.28 * Number(zoom);
+  useWheelZoom(scroll, width / (pages[0]?.width ?? 595.28), setZoom);
   const safePage = Math.min(page, pages.length || 1);
   const pageWidth = (index: number) => zoom === "fit" ? width : (pages[index]?.width ?? 595.28) * Number(zoom);
   const widestPage = zoom === "fit" ? width : Math.max(...pages.map((item) => item.width), 595.28) * Number(zoom);
@@ -394,6 +398,10 @@ export function Reader({
     window.addEventListener("keydown", listener);
     return () => window.removeEventListener("keydown", listener);
   }, [goPage, safePage, selection, !!editor, composing, editPending, ready, editError]);
+  // The strip of thumbnails follows the page being read; a long document would otherwise leave it on its first pages.
+  useEffect(() => {
+    document.querySelector('#reader-navigation .page-thumb.active')?.scrollIntoView({ block: "nearest" });
+  }, [safePage, contents, navigation, pdf]);
   function onScroll() {
     if (scrollFrame.current !== null) return;
     scrollFrame.current = requestAnimationFrame(() => {
@@ -843,9 +851,7 @@ export function Reader({
       <PageNumberInput label={`${pageLabel} number`} page={safePage} count={pages.length} onNavigate={goPage} />
       <IconButton label={`Next ${pageLabel.toLowerCase()}`} disabled={safePage >= pages.length} onClick={() => goPage(safePage + 1)}><Icon name="right" size={14} /></IconButton>
     </div>
-    <SelectControl label="Zoom" value={zoom} onValueChange={setZoom} items={[
-      { value: 'fit', label: 'Fit width' }, { value: '0.75', label: '75%' }, { value: '1', label: '100%' }, { value: '1.25', label: '125%' }, { value: '1.5', label: '150%' },
-    ]} />
+    <SelectControl label="Zoom" value={zoom} onValueChange={setZoom} items={zoomItems} />
   </>;
   return (
     <div className="reader">
@@ -911,6 +917,7 @@ export function Reader({
               : "Your preview will appear here."}
           </span>
           {state.error && <pre>{state.error}</pre>}
+          {state.status === "error" && state.error && <FixWithAgent key={state.error} id={id} name={documentName(state)} format={documentFormat(state)} error={state.error} connected={connected} />}
         </div>
       )}
 
@@ -1080,9 +1087,10 @@ export function Reader({
       <p className="sr-only" role="status">{selectedCount > 1 ? `${selectedCount} components selected` : selectedCount === 1 ? (selectedPhrase ? 'Phrase selected' : '1 component selected') : ''}</p>
       {(showSelectionBar || showSaveBar || showNotice || showContextNotice) && <div className="reader-bars" ref={bars}>
         {showNotice && <div className="edit-session-notice" role="status">
-          <p>{editing.error || (editStale ? 'The document changed. Refresh your draft to keep edits that still match.' : !connected ? 'Offline. Your draft is kept here until you reconnect.' : desktopBridge() ? 'OpenDoc has no room to keep this draft. Save it before closing the window.' : 'Browser storage is full. Save your draft before reloading or closing this tab.')}</p>
+          <p>{editing.error || (editStale ? (editing.session?.hash !== state.artifact?.hash ? 'The document changed. Refresh your draft to keep edits that still match.' : state.status === 'ready' ? 'The document was rendered again. Refresh your draft to save it.' : 'This draft can’t be saved until the document renders again. Your edits are kept.') : !connected ? 'Offline. Your draft is kept here until you reconnect.' : desktopBridge() ? 'OpenDoc has no room to keep this draft. Save it before closing the window.' : 'Browser storage is full. Save your draft before reloading or closing this tab.')}</p>
           {editing.error && !editStale && <IconButton label="Dismiss editing message" onClick={editing.dismissError}><Icon name="close" size={14} /></IconButton>}
           {editStale && <Button disabled={!ready || editPending} onClick={editing.refresh}>Refresh draft</Button>}
+          {editing.error === draftConflict && editing.session && <CopyWording edits={editing.session.pending} />}
         </div>}
         {showContextNotice && <div className="edit-session-notice" role="status"><p>Your agent may not see the current selection.</p></div>}
         <div className="reader-bars-row">

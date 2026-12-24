@@ -99,7 +99,7 @@ npx opendoc themes list --tag Minimal --language arabic
 }
 ```
 
-An item's list holds its type ID first, then its custom tags in their display spelling. Browser and command-line changes serialize through a local lock and atomically replace the file. Entries for items whose folders no longer exist are kept while reading and dropped on the next change. A deleted document's tags and status are kept with it in Trash and return when it is restored. An invalid file is reported without being overwritten; tags are unavailable until it is repaired, and everything else keeps working. New workspaces start without this file, and packages never include one.
+An item's list holds its type ID first, then its custom tags in their display spelling. Browser and command-line changes serialize through a local lock and atomically replace the file. Entries for items whose folders no longer exist are kept while reading and dropped on the next change. A deleted document's tags and status are kept with it in Trash and return when it is restored; they leave this file at once, so a new document that takes the same ID starts without them. An invalid file is reported without being overwritten; tags are unavailable until it is repaired, and everything else keeps working. New workspaces start without this file, and packages never include one.
 
 ### Earlier versions
 

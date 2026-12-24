@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import test from 'node:test';
-import { coversMatch, currentMatch, findInUnits, findUnits, layoutBoxes, matchLabel, matchPages } from '../src/app/findInDocument';
+import { coversMatch, currentMatch, findInUnits, findUnits, layoutBoxes, matchLabel, matchPages, sameOccurrence } from '../src/app/findInDocument';
 import { renderEntry } from '../src/server/render';
 import { searchDocuments } from '../src/server/search';
 import type { RenderArtifact } from '../src/shared/types';
@@ -99,4 +99,12 @@ test('in a real render, words in nested blocks are found once, as the author wro
       if (found) assert.equal(found.snippets[0].page, matches[0].page, query);
     }
   } finally { await workspace.cleanup(); }
+});
+
+test('a match on a line the PDF hands over with its full stop first is still placed by its order in the line', () => {
+  const line = 'الكبد والكلى ثم الكبد الأخير.';
+  const drawn = '.الكبد والكلى ثم الكبد الأخير';
+  const second = line.lastIndexOf('الكبد');
+  assert.deepEqual(sameOccurrence(line, second, second + 5, drawn), { start: second + 1, end: second + 6 });
+  assert.equal(sameOccurrence(line, second, second + 5, '.الكبد فقط'), undefined, 'not when the drawn text holds another number of them');
 });

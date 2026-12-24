@@ -17,7 +17,7 @@
 //   node desktop/release/decide.mjs notes --decision <decision.json> --out <release-notes.md> [--commit <sha>] [--upstream-sha <sha>] [--repository <owner/name>]
 //   node desktop/release/decide.mjs report --decision <decision.json> --promotion <success|failure|skipped> --publication <success|failure|skipped>
 //        --out-dir <folder> [--run-url ...] [--owner ...] [--target ...] [--candidate-branch ...] [--detail ...] [--window <file of warnings>]
-//        [--newer <tag>] [--issues <file>]   (`gh issue list --state all --json number,title,state,author`)
+//        [--newer <tag>] [--other-build true] [--issues <file>]   (`gh issue list --state all --json number,title,state,author`)
 // Results are GitHub's: success, failure, cancelled, skipped, or abandoned (no machine came). Anything but success counts as red. With $GITHUB_OUTPUT set, the
 // answers are also written there.
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -92,18 +92,22 @@ export function newerRelease(tag, published) {
 
 export const titlePrefix = (rehearsal) => `[upstream-watch]${rehearsal ? '[rehearsal]' : ''} OpenDoc`;
 
+// Anyone can open an issue under any title in a public repository, so only this repository's own bot, or its owner, is listened
+// to. An issue that names no author counts.
+export const isStranger = (issue, owner) => issue.author?.is_bot === false && issue.author.login !== owner;
+
 // An open issue for this upstream version that is still waiting for the repository owner (every title except the "published" notice has a colon
 // after the version). While one is open, the daily run does not build the same thing again.
-export function findWaitingIssue(issues, version, rehearsal = false) {
+export function findWaitingIssue(issues, version, rehearsal = false, owner = '') {
   const start = `${titlePrefix(rehearsal)} ${version}:`;
-  return issues.find((issue) => String(issue.title).startsWith(start))?.number ?? null;
+  return issues.find((issue) => String(issue.title).startsWith(start) && !isStranger(issue, owner))?.number ?? null;
 }
 
 // What to do with upstream's current state.
 //   mode auto         compare versions; a patch or a minor means "merge and build"
 //   mode rebuild      build the target branch again as the next build of its version (a fix of the app itself)
 //   mode hand-merged  a maintainer resolved a conflict on the target branch; build it as it stands
-export function planWatch({ mode = 'auto', targetVersion, upstreamVersion, issues = [], retry = false, rehearsal = false }) {
+export function planWatch({ mode = 'auto', targetVersion, upstreamVersion, issues = [], retry = false, rehearsal = false, owner = '' }) {
   if (mode === 'rebuild') return { action: 'build', kind: 'rebuild', version: targetVersion };
   if (mode === 'hand-merged') return { action: 'build', kind: 'hand-merged', version: targetVersion };
   if (mode !== 'auto') throw new Error(`Unknown mode "${mode}".`);
@@ -113,7 +117,7 @@ export function planWatch({ mode = 'auto', targetVersion, upstreamVersion, issue
   if (bump === 'older') {
     return { action: 'stopped', kind: 'none', stop: 'older', reason: `upstream's ${upstreamVersion} is older than this branch's ${targetVersion}` };
   }
-  const waiting = rehearsal || retry ? null : findWaitingIssue(issues, upstreamVersion);
+  const waiting = rehearsal || retry ? null : findWaitingIssue(issues, upstreamVersion, false, owner);
   if (waiting) return { action: 'waiting', kind: bump, version: upstreamVersion, reason: `issue #${waiting} for ${upstreamVersion} is still open` };
   return { action: 'merge', kind: bump, version: upstreamVersion };
 }
@@ -126,12 +130,11 @@ const green = (result) => result === 'success';
 export const noticeTitle = (version, { rehearsal = false, mac = true } = {}) => `${titlePrefix(rehearsal)} ${version} is waiting for a ${mac ? 'Mac' : 'machine'}`;
 const NOTICE = /^\[upstream-watch\](\[rehearsal\])? OpenDoc (\d+\.\d+\.\d+) is waiting for a (?:Mac|machine)$/;
 
-// The notices this repository's own runs or its owner opened (anyone can open an issue under such a title), of this kind of run.
+// The notices this repository's own runs or its owner opened, of this kind of run.
 function notices(issues, { rehearsal, owner }) {
   return issues.flatMap((issue) => {
     const found = NOTICE.exec(String(issue.title));
-    const stranger = issue.author?.is_bot === false && issue.author.login !== owner;
-    return found && !stranger && Boolean(found[1]) === rehearsal ? [{ ...issue, version: found[2], open: String(issue.state).toUpperCase() === 'OPEN' }] : [];
+    return found && !isStranger(issue, owner) && Boolean(found[1]) === rehearsal ? [{ ...issue, version: found[2], open: String(issue.state).toUpperCase() === 'OPEN' }] : [];
   });
 }
 
@@ -202,7 +205,7 @@ export function releaseNotes({ version, build, kind, upstreamSha, commit, reposi
 // `publication` how publishing the draft ended (success, failure or skipped). A publication that did not happen in full is a draft.
 // `issue` says what the workflow does with `title`: "report" opens it or comments on the open one, "notice" opens it, "none" neither.
 // `close` lists the notices that have nothing left to say, with `closing` as the comment that goes with it.
-export function finalReport(decision, { promotion = 'skipped', publication = 'skipped', runUrl = '', owner = '', target = 'roadmap', candidateBranch = '', detail = '', window = '', issues = [], newer = '' } = {}) {
+export function finalReport(decision, { promotion = 'skipped', publication = 'skipped', runUrl = '', owner = '', target = 'roadmap', candidateBranch = '', detail = '', window = '', issues = [], newer = '', otherBuild = false } = {}) {
   const known = notices(issues, { rehearsal: Boolean(decision.rehearsal), owner });
   const waiting = decision.outcome === 'waiting';
   // A notice stays only while its own version is still waiting: this version's result, or a newer one's, settles it.
@@ -213,7 +216,8 @@ export function finalReport(decision, { promotion = 'skipped', publication = 'sk
     closing: !settled.length ? '' : waiting ? `OpenDoc ${decision.version} has taken its place.` : `A later run has another result, so this is no longer waiting for a machine.${runUrl ? ` Run: ${runUrl}` : ''}`,
   };
   if (waiting) return { ...waitingReport(decision, { runUrl, owner, known }), ...notice, outcome: 'waiting', published: false, fail: false };
-  const heldBy = !decision.publish ? '' : promotion !== 'success' ? 'promotion-failed' : newer ? 'overtaken' : publication !== 'success' ? 'publication-failed' : '';
+  // A release another run built is nobody's to publish, so it is said also where this run would have published nothing.
+  const heldBy = otherBuild ? 'other-build' : !decision.publish ? '' : promotion !== 'success' ? 'promotion-failed' : newer ? 'overtaken' : publication !== 'success' ? 'publication-failed' : '';
   const held = heldBy !== '';
   const outcome = held ? 'draft' : decision.outcome;
   const fail = decision.fail || held;
@@ -222,6 +226,7 @@ export function finalReport(decision, { promotion = 'skipped', publication = 'sk
   const subject = `${prefix} ${decision.version}`;
   let title;
   if (outcome === 'published') title = `${subject} published`;
+  else if (heldBy === 'other-build') title = `${subject}: the draft is from another run, nothing published`;
   else if (decision.kind === 'conflict') title = `${subject}: merge conflict, nothing published`;
   else if (reasons.includes('verify-red') || reasons.includes('desktop-red')) title = `${subject}: a check is red, nothing published`;
   else if (outcome === 'stopped') title = `${subject}: stopped, nothing published`;
@@ -241,6 +246,7 @@ export function finalReport(decision, { promotion = 'skipped', publication = 'sk
   for (const reason of reasons) {
     if (reason === 'promotion-failed') body.push(`- Moving the merge into ${target} failed (it moved meanwhile, or the push was refused), so the publication was held back.`);
     else if (reason === 'overtaken') body.push(`- ${newer} is already out, and publishing this older one would have put it in front.`);
+    else if (reason === 'other-build') body.push(`- The draft ${decision.tag} was built by another run, from other code than this run checked, so it was not published and its notes were left as they were.`);
     else if (reason === 'publication-failed') body.push('- Publishing the draft failed, so it is still a draft.');
     else body.push(`- ${REASON_TEXT[reason]}`);
   }
@@ -249,7 +255,9 @@ export function finalReport(decision, { promotion = 'skipped', publication = 'sk
   body.push('', `Checks: verify ${decision.verifyResult ?? 'n/a'}, installers and smoke test ${decision.desktopResult ?? 'n/a'}.`);
   if (runUrl) body.push(`Run: ${runUrl}`);
   if (candidateBranch && promotion !== 'success') body.push(`The merged candidate is on the branch \`${candidateBranch}\`.`);
-  if (decision.kind === 'conflict') body.push('', `To finish: merge upstream into ${target} by hand, then run the workflow with mode "hand-merged".`);
+  if (heldBy === 'other-build') {
+    body.push('', `To finish: do not publish the draft ${decision.tag} on the strength of this run. If the run that built it was green, its own issue says what to do. Otherwise close this issue and run the workflow again (mode "rebuild" if ${target} already has ${decision.version}), which replaces the draft.`);
+  } else if (decision.kind === 'conflict') body.push('', `To finish: merge upstream into ${target} by hand, then run the workflow with mode "hand-merged".`);
   else if (reasons.includes('verify-red') && outcome === 'draft') {
     body.push('', `To finish: look at the red check (re-run it if it was a timeout), merge \`${candidateBranch}\` into ${target} by hand, then publish the draft ${decision.tag}.`);
   } else if (heldBy === 'overtaken') body.push('', `To finish: nothing to publish. Delete the draft ${decision.tag} and close this issue.`);
@@ -302,7 +310,7 @@ function waitingReport({ version, kind, rehearsal, attempt, again, mac, desktopR
 export function leftovers(refs, version, { rehearsal = false, own = '' } = {}) {
   if (rehearsal) return own.startsWith('watch-rehearsal/') ? [own] : [];
   return refs.flatMap((line) => {
-    const found = /refs\/heads\/(watch\/v(\d+\.\d+\.\d+)-r\d+)$/.exec(line.trim());
+    const found = /refs\/heads\/(watch\/v(\d+\.\d+\.\d+)-r\d+(?:-\d+)?)$/.exec(line.trim());
     return found && compareVersions(found[2], version) <= 0 ? [found[1]] : [];
   });
 }
@@ -318,7 +326,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     args: rest,
     strict: true,
     options: Object.fromEntries(['kind', 'version', 'build', 'tag', 'gate', 'verify', 'desktop', 'minor-published', 'rehearsal', 'out', 'decision', 'promotion', 'out-dir',
-      'run-url', 'owner', 'target', 'candidate-branch', 'detail', 'newer', 'tags', 'commit', 'upstream-sha', 'publication', 'repository', 'window', 'jobs', 'attempt', 'issues', 'branches', 'own'].map((name) => [name, { type: 'string' }])),
+      'run-url', 'owner', 'target', 'candidate-branch', 'detail', 'newer', 'other-build', 'tags', 'commit', 'upstream-sha', 'publication', 'repository', 'window', 'jobs', 'attempt', 'issues', 'branches', 'own'].map((name) => [name, { type: 'string' }])),
   });
   if (command === 'decide') {
     // A list of jobs that cannot be read says nothing, and the results decide as they always did.
@@ -345,7 +353,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const decision = JSON.parse(readFileSync(values.decision, 'utf8'));
     const report = finalReport(decision, {
       promotion: values.promotion, publication: values.publication, runUrl: values['run-url'], owner: values.owner, target: values.target, candidateBranch: values['candidate-branch'], detail: values.detail,
-      window: values.window && readFileSync(values.window, 'utf8'), newer: values.newer,
+      window: values.window && readFileSync(values.window, 'utf8'), newer: values.newer, otherBuild: isOn(values['other-build']),
       issues: values.issues ? JSON.parse(readFileSync(values.issues, 'utf8') || '[]') : [],
     });
     mkdirSync(values['out-dir'], { recursive: true });

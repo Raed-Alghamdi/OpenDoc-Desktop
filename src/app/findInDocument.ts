@@ -46,6 +46,18 @@ export function layoutBoxes(artifact: RenderArtifact, match: FindMatch, page: nu
     .map(({ x, y, width, height }) => ({ x, y, width, height }));
 }
 
+/**
+ * Where a match stands in the drawn text of its own line, when the drawn text cannot be proved against the layout: the PDF
+ * can hand a right-to-left line over with its full stop at the other end. The words are still in order, so the second
+ * place in the line is the second place in the drawn text. Nothing when the two do not have the same number of them.
+ */
+export function sameOccurrence(line: string, start: number, end: number, drawn: string) {
+  const query = line.slice(start, end);
+  const inLine = findMatches(line, query), inDrawn = findMatches(drawn, query);
+  const index = inLine.findIndex(match => match.start === start);
+  return index >= 0 && inLine.length === inDrawn.length ? inDrawn[index] : undefined;
+}
+
 /** The pages a match is painted on. */
 export function matchPages(match: FindMatch) {
   const pages = match.unit.target ? [...new Set(linesFor(match.unit.target, match.start, match.end).map(line => line.page))] : [];

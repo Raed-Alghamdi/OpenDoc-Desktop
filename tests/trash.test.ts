@@ -2,12 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { randomUUID } from 'node:crypto';
 import { chmod, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fixture, source, until } from './helpers';
 import { deleteDocument, listTrash, renameDocument, restoreDocument, RestoreBlocked } from '../src/server/documents';
 import { assignProject, createProject, deleteProject, readProjects } from '../src/server/projects';
-import { readTags, setDocumentStatus } from '../src/server/tags';
+import { readTags, setDocumentStatus, setItemTags } from '../src/server/tags';
+import { createDocument } from '../src/server/create';
+import { ExportStore } from '../src/server/exports';
 import { HistoryStore } from '../src/server/history';
 import { trashListing } from '../src/server/trash-http';
 import { runDocumentsCli } from '../src/server/documents-cli';
@@ -135,6 +138,37 @@ test('a document whose ID is taken comes back under a free one, with its history
   } finally { await f.cleanup(); }
 });
 
+test('saved exports go to Trash and back with their document, and never to the next one with its ID', async () => {
+  const f = await fixture();
+  try {
+    const exports = new ExportStore(f.root);
+    const save = (documentId: string, name: string) => exports.save({ id: randomUUID(), documentId, hash: 'a', filename: name }, async () => ({ bytes: Buffer.from(`%PDF-1.7 ${name}`), isCurrent: () => true }));
+    const names = async (id: string) => (await exports.list(id)).map(entry => `${entry.filename}${entry.available ? '' : ' (gone)'}`).sort();
+    await deleteDocument(f.root, 'proof').then(deleted => restoreDocument(f.root, deleted.restoreId));
+    assert.equal(await exists(f.root, 'output'), false, 'Without an export nothing is made for one.');
+    await save('proof', 'Board letter');
+    await writeFile(resolve(f.root, 'output/proof.pdf'), '%PDF-1.7 from the command'); // As the command writes it, and nobody has looked at the list since.
+
+    const first = await deleteDocument(f.root, 'proof');
+    await mkdir(resolve(f.root, 'documents/proof'));
+    await writeFile(resolve(f.root, 'documents/proof/index.tsx'), source());
+    assert.deepEqual(await names('proof'), [], 'Another document has the ID now, and has exported nothing.');
+    await save('proof', 'Another letter');
+    assert.deepEqual((await readdir(resolve(f.root, 'output'))).sort(), ['Another letter.pdf', 'Board letter.pdf', 'proof.pdf'], 'The files stay where they are.');
+
+    const second = await restoreDocument(f.root, first.restoreId, { newId: true });
+    assert.equal(second.id, 'proof-2');
+    assert.deepEqual(await names('proof-2'), ['Board letter.pdf', 'proof.pdf']);
+    assert.deepEqual(await names('proof'), ['Another letter.pdf']);
+    assert.equal('trash' in (await exports.list('proof-2'))[0], false, 'The mark is the store’s own.');
+
+    const undone = await deleteDocument(f.root, 'proof-2');
+    assert.deepEqual(await names('proof-2'), []);
+    await restoreDocument(f.root, undone.restoreId);
+    assert.deepEqual(await names('proof-2'), ['Board letter.pdf', 'proof.pdf'], 'Undo.');
+  } finally { await f.cleanup(); }
+});
+
 test('documents restore takes --project and --new-id', async t => {
   const f = await fixture();
   const lines: string[] = [];
@@ -180,4 +214,29 @@ test('the Trash routes list, say what is in the way, and restore with the chosen
     server.closeAllConnections(); server.close();
     await service.close(); await f.cleanup();
   }
+});
+
+test('a new document never takes over the tags or status of a deleted one that had its ID', async () => {
+  const f = await fixture();
+  try {
+    await setDocumentStatus(f.root, 'proof', 'final');
+    await setItemTags(f.root, 'document', 'proof', ['سري']);
+    const removed = await deleteDocument(f.root, 'proof');
+    assert.deepEqual((await readTags(f.root)).documents, {});
+    assert.deepEqual((await readTags(f.root)).status, {});
+    await createDocument(f.root, { id: 'proof', title: 'Another', projectId: 'test-project', starter: 'blank' });
+    assert.equal((await readTags(f.root)).status.proof, undefined);
+    assert.equal((await readTags(f.root)).documents.proof, undefined);
+
+    // Removed by hand, so nothing told the tags file: creating under that ID clears it.
+    await setDocumentStatus(f.root, 'proof', 'final');
+    await rm(resolve(f.root, 'documents/proof'), { recursive: true });
+    await createDocument(f.root, { id: 'proof', title: 'A third', projectId: 'test-project', starter: 'blank' });
+    assert.equal((await readTags(f.root)).status.proof, undefined);
+
+    await deleteDocument(f.root, 'proof');
+    await restoreDocument(f.root, removed.restoreId);
+    assert.equal((await readTags(f.root)).status.proof, 'final');
+    assert.deepEqual((await readTags(f.root)).documents.proof, ['سري']);
+  } finally { await f.cleanup(); }
 });

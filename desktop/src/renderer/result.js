@@ -25,6 +25,10 @@ void window.opendocShell.resultInfo().then(info => {
     list.append(item);
   }
   if (info.backup) pathText(document.getElementById('backup'), info.backup.directory);
+  else { // Renamed or moved since the upgrade, or the backup was deleted: nothing to offer here.
+    document.getElementById('where').textContent = 'The app has no backup of this folder from before the upgrade on this computer. Workspace Backups… in the File menu lists the backups there are.';
+    for (const id of ['backup', 'how', 'restore']) document.getElementById(id).hidden = true;
+  }
   document.getElementById('open').hidden = !info.canOpen;
 });
 

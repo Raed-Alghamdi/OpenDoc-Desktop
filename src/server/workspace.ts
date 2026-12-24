@@ -1,8 +1,10 @@
 import { EventEmitter } from 'node:events';
+import { existsSync } from 'node:fs';
 import { access, readdir, rm } from 'node:fs/promises';
 import { relative, resolve, sep } from 'node:path';
 import { renderOnce, validId, documentEntry } from './render';
-import { atomicWrite } from './files';
+import { savedTitle } from './document-listing';
+import { atomicWrite, runtimeFolder } from './files';
 import { historyFolder } from './history-paths';
 import { themePaths, readThemePaths } from './themes';
 import { readProjects } from './projects';
@@ -35,7 +37,10 @@ export class Workspace extends EventEmitter {
   /** Looks at the folder that are going on. Each may end with a write of the context, so closing waits for them. */
   private looking = 0;
   private closed = false;
-  constructor(public root: string, public timeoutMs = 30_000, public graceMs = rewriteGraceMs) { super(); }
+  private hadManifest: boolean;
+  constructor(public root: string, public timeoutMs = 30_000, public graceMs = rewriteGraceMs) { super(); this.hadManifest = existsSync(resolve(root, 'package.json')); }
+  /** Still the folder that was opened? A drive that is taken out can leave the folder it was mounted on, empty. */
+  present() { return existsSync(this.root) && (!this.hadManifest || existsSync(resolve(this.root, 'package.json'))); }
   list() { return [...this.states.values()].sort((a, b) => documentName(a).localeCompare(documentName(b))); }
   async discover() {
     this.looking++;
@@ -67,6 +72,9 @@ export class Workspace extends EventEmitter {
       if (formatChanged) this.invalidate(dir.name);
       this.states.get(dir.name)!.projectId = Object.hasOwn(manifest.assignments, dir.name) ? manifest.assignments[dir.name] : null;
       this.states.get(dir.name)!.name = manifest.names && Object.hasOwn(manifest.names, dir.name) ? manifest.names[dir.name] : undefined;
+      // Until the first render says what it is called, the saved files do.
+      const listed = this.states.get(dir.name)!;
+      if (!listed.artifact) listed.title = await savedTitle(this.root, dir.name);
     }
     for (const id of rewriting.keys()) if (!this.rewriting.has(id)) { this.stale(id); this.pending.delete(id); }
     this.rewriting = rewriting;
@@ -234,7 +242,9 @@ export class Workspace extends EventEmitter {
         choices => ({ file: `themes/${themeId}/assets.json`, choices, appliesTo: 'new-documents' }),
         error => ({ file: `themes/${themeId}/assets.json`, error: (error as Error).message, appliesTo: 'new-documents' }),
       ) : undefined;
-      await atomicWrite(resolve(this.root, '.opendoc/current.json'), JSON.stringify({
+      if (!this.present() && existsSync(this.root)) return;
+      const current = resolve(await runtimeFolder(this.root), 'current.json');
+      await atomicWrite(current, JSON.stringify({
         ...this.context, updatedAt: new Date().toISOString(),
         projectId: project?.id ?? null, project: project && { ...project, themeDefaults: projectThemeDefaults(project) },
         themeId, theme: theme ? { ...theme, assetDefaults } : null,
@@ -262,14 +272,14 @@ export class Workspace extends EventEmitter {
         renderedAssets: state?.artifact ? { uses: state.artifact.assets ?? [], bindings: state.artifact.assetBindings ?? null, current: state.status === 'ready', renderHash: state.artifact.hash } : null,
         materials: state ? { media: `documents/${state.id}/media`, usedMedia: state.artifact?.media ?? [] } : null,
         pendingComments: comments, commentsError,
-      }, null, 2) + '\n');
+      }, null, 2) + '\n', { folder: false });
     });
     return this.contextWrites;
   }
   async close() {
     this.closed = true; clearTimeout(this.debounce); clearTimeout(this.rewriteTimer); this.pending.clear(); this.scheduled.clear();
     while (this.running.size || this.looking) await new Promise(r => setTimeout(r, 30));
-    await this.contextWrites;
+    await this.contextWrites.catch(() => {}); // Already reported; a workspace that is gone must still close.
     await Promise.all([...this.outputs.values()].flat().map(output => rm(output.directory, { recursive: true, force: true })));
     this.outputs.clear();
   }

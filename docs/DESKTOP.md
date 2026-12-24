@@ -188,18 +188,21 @@ The packages carry no signature of their own that your package manager knows (no
    Once you have opened a workspace, the window is "Choose a workspace": your recent ones, **Open existing workspace...** and **Create new workspace...** (which asks for a new or empty folder).
 3. The workspace opens in the window: the library of documents, the editor, comments, export. Nothing listens on a network port; the window talks to OpenDoc inside the app. After the first one, [the AI apps screen](#the-connect-your-ai-apps-screen) opens over it: an AI app writes the documents, so this is where you connect yours, or learn where to get one.
 4. The folder you opened becomes the default workspace (`defaultWorkspace` in `config.json`), which the [AI apps' skill](#ai-apps) uses; [Settings](#settings) can keep it on one workspace instead. The next start opens the one you had open. File > Open Recent switches workspace, and File > Close Workspace goes back to "Choose a workspace".
-5. While a workspace holds only the two "Welcome to OpenDoc" examples, a card above the library leads to the first document: **Describe a document...** opens the request for your AI app, and **Fill in a template** lists the layouts you can write in yourself. The card gives way to the waiting card once you have sent or copied a request, and goes for good once another document exists or you close it. **Help > Getting Started** brings it back.
+5. While a workspace holds only the two "Welcome to OpenDoc" examples, a card above the library leads to the first document: **Describe a document...** opens the request for your AI app, and **Fill in a template** lists the layouts you can write in yourself. The card gives way to the waiting card once you have sent or copied a request, and goes for good once another document exists or you close it. **Help > Getting Started** brings it back, also while a request is waiting.
 
 If you open a folder synced from another device (it has a `package.json` pinning OpenDoc but no `.opendoc/workspace.json` yet), the app asks "Use this workspace on this device?" and adopts it when you say yes. A real `node_modules` folder in it is never deleted without asking.
 
 ### While a workspace is open
 
+- The sidebar shows the workspace's folder name under the OpenDoc logo, so two libraries that look alike are told apart.
 - The app writes `.opendoc/desktop.json` in the workspace, so the `opendoc` command knows the app has it, and removes it when you quit or close the workspace.
+- A workspace in a folder or on a disk that cannot be written is not opened, and the app says so. Copy it to a folder you can write in and open the copy.
 - A workspace is open in only one place at a time. If a browser-edition `opendoc start` is running on the same folder, the app refuses and offers to run `opendoc stop`.
-- **File > Reveal Workspace** shows its folder in your file manager. **Help > Show Log** shows the service's log, the first place to look when something goes wrong.
+- **File > Show Workspace Folder** shows its folder in your file manager. **Help > Show Log** shows the service's log, the first place to look when something goes wrong.
 - **File > Close Workspace** (Ctrl+Shift+W, Cmd+Shift+W on macOS) closes the workspace and keeps the app open on "Choose a workspace", with the closed one selected, so Enter opens it again. The next start shows that screen too. Agents keep using the same default workspace.
 - Closing the window quits the app. The next start opens the workspace again.
 - Closing the workspace, closing the window or quitting while the page holds an unsaved text draft asks Leave or Stay. Stay keeps the window, the service and the draft.
+- When the workspace folder is renamed, moved or deleted, or its drive is taken out, the app closes the workspace within a few seconds and says so on "Choose a workspace". Nothing is made at the old path. The workspace opens again by itself when the folder is back (**Try again** looks at once); if you moved it, **Open existing workspace...** opens it where it is now. Unsaved text edits are kept, as after a power cut.
 - A window whose page no longer answers (it hangs, or it has stopped) closes after about five seconds without the question, so closing and quitting always work. Unsaved drafts are not removed: they are back when the workspace is next opened.
 - If the page of a workspace stops by itself, the app loads it again, with the unsaved drafts. When it stops a second time within a minute, the screen **OpenDoc stopped** says so, and **Try again** loads it once more.
 - A log out, a crash or a power cut ends the window with no question. A copy of the unsaved drafts is kept in the data folder, and they are back when the workspace is next opened. A save, a discard or Leave removes the copy. Text you were still typing into a field at that instant can be missing.
@@ -270,14 +273,14 @@ A workspace's OpenDoc version is the `opendoc` pin in its `package.json` (`npm:@
 |---|---|
 | On the same minor version, same or older patch (the app is 0.6.2, the workspace 0.6.1) | It opens normally, and the pin moves up to the app's version. You see nothing. **The pin only ever moves up.** |
 | On the same minor, a newer patch than the app (the workspace 0.6.2, the app 0.6.1) | It opens read-only with "Update the app to edit it." The app never lowers a pin: two devices on different patches would otherwise rewrite a synced file back and forth. |
-| On an older minor (0.5 against 0.6) | One dialog: **Upgrade** (a backup first), **Open read-only**, or Cancel. A box, "Upgrade my workspaces without asking from now on (you can change this in Settings)", removes the dialog for later releases; [Settings](#settings) turns the question on again. |
+| On an older minor (0.5 against 0.6) | One dialog: **Upgrade** (a backup first), **Open read-only**, or Cancel. A box, "Upgrade my workspaces without asking from now on (you can change this in Settings)", removes the dialog for later releases; [Settings](#settings) turns the question on again. Choosing a workspace that is open read-only again (File > Open Recent) asks again, also one restored from a backup. |
 | On a newer minor than the app (another device's app upgraded it) | It opens read-only with "This workspace was upgraded by OpenDoc x.y. Update the app to edit it." |
 
 ### Read-only
 
 Read-only means a banner at the top, and no edits: documents, themes, templates, assets, comments, history and the pin cannot be changed. You can still read, search, present, preview and export. The buttons and menu items that would start something new, or send your agent to work here, are not offered. An agent you start yourself is told no by the `opendoc` command, but nothing stops it from editing a file.
 
-The `opendoc` command applies the same table: where the app would upgrade, it says "open this workspace in opendoc-desktop to upgrade it" and never tells you to run `npm install`.
+The `opendoc` command applies the same table: where the app would upgrade, it says "open this workspace in OpenDoc Desktop to upgrade it" and never tells you to run `npm install`.
 
 ### An upgrade
 
@@ -313,7 +316,7 @@ A backup holds everything except `node_modules`, `.opendoc`, `output` and the me
 3. A copy of every file that is about to change or leave is made. It is a backup in the list, and restoring it undoes the restore, including taking away what the restore added.
 4. The files are put back and the workspace opens again. A message says where the copy is, with **Show**.
 
-A restore is all or nothing. If a file cannot be written, the disk is full or the app is stopped part way, the files go back to how they were; the next start says which happened. A file that you or an agent changed after the app stopped is kept first, as a backup of its own in the same list, so undoing does not lose it.
+A restore is all or nothing. If a file cannot be written, the disk is full or the app is stopped part way, the files go back to how they were; the next start says which happened. A file that you or an agent changed after the app stopped is kept first, as a backup of its own in the same list, so undoing does not lose it. The app undoes it only with the safety copy it made of that very folder on this device. A folder that brings the record of an interrupted restore with it, from another computer or after being renamed or moved, is not changed: you are asked whether to open it as it is. After a rename or a move on the same computer, choose **Cancel**, put the folder back and open it: the restore is then undone.
 
 What a restore does not touch: `node_modules`, `output` (your exports), version control and sync data, and `.opendoc`, so the documents in the workspace's trash stay there.
 
@@ -377,7 +380,7 @@ If it does not behave as you expect:
 
 ## AI apps
 
-Coding agents (Claude Code, Codex and others) drive OpenDoc through the `opendoc` command. To let an agent find your workspace from any folder, each app gets one small "router skill". It does this, in order:
+Coding agents (Claude Code, Codex and others) drive OpenDoc through the `opendoc` command. The window calls such a program your AI app, and in shorter places your agent; they are the same thing, and there is only one to set up. To let an agent find your workspace from any folder, each app gets one small "router skill". It does this, in order:
 
 1. It reads `defaultWorkspace` from the app's `config.json`: `${XDG_CONFIG_HOME:-$HOME/.config}/opendoc-desktop/config.json` on Linux, `~/Library/Application Support/opendoc-desktop/config.json` on macOS.
 2. It asks you when there is none.
@@ -477,7 +480,7 @@ At launch the app checks whether its own integration files changed (an app updat
 
 - Claude Code reads the files in place, in every folder it is connected in, so only the records move on.
 - Codex and Antigravity are installed again.
-- Cursor and Copilot CLI get the file again.
+- Cursor and Copilot CLI get the file again. Other files in that folder stay; when one is in the way of a new file, the folder is left as it was and the app says so.
 
 It says nothing when it works or when nothing is connected. If it fails for an app that is still connected, a message says so and offers the screen. A row that still has older files shows "Update available", and its page has an **Update** button.
 
@@ -568,7 +571,7 @@ Claude Code's `marketplace remove` also uninstalls its plugins, so the second li
 Sending opens the agent in your terminal, in the workspace folder, with the request already sent: it starts working at once. The app passes no permission or sandbox option, so the agent asks you what its own settings tell it to ask. The request is the prompt the dialog shows, which tells the agent to run `opendoc` where the workspace's guides say `npx opendoc`; you need no Node or npm. In the app every prompt for creating or for applying comments says so, also the one you copy with no agent installed.
 
 - **Which program.** The first `claude` or `codex` on your login shell's PATH, run as it is. A mise shim is never run; the program mise installed is.
-- **Which terminal (Linux).** `xdg-terminal-exec` when you have it, then `$TERMINAL`, then the first of ghostty, kitty, alacritty, foot, wezterm, gnome-terminal, kgx, konsole, xfce4-terminal and xterm.
+- **Which terminal (Linux).** `xdg-terminal-exec` when you have it, then `$TERMINAL`, then the first of ghostty, kitty, alacritty, foot, wezterm, ptyxis, gnome-terminal, kgx, konsole, xfce4-terminal and xterm.
 - **macOS.** Terminal takes no arguments, so the app writes a short script and the prompt to a private temporary folder and opens the script in Terminal. The script deletes both before it starts the agent. This has been tested with a stand-in shell only, not on a Mac.
 - **The `opendoc` command.** Before sending, the app checks that `opendoc` will be found. If it is not on your PATH, the app adds the folder of its own command for that one session; on a Mac without the command it offers **Install Command-Line Tool**. When neither works, it says so and you can copy the prompt.
 - **OpenDoc not connected.** Sending works without [connecting the agent](#ai-apps), because the prompt names the workspace's guides. One line under the buttons offers **Connect AI apps…**.
@@ -674,11 +677,11 @@ The browser edition presents too, with the same button and keys.
 
 | Menu | Items |
 |---|---|
-| File | **New Document…** and **New Presentation…** (describe it for your agent, or choose a template); **Open Workspace…**, **New Workspace…** (a new or empty folder, made with the CLI's `init`), **Open Recent** and **Close Workspace**; **Import Design Pack…** (a `.opendoc.zip`); **Export…** and **Print…** for the open document (see [Printing](#printing)); **Reveal Workspace**; **Workspace Backups…**; Quit. |
+| File | **New Document…** and **New Presentation…** (describe it for your agent, or choose a template); **Open Workspace…**, **New Workspace…** (a new or empty folder, made with the CLI's `init`), **Open Recent** and **Close Workspace**; **Import Design Pack…** (a `.opendoc.zip`); **Export…** and **Print…** for the open document (see [Printing](#printing)); **Show Workspace Folder**; **Workspace Backups…**; Quit. |
 | Edit | Undo, copy, paste and the other standard items. In a document, **Find…**, **Find Next** and **Find Previous** (see [Find in a document](#find-in-a-document)). **Search All Documents…** goes to the library's search field, which also looks inside documents (see [Projects](PROJECTS.md#search)). |
 | View | Documents, Presentations, Templates, Themes, Media & Assets, and **Trash**, which lists deleted documents and restores them (see [Projects](PROJECTS.md#in-the-app)); **Present** (see [Present a presentation](#present-a-presentation)); zoom and full screen. There is no reload, and there are no developer tools. |
 | Window | Minimize and Close. |
-| Help | **Keyboard Shortcuts** (Ctrl+/, ⌘/ on macOS) lists the keys that work in the window; [**Report a Problem…**](#report-a-problem) and **Show Log**; a link to the original project. **About OpenDoc Desktop** shows the version, the build number and commit, and credits the original OpenDoc project with its link. |
+| Help | **Getting Started** shows the welcome again. **Keyboard Shortcuts** (Ctrl+/, ⌘/ on macOS) lists the keys that work in the window; [**Report a Problem…**](#report-a-problem) and **Show Log**; a link to the original project. **About OpenDoc Desktop** shows the version, the build number and commit, and credits the original OpenDoc project with its link. |
 
 An item with nothing to act on is gray: **Export…** without an open document, or **New Document…** without a workspace. The keys stand beside the items, and **Help > Keyboard Shortcuts** lists them all.
 
@@ -690,7 +693,7 @@ Where the install updates itself, the Help menu (the app menu on macOS) also has
 - the checkbox **Check for Updates Automatically**;
 - **Restart to Update**, while a downloaded update is waiting.
 
-**Connect AI Apps…** (see [AI apps](#ai-apps)) is the last item of the Help menu. On macOS it sits in the app menu after **Install Command-Line Tool…**.
+**Connect AI Apps…** (see [AI apps](#ai-apps)) stands under **Getting Started** in the Help menu, and **About OpenDoc Desktop** is last. On macOS it sits in the app menu after **Install Command-Line Tool…**.
 
 A right click in a text field offers Cut, Copy, Paste and Select All, and on selected words, Copy.
 

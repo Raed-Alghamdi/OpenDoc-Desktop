@@ -4,7 +4,7 @@
 // $OPENDOC_RESTORE_SHOTS when it is set.
 import { expect, test } from '@playwright/test';
 import { execFile } from 'node:child_process';
-import { lstat, mkdir, readFile, readdir, readlink, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, readlink, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createBackup, listBackups, restoreBackup } from '../../src/main/workspace/backup.mjs';
 import { launchApp, nativeCalls, newProfile, newWorkspace, setNative, stubNative } from './support/app.mjs';
@@ -244,5 +244,96 @@ test.describe('Restore…', () => {
     await row.getByRole('button', { name: /^Restore/ }).click().catch(() => {});
     await waitForOpen(root);
     expect(await files(root)).toEqual(edited);
+  });
+});
+
+test.describe('records that came with a folder', () => {
+  test.describe.configure({ timeout: 600_000 });
+  const title = 'An interrupted restore could not be undone';
+  let app;
+  test.afterEach(async () => {
+    await app?.close().catch(() => {});
+    app = null;
+    expect(await waitForNoElectron(5000)).toEqual([]);
+  });
+
+  /** A restore of `root` in a process of its own that is killed at the first file it replaces. */
+  function interruptRestore(root, dataDir, name) {
+    const script = `const { restoreBackup } = await import(${JSON.stringify(new URL('../../src/main/workspace/backup.mjs', import.meta.url).href)});
+      await restoreBackup({ ...JSON.parse(process.argv[1]), step: ({ stage }) => { if (stage === 'add') process.kill(process.pid, 'SIGKILL'); } });`;
+    return new Promise(done => execFile(process.execPath, ['--input-type=module', '-e', script, JSON.stringify({ root, dataDir, name })], (error, _out, stderr) => done({ signal: error?.signal, stderr })));
+  }
+
+  test('a journal that names another folder: nothing outside is touched, with Cancel and with Open anyway', async () => {
+    const workspace = await newWorkspace('received');
+    const outside = join(workspace, '..', 'received-outside');
+    await mkdir(join(outside, 'workspace'), { recursive: true });
+    await writeFile(join(outside, 'keep.txt'), 'mine');
+    const journal = join(workspace, '.opendoc', 'restore-journal.json');
+    await writeFile(journal, JSON.stringify({ backup: 'b', before: '../x', beforeDirectory: outside, plan: { mkdirs: [], replace: [], add: [], remove: [], rmdirs: [] } }));
+    const started = await start({ [title]: 'Cancel' });
+    app = started.app;
+    await setNative(app, { openDialog: { canceled: false, filePaths: [workspace] } });
+    await started.picker.getByRole('button', { name: /Open existing workspace/ }).click();
+    await waitFor(async () => (await asked(app, title)).length === 1, { what: 'the question' });
+    await expect(started.picker.locator('#message')).toContainText('cannot be undone automatically', { timeout: 60_000 });
+    expect((await asked(app, title))[0].detail).not.toContain('safety copy named above');
+    expect(await readFile(join(outside, 'keep.txt'), 'utf8')).toBe('mine');
+    expect(await exists(journal)).toBe(true);
+
+    await setNative(app, { messageChoice: { [title]: 'Open anyway' } });
+    await open(app, started.picker, workspace);
+    expect(await readFile(join(outside, 'keep.txt'), 'utf8')).toBe('mine');
+    expect(await exists(journal)).toBe(false);
+    expect((await readdir(join(workspace, '.opendoc'))).filter(name => name.startsWith('restore-journal.abandoned-'))).toHaveLength(1);
+  });
+
+  test('a restore that was killed is undone when the workspace is opened, also after its folder was renamed and put back', async () => {
+    const workspace = await newWorkspace('killed');
+    await addDocument(workspace, 'report', arabic);
+    await addDocument(workspace, 'appendix', arabic);
+    const started = await start({ [title]: 'Cancel' });
+    app = started.app;
+    const backup = await backUp(app, workspace, new Date(2026, 0, 1));
+    await addDocument(workspace, 'report', 'Later words');
+    await rm(join(workspace, 'documents', 'appendix'), { recursive: true });
+    const before = await files(workspace);
+    const killed = await interruptRestore(workspace, app.dataFolder, backup.name);
+    expect(killed.signal, killed.stderr).toBe('SIGKILL');
+    expect(await files(workspace)).not.toEqual(before);
+
+    const renamed = `${workspace}-renamed`;
+    await rename(workspace, renamed);
+    await setNative(app, { openDialog: { canceled: false, filePaths: [renamed] } });
+    await started.picker.getByRole('button', { name: /Open existing workspace/ }).click();
+    await waitFor(async () => (await asked(app, title)).length === 1, { what: 'the question' });
+    expect((await asked(app, title))[0].detail).toContain('put it back as it was');
+    await expect(started.picker.locator('#message')).toContainText('cannot be undone automatically', { timeout: 60_000 });
+
+    await rename(renamed, workspace);
+    await open(app, started.picker, workspace);
+    expect(await files(workspace)).toEqual(before);
+    expect(await exists(join(workspace, '.opendoc', 'restore-journal.json'))).toBe(false);
+  });
+
+  test('unsettled upgrade checks without a backup of this folder: the result screen offers no Restore', async () => {
+    const workspace = await newWorkspace('pending');
+    await mkdir(join(workspace, 'documents', 'broken'), { recursive: true });
+    await writeFile(join(workspace, 'documents', 'broken', 'index.tsx'), 'export default (\n');
+    await writeFile(join(workspace, '.opendoc', 'upgrade-pending.json'), JSON.stringify({ from: '0.6.0', to: '0.6.1', backup: { name: '../../x', directory: '/nowhere' } }));
+    const started = await start();
+    app = started.app;
+    await setNative(app, { openDialog: { canceled: false, filePaths: [workspace] } });
+    await started.picker.getByRole('button', { name: /Open existing workspace/ }).click();
+    const page = await waitFor(() => app.windows().find(window => window.url() === 'app://shell/result.html'), { timeout: 240_000, what: 'the result screen' });
+    await expect(page.getByText('no backup of this folder')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Restore backup' })).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Open anyway' })).toBeVisible();
+    expect(await page.locator('body').innerText()).not.toContain('/nowhere');
+    await shoot(page, 'result-no-backup');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.setViewportSize({ width: 640, height: 480 });
+    await shoot(page, 'result-no-backup-dark-small');
+    await page.getByRole('button', { name: 'Close' }).click().catch(() => {}); // the click closes the window it is in
   });
 });

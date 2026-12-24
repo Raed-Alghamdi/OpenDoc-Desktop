@@ -1,3 +1,4 @@
+import { suggestedExportName } from '../src/shared/export';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -200,4 +201,12 @@ test('export history preserves captured asset pins and actual usage across sourc
     const legacy = (await restarted.list('proof')).find(item => item.filename === 'proof.pdf')!;
     assert.equal(legacy.assetBindings, undefined); assert.equal(legacy.assets, undefined, 'Older PDFs have unknown asset provenance.');
   } finally { await f.cleanup(); }
+});
+
+test('a long title is suggested as a file name that ends at a word, with no bracket left open', () => {
+  const name = suggestedExportName('Quarterly operations report for the board, Q4 2026: final draft (نسخة المراجعة) with a very long name');
+  assert.equal(name, 'Quarterly operations report for the board, Q4 2026- final draft (نسخة المراجعة) with a.pdf');
+  assert.equal(suggestedExportName('Quarterly operations report for the board and its committees, Q4 2026 final draft (نسخة المراجعة)'), 'Quarterly operations report for the board and its committees, Q4 2026 final draft.pdf');
+  assert.equal(suggestedExportName('x'.repeat(100)), `${'x'.repeat(90)}.pdf`);
+  assert.equal(suggestedExportName('Short (draft'), 'Short (draft.pdf');
 });

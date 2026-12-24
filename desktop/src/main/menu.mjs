@@ -1,4 +1,4 @@
-// The application menu: new documents, Open and New Workspace, Reveal Workspace, Edit (roles), View (zoom only: no reload or
+// The application menu: new documents, Open and New Workspace, Show Workspace Folder, Edit (roles), View (zoom only: no reload or
 // developer tools in a release), Window and Help. macOS needs the Edit menu for copy and paste to work at all.
 import { Menu } from 'electron';
 import { menuTemplate } from './menu-template.mjs';

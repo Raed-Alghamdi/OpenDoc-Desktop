@@ -154,6 +154,39 @@ test.describe.serial('presenting', () => {
     await expect(button()).toHaveAttribute('aria-description', 'Present from this slide');
   });
 
+  test('ended on the last slide by Escape, the reader is on it, and its number and strip follow a scroll', async () => {
+    const count = String(await page.locator('.page-thumb').count());
+    const input = page.getByRole('textbox', { name: 'Slide number' });
+    await goSlide(page, 1);
+    await expect(input).toHaveValue('1');
+    await button().click();
+    await expect.poll(() => filled(page)).toBe(true);
+    await page.keyboard.press('End');
+    await page.keyboard.press('Escape');
+    await expect(dialog()).toBeHidden();
+    await expect.poll(() => filled(page)).toBe(false);
+    await page.waitForTimeout(1600); // past the moment the reader is held at the slide
+    await expect(input).toHaveValue(count);
+
+    // A number typed and entered leaves the keyboard in the field, which goes on following the pages.
+    await goSlide(page, 2);
+    await expect(input).toBeFocused();
+    await page.locator('.reader-scroll').hover();
+    await page.mouse.wheel(0, 100_000);
+    await expect(input).toHaveValue(count);
+    await expect(page.locator('.page-thumb.active')).toBeInViewport();
+    await goSlide(page, 1);
+    await expect(page.locator('.page-thumb.active')).toBeInViewport();
+
+    // Escape gives up a number half typed: the field names the slide on screen again, not what was typed.
+    await input.fill('3');
+    await input.press('Escape');
+    await expect(input).toHaveValue('1');
+    await expect(input).toBeFocused();
+    await input.blur();
+    await expect(page.locator('.page-thumb.active')).toHaveAttribute('aria-label', 'Go to slide 1');
+  });
+
   test('the menu presents too, and Escape or the system\'s way out of full screen ends it at the slide shown', async () => {
     await goSlide(page, 2);
     // A click or key lets a page fill the screen for a few seconds. A menu click gives it neither, so let that pass.

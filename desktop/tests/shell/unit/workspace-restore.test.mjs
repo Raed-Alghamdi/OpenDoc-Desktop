@@ -193,7 +193,7 @@ test('the files, the workspace format and the record move together: a kill at ev
       if (stage.startsWith('rollback') || (stage !== 'copy-before' && ++count === at)) throw new Error('killed');
     };
     await assert.rejects(restoreWorkspace({ ...made, name: made.backup.name, workspaceFormat: 2, step }), { code: 'rollback-failed' });
-    await recoverRestore({ root: made.root });
+    await recoverRestore({ root: made.root, dataDir: made.dataDir });
     assert.deepEqual(await whole(made.root), before, `killed at step ${at} of ${steps}`);
   }
 });
@@ -488,7 +488,7 @@ test('files changed after a restore was killed are kept in a backup before the u
   await put(made.root, 'documents/a/index.tsx', 'the agent wrote this');
   await put(made.root, 'documents/dropped/index.tsx', 'and this');
   await put(made.root, 'documents/added/index.tsx', 'and this one too');
-  const { message } = await recoverRestore({ root: made.root });
+  const { message } = await recoverRestore({ root: made.root, dataDir: made.dataDir });
   assert.deepEqual(await whole(made.root), before);
   assert.match(message, /changed after it stopped/);
   const kept = (await listBackups(made.dataDir)).find(item => item.manifest.interrupted);
@@ -504,7 +504,7 @@ test('an undo that had nothing changed under it makes no extra backup', async ()
   const made = await upgraded();
   const step = async ({ stage }) => { if (stage === 'finish' || stage.startsWith('rollback')) throw new Error('killed'); };
   await assert.rejects(restoreWorkspace({ ...made, name: made.backup.name, workspaceFormat: 2, step }), { code: 'rollback-failed' });
-  await recoverRestore({ root: made.root });
+  await recoverRestore({ root: made.root, dataDir: made.dataDir });
   assert.deepEqual((await listBackups(made.dataDir)).map(item => item.manifest.kind), ['upgrade']);
 });
 
@@ -588,8 +588,8 @@ test('on random trees, a kill at every step and again during the undo: all as it
       let count = 0;
       await assert.rejects(restoreBackup({ ...one, step: async ({ stage }) => { if (stage.startsWith('rollback') || (stage !== 'copy-before' && ++count === at)) throw new Error('killed'); } }), { code: 'rollback-failed' });
       let undone = 0;
-      await recoverRestore({ root: one.root, step: async () => { if (++undone % 2) throw new Error('killed again'); } }).catch(() => {});
-      await recoverRestore({ root: one.root });
+      await recoverRestore({ root: one.root, dataDir: one.dataDir, step: async () => { if (++undone % 2) throw new Error('killed again'); } }).catch(() => {});
+      await recoverRestore({ root: one.root, dataDir: one.dataDir });
       assert.deepEqual(await tree(one.root), start, `seed ${seed}, step ${at} of ${steps}`);
       assert.deepEqual((await listBackups(one.dataDir)).map(item => item.manifest.kind), ['upgrade'], `seed ${seed}, step ${at}: no extra backup`);
     }
@@ -603,7 +603,7 @@ test('a file written where the restore was about to make a folder survives the u
   await assert.rejects(restoreBackup({ ...made, name: backup.name, step: async ({ stage }) => { if (stage === 'finish' || stage.startsWith('rollback')) throw new Error('killed'); } }), { code: 'rollback-failed' });
   await rm(join(made.root, 'themes'), { recursive: true });
   await put(made.root, 'themes', 'my list of themes');
-  await recoverRestore({ root: made.root });
+  await recoverRestore({ root: made.root, dataDir: made.dataDir });
   const kept = (await listBackups(made.dataDir)).find(item => item.manifest.interrupted);
   assert.deepEqual(await contents(kept.directory), ['my list of themes']);
 });

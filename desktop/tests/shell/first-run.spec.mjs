@@ -139,6 +139,8 @@ test('one button makes the workspace, one connects the AI app, and the card lead
 
     const page = await workspacePage(app);
     await libraryReady(page);
+    // Two libraries look alike: the sidebar says which folder this one is.
+    await expect(page.locator('.sidebar .workspace-name')).toHaveText('Workspace: My OpenDoc');
     const card = page.locator('.first-document');
     await expect(card.getByRole('heading', { name: 'Make your first document' })).toBeVisible();
     await expect(card).toContainText('your AI app writes it');
@@ -150,6 +152,8 @@ test('one button makes the workspace, one connects the AI app, and the card lead
     expect(await fill(create)).not.toBe(await fill(card.getByRole('button', { name: 'Describe a document…' })));
     await card.getByRole('button', { name: 'Describe a document…' }).click();
     await expect(page.getByRole('dialog').getByRole('textbox', { name: /Brief/ })).toBeVisible();
+    // The card says "AI app" and the dialog "agent": the dialog says once that they are one.
+    await expect(page.getByRole('dialog')).toContainText('Your agent, the AI app you use');
     await page.keyboard.press('Escape');
 
     // Closed, it stays closed, and the Help menu brings it back.
@@ -207,6 +211,10 @@ test('with no AI app the step says what one is and where to get it, and the card
     await page.keyboard.press('Escape');
     await expect(page.locator('.handoff-card')).toBeVisible();
     await expect(card).toHaveCount(0);
+    // Help brings it back beside the waiting card: this is when a newcomer looks for help.
+    await helpItem(app, 'Getting Started');
+    await expect(card).toBeVisible();
+    await expect(page.locator('.handoff-card')).toBeVisible();
     await page.getByRole('button', { name: 'Dismiss' }).click();
     await expect(card).toBeVisible();
   } finally { await app.close(); }

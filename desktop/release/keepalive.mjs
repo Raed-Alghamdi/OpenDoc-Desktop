@@ -17,6 +17,7 @@ import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { isStranger } from './decide.mjs';
 
 const DAY = 24 * 60 * 60 * 1000;
 export const WARN_AFTER_DAYS = 50;
@@ -33,8 +34,7 @@ const day = (value) => value.toISOString().slice(0, 10);
 export function keepalive({ newest, now = new Date(), issues = [], owner = '', repository = '', branch = 'roadmap' }) {
   const last = date(newest);
   const days = Math.max(0, Math.floor((date(now) - last) / DAY));
-  const stranger = (issue) => issue.author?.is_bot === false && issue.author.login !== owner;
-  const ours = issues.filter((issue) => issue.title.startsWith(TITLE_START) && !stranger(issue));
+  const ours = issues.filter((issue) => issue.title.startsWith(TITLE_START) && !isStranger(issue, owner));
   const open = ours.filter((issue) => String(issue.state).toUpperCase() === 'OPEN');
   if (days <= WARN_AFTER_DAYS) {
     return { days, action: open.length ? 'close' : 'none', numbers: open.map((issue) => issue.number), title: '', body: '' };

@@ -55,6 +55,15 @@ test('search matches every word in any order and letter case', () => {
   assert.ok(!matchesSearch('Quarterly Report', 'report minutes'));
 });
 
+test('name search forgives hamza, taa marbuta, vowel marks and accents, as the search inside documents does', () => {
+  assert.ok(matchesSearch('أهداف الإدارة العامة', 'اهداف الادارة'));
+  assert.ok(matchesSearch('خطة العمل', 'خطه العمل'));
+  assert.ok(matchesSearch('التقرير السنوي', 'التَّقرير'));
+  assert.ok(matchesSearch('مستشفى', 'مستشفي'));
+  assert.ok(matchesSearch('Résumé', 'resume'));
+  assert.ok(!matchesSearch('خطة العمل', 'خطة العام'));
+});
+
 test('facets count values, keep a chosen value, and are offered only when they split the items', () => {
   const facets = itemFacets(manifest, 'documents', items, noFilters);
   assert.deepEqual(facets.map(entry => entry.key), ['type', 'status', 'language', 'tag']);

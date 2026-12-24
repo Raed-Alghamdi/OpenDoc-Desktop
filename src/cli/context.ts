@@ -1,3 +1,4 @@
+import { opendocCommand } from '../shared/command';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -49,6 +50,6 @@ export async function runContext(args: string[], root: string) {
   console.log([
     `Document: ${document}${typeof context.revision === 'number' ? ` (revision ${context.revision})` : ''}`,
     `Selection: ${typeof context.blockId === 'string' && context.blockId ? context.blockId : 'none'}${typeof selection?.quote === 'string' ? ` "${selection.quote}"` : ''}`,
-    ...(result.stale ? ['Stale: the app may have moved on since this was written. Run npx opendoc context again with OpenDoc open, or ask the user.'] : []),
+    ...(result.stale ? [`Stale: the app may have moved on since this was written. Run ${opendocCommand()} context again with OpenDoc open, or ask the user.`] : []),
   ].join('\n'));
 }

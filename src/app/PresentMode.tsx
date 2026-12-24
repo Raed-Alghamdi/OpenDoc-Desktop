@@ -225,7 +225,7 @@ export function usePresent({ id, name, presentation, failed, saved, unsaved, pag
   }
   /**
    * Leaving full screen changes the size of the pages after this, by either way out, which would move the reader off the
-   * slide. So it is put back at each change of size for a moment, unless the reader is scrolled meanwhile.
+   * slide. So it is put back at each change of size for a moment, unless the reader is scrolled or used meanwhile.
    */
   function leaveAt(slide: number) {
     goPage(slide);
@@ -233,10 +233,14 @@ export function usePresent({ id, name, presentation, failed, saved, unsaved, pag
     const sheets = reader?.querySelector('.sheets');
     if (!reader || !sheets) return;
     const sizes = new ResizeObserver(() => goPage(slide));
-    const stop = () => { sizes.disconnect(); reader.removeEventListener('wheel', stop); reader.removeEventListener('pointerdown', stop); };
+    const stop = () => { sizes.disconnect(); reader.removeEventListener('wheel', stop); reader.removeEventListener('pointerdown', stop); reader.removeEventListener('keydown', stop); };
     sizes.observe(sheets);
+    // The reader's own height changes too, and the last slide, which cannot reach the top, would be left part way.
+    const scroller = sheets.parentElement;
+    if (scroller) sizes.observe(scroller);
     reader.addEventListener('wheel', stop, { passive: true });
     reader.addEventListener('pointerdown', stop);
+    reader.addEventListener('keydown', stop);
     setTimeout(stop, 1500);
   }
   const ending = useRef(end);

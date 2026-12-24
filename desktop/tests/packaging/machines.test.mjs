@@ -180,6 +180,8 @@ test('candidate branches go once their version is in the branch: never a newer o
   const refs = ['watch/v0.6.1-r3', 'watch/v0.6.2-r7', 'watch/v0.6.2-r8', 'watch/v0.6.3-r9', 'watch/v0.10.0-r2', 'watch/mine', 'watch-rehearsal/v0.6.1-r4', 'watch-rehearsal/mirror-r4']
     .map((branch) => `0123456789\trefs/heads/${branch}`);
   assert.deepEqual(leftovers(refs, '0.6.2'), ['watch/v0.6.1-r3', 'watch/v0.6.2-r7', 'watch/v0.6.2-r8']);
+  // A candidate's name carries the try; one without is from before it did.
+  assert.deepEqual(leftovers(['x\trefs/heads/watch/v0.6.2-r7-2', 'x\trefs/heads/watch/v0.6.3-r9-1'], '0.6.2'), ['watch/v0.6.2-r7-2']);
   assert.deepEqual(leftovers(refs, '0.6.2', { rehearsal: true, own: 'watch-rehearsal/v0.6.2-r11' }), ['watch-rehearsal/v0.6.2-r11']);
   assert.deepEqual(leftovers(refs, '0.6.2', { rehearsal: true, own: '' }), []);
   assert.deepEqual(leftovers(refs, '0.6.2', { rehearsal: true, own: 'watch/v0.6.2-r7' }), []);
@@ -256,6 +258,7 @@ const out = (value) => process.stdout.write(typeof value === 'string' ? value : 
 const save = () => fs.writeFileSync(file, JSON.stringify(state));
 const [first, second] = args;
 if (first === 'release' && second === 'list') out((state.published || []).join('\\n') + '\\n');
+else if (first === 'release' && second === 'view' && args.includes('targetCommitish')) out(state.targets[args[2]] + '\\n');
 else if (first === 'release' && state.refuse && args.includes('--draft=false')) process.exit(1);
 else if (first === 'api') {
   const address = args.find((each) => each.startsWith('repos/'));
@@ -355,8 +358,9 @@ function github(t) {
     const sha = git(work, 'commit-tree', `${head}^{tree}`, '-p', head, '-m', `merge ${version}`);
     git(work, 'push', '--quiet', 'origin', `${sha}:refs/heads/${branch}`);
     const prepare = { result: 'success', outputs: { action: 'check', kind, version, build: '1', tag: `desktop-v${version}-1`, rehearsal: 'false', candidate_branch: branch, candidate_sha: sha, minor_published: 'true' } };
+    // Under each tag is the draft the newest run of that version built: desktop.yml replaces an earlier one.
     set({
-      head, jobs: {}, dispatched: null, runs: state().run ? [...state().runs, state().run] : [],
+      targets: { ...state().targets, [`desktop-v${version}-1`]: sha }, head, jobs: {}, dispatched: null, runs: state().run ? [...state().runs, state().run] : [],
       run: { id: Number(id), path: '.github/workflows/upstream-watch.yml', status: 'queued', conclusion: null, run_attempt: 1, run_number: number, workflow_id: 9, head_branch: 'roadmap', head_sha: head, repository: { full_name: 'o/r' }, head_repository: { full_name: 'o/r' } },
     });
     return { id, prepare, branch, sha };
@@ -512,6 +516,22 @@ test('the story: a newer push, a fork’s pull request and a newer OpenDoc are l
   gh.set({ run: { ...mine.run, status: 'in_progress', conclusion: null, run_attempt: 2 }, jobs: { 2: tryOfWatch() } });
   assert.match(gh.askFor({ run: newer.id, try: '1' }).say, /try 2 has been started meanwhile/);
   assert.deepEqual(gh.state().log, [], 'nothing was asked for');
+});
+
+test('the story: a draft that another run built is neither published nor rewritten, and the report says why', (t) => {
+  for (const kind of ['patch', 'rebuild']) {
+    const gh = github(t);
+    const made = gh.start('0.6.2', { kind });
+    gh.set({ targets: { 'desktop-v0.6.2-1': 'b'.repeat(40) } });
+    const run = gh.attempt(made, tryOfWatch());
+    assert.equal(run.finish, false, `${kind}: finish is red`);
+    assert.equal(run.outputs.published, 'false', kind);
+    assert.deepEqual(run.log, ['issue create 1'], `${kind}: no notes, nothing published`);
+    assert.equal(gh.state().issues[0].title, '[upstream-watch] OpenDoc 0.6.2: the draft is from another run, nothing published');
+    assert.match(gh.lastReport(), /desktop-v0\.6\.2-1 was built by another run/);
+    assert.match(gh.lastReport(), /do not publish the draft desktop-v0\.6\.2-1/);
+    assert.doesNotMatch(gh.lastReport(), /one click/);
+  }
 });
 
 test('the story: an old run that a person runs again never publishes over a newer release', (t) => {

@@ -34,7 +34,8 @@ test('bounded ZIP reading refuses links, encryption, expansion lies, corrupt CRC
   changed(bytes => bytes.writeUInt32LE(0xffffffff, offset + 42));
   const writer = new ZipWriter(); writer.add('themes/a/ONE.ts', 'first'); writer.add('themes/a/one.ts', 'second');
   assert.throws(() => readArchive(Buffer.from(writer.toBytes())), /colliding/);
-  assert.throws(() => readArchive(Buffer.alloc(22)), /missing end record/);
+  assert.throws(() => readArchive(Buffer.alloc(22)), /damaged or incomplete/);
+  assert.throws(() => readArchive(Buffer.from('PK\x03\x04')), /damaged or incomplete/);
 });
 
 test('pack compatibility stays within the producing minor line and rejects older patches', () => {

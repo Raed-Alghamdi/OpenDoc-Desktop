@@ -12,8 +12,8 @@ const items = (platform, updates, actions = {}) => {
 };
 const labels = submenu => submenu.map(item => item.label ?? `[${item.role ?? item.type}]`);
 
-test('on Linux the update items are in Help, after About', () => {
-  assert.deepEqual(labels(items('linux', shown)), ['Getting Started', 'Keyboard Shortcuts', '[separator]', 'Report a Problem…', 'Show Log', '[separator]', 'OpenDoc on GitHub', '[separator]', 'About OpenDoc Desktop', '[separator]', 'Check for Updates…', 'Check for Updates Automatically', '[separator]', 'Connect AI Apps…']);
+test('on Linux the update items are in Help, before About, which is last', () => {
+  assert.deepEqual(labels(items('linux', shown)), ['Getting Started', 'Connect AI Apps…', 'Keyboard Shortcuts', '[separator]', 'Report a Problem…', 'Show Log', '[separator]', 'OpenDoc on GitHub', '[separator]', 'Check for Updates…', 'Check for Updates Automatically', '[separator]', 'About OpenDoc Desktop']);
 });
 
 test('on macOS they are in the app menu, after About and before the command-line tool', () => {
@@ -27,7 +27,7 @@ test('Restart to Update is there only while an update is ready', () => {
 });
 
 test('an install that is not updated by the app (managed, inactive, no state at all) shows no update items', () => {
-  const plain = ['Getting Started', 'Keyboard Shortcuts', '[separator]', 'Report a Problem…', 'Show Log', '[separator]', 'OpenDoc on GitHub', '[separator]', 'About OpenDoc Desktop', '[separator]', 'Connect AI Apps…'];
+  const plain = ['Getting Started', 'Connect AI Apps…', 'Keyboard Shortcuts', '[separator]', 'Report a Problem…', 'Show Log', '[separator]', 'OpenDoc on GitHub', '[separator]', 'About OpenDoc Desktop'];
   for (const updates of [{ ...shown, show: false }, undefined]) assert.deepEqual(labels(items('linux', updates)), plain);
   assert.deepEqual(labels(items('darwin', undefined)).slice(0, 7), ['About OpenDoc Desktop', '[separator]', 'Settings…', '[separator]', 'Install Command-Line Tool…', 'Connect AI Apps…', '[separator]']);
 });

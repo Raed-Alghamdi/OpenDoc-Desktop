@@ -3,6 +3,7 @@ import {
   type DocumentStatus, type TaggedKind, type TagsManifest,
 } from '../shared/tags';
 import { languageLabel, languages, parseLanguage, type Language } from '../shared/language';
+import { foldText } from '../shared/textMatch';
 
 /**
  * Library filter state shared by Documents, Presentations, projects, Themes, Templates, and Media &
@@ -65,10 +66,10 @@ export function detailsText(manifest: TagsManifest, kind: TaggedKind, id: string
   return [type ? typeLabel(type) : '', status ? statusLabel(status) : '', ...custom].join(' ');
 }
 
-/** True when every word of the query appears in the text, in any order and letter case. */
+/** True when every word of the query appears in the text, in any order, forgiving what the search inside documents forgives. */
 export function matchesSearch(text: string, query: string) {
-  const haystack = text.toLocaleLowerCase();
-  return query.toLocaleLowerCase().split(/\s+/u).every(word => !word || haystack.includes(word));
+  const haystack = foldText(text).folded;
+  return foldText(query).folded.split(' ').every(word => !word || haystack.includes(word));
 }
 
 // ---------------------------------------------------------------------------------------------

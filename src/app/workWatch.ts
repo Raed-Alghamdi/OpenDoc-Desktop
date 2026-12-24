@@ -87,7 +87,7 @@ export class WorkWatch {
   /** The whole library, whenever it is loaded again. The first one is only the starting point. */
   update(list: readonly WatchedDocument[], now: number) {
     const present = new Set(list.map(document => document.id));
-    for (const id of this.documents.keys()) if (!present.has(id)) { this.documents.delete(id); this.expected.delete(id); this.rounds.delete(id); }
+    for (const id of this.documents.keys()) if (!present.has(id)) { this.documents.delete(id); this.expected.delete(id); this.settled.delete(id); this.rounds.delete(id); }
     for (const next of list) {
       const before = this.documents.get(next.id);
       if (!before) {

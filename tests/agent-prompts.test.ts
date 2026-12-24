@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { appCommandLine, applyCommentsPrompt, createDocumentPrompt, withAppCommand } from '../src/app/agentPrompts';
+import { appCommandLine, applyCommentsPrompt, createDocumentPrompt, withAppCommand, fixDocumentPrompt } from '../src/app/agentPrompts';
 import { orderAgents } from '../src/app/agentChoice';
 
 test('creation prompts keep their workflow and add an optional brief as a delimited block', () => {
@@ -84,4 +84,12 @@ test('the agent sent to last is offered first, while it can still be started', (
   assert.deepEqual(orderAgents([claude, codex], 'codex'), [codex, claude]);
   assert.deepEqual(orderAgents([claude], 'codex'), [claude]);
   assert.deepEqual(orderAgents([], 'codex'), []);
+});
+
+test('the request to fix a document names it, carries the error, and gets the app’s own command', () => {
+  const prompt = fixDocumentPrompt({ id: 'report', name: 'تقرير', error: 'section s1 title must be nonempty text.\n' });
+  assert.match(prompt, /Fix the document “تقرير” \(report\)/);
+  assert.match(prompt, /<error>\nsection s1 title must be nonempty text\.\n<\/error>/);
+  assert.ok(withAppCommand(prompt).includes(appCommandLine));
+  assert.doesNotMatch(prompt, /npx/, 'An app user has no npx');
 });

@@ -461,6 +461,7 @@ export const exempt: Record<string, string> = {
   'POST /api/context': 'UI only: the app records its selection here; `context` reads it back.',
   'GET /api/events': 'Transport: an empty 204 for old pages that still ask for the event stream.',
   'UPGRADE /api/events': 'Transport: the WebSocket that tells the page to refetch; the CLI reads the files.',
+  'GET /api/workspace': 'UI only: the folder name the sidebar shows; the command line is already told which workspace with --workspace.',
   'GET /api/guides': 'UI only: shows a guide file in the Guide dialog; the CLI and agents read the file itself.',
   'GET /api/exports/capabilities': 'UI only: whether this machine can copy a file to the clipboard.',
   'POST /api/exports/*/copy': 'UI only: copies an exported file to the clipboard of the machine running the service.',

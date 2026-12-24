@@ -2,8 +2,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { IconButton } from './ui';
 import { Icon } from './ui/Icon';
-import { coversMatch, currentMatch, findInUnits, findUnits, layoutBoxes, matchLabel, matchPages, type FindMatch, type FindPosition } from './findInDocument';
+import { coversMatch, currentMatch, findInUnits, findUnits, layoutBoxes, matchLabel, matchPages, sameOccurrence, type FindMatch, type FindPosition } from './findInDocument';
 import { rangeWithinSpan } from './Pdf';
+import { linesFor } from '../shared/documentText';
 import { mapPdfTextSpans, pdfSpanRangeForSelection, type PdfSpanMapping } from './pdfSelection';
 import { dialogOpen, usePageCommand } from './pageCommands';
 import { desktopBridge } from './desktopBridge';
@@ -80,11 +81,34 @@ function characterRects(span: HTMLElement, start: number, end: number): DOMRect[
   return [new DOMRect(box.left + from, rects[0].top, to - from, rects[0].height)];
 }
 
+/** The match's own characters on a line the proof failed for, found by their order in what draws it. */
+function lineRects(spans: HTMLElement[], at: DOMRect, scale: number, match: FindMatch, page: number): DOMRect[] {
+  const target = match.unit.target;
+  const [line, ...others] = target ? linesFor(target, match.start, match.end).filter(line => line.page === page) : [];
+  if (!target || !line || others.length || match.start < line.start || match.end > line.end) return [];
+  const drawing = spans.map(span => ({ span, box: span.getBoundingClientRect() })).filter(({ box }) => {
+    const middle = (box.top + box.height / 2 - at.top) / scale;
+    return box.width > 0 && middle > line.y && middle < line.y + line.height;
+  }).sort((a, b) => a.box.left - b.box.left).map(item => item.span);
+  const text = target.text.slice(line.start, line.end);
+  // A line of several pieces reads from the left only when it starts in Latin letters, as a line with an Arabic word does.
+  if (drawing.length > 1 && !/^[^\p{L}]*\p{Script=Latin}/u.test(text)) return [];
+  const found = sameOccurrence(text, match.start - line.start, match.end - line.start, drawing.map(span => span.textContent ?? '').join(''));
+  if (!found) return [];
+  let offset = 0;
+  return drawing.flatMap(span => {
+    const from = offset, length = (span.textContent ?? '').length;
+    offset += length;
+    return found.start < offset && found.end > from ? characterRects(span, Math.max(0, found.start - from), Math.min(length, found.end - from)) : [];
+  });
+}
+
 const layers = new WeakMap<Element, { hash: string; width: number; mappings: (PdfSpanMapping | undefined)[] }>();
 
 /**
  * Draws the matches on the pages whose text is drawn. Where the text layer proves which of its characters are the match, the
- * highlight follows them; elsewhere (some Arabic, some justified lines) it covers the layout's own lines, which never miss.
+ * highlight follows them; where it cannot, the words are found by their order in their line; elsewhere (some justified lines)
+ * it covers the layout's own lines, which never miss.
  */
 function paint(layer: HTMLElement, artifact: RenderArtifact, byPage: Map<number, FindMatch[]>, current: FindMatch | undefined) {
   const origin = layer.getBoundingClientRect();
@@ -118,11 +142,12 @@ function paint(layer: HTMLElement, artifact: RenderArtifact, byPage: Map<number,
         exact.push(...found);
       });
       const whole = exact.length > 0 && coversMatch(match, number, proven);
-      const rects = whole ? exact : layoutBoxes(artifact, match, number).map(box => new DOMRect(at.left + box.x * scale, at.top + box.y * scale, box.width * scale, box.height * scale));
+      const near = whole ? [] : lineRects(spans, at, scale, match, number);
+      const rects = whole ? exact : near.length ? near : layoutBoxes(artifact, match, number).map(box => new DOMRect(at.left + box.x * scale, at.top + box.y * scale, box.width * scale, box.height * scale));
       for (const rect of rects) {
         const mark = document.createElement('div');
         mark.className = match === current ? 'find-mark current' : 'find-mark';
-        mark.dataset.exact = String(whole);
+        mark.dataset.exact = String(whole || near.length > 0);
         Object.assign(mark.style, { left: `${rect.left - origin.left}px`, top: `${rect.top - origin.top}px`, width: `${rect.width}px`, height: `${rect.height}px` });
         marks.push(mark);
       }

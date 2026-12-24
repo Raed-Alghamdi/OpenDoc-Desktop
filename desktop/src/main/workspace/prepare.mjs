@@ -3,17 +3,30 @@
 // user through `ui` (the shell supplies Electron dialogs and pages; the tests supply fakes) and changes nothing before every
 // question is answered and every refusal is decided: a refusal or a "no" leaves the folder as it was. A workspace that will
 // open read-only is not written to at all, except for the `node_modules` link it cannot run without.
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { ensureModulesLink, ensureSkillsLink, inspectModules } from './links.mjs';
 import { adoptWorkspace, markManaged, readMarker } from './marker.mjs';
 import { readManifest, writePin } from './pin.mjs';
-import { abandonRestore, recoverRestore } from './backup.mjs';
+import { abandonRestore, ownBackup, recoverRestore } from './backup.mjs';
 import { forgetRestored, markAnnounced, readRestored, restoreWorkspace, restoredNote } from './restore.mjs';
 import { cleanStaleTemps } from './temps.mjs';
 import { agentPrompt, clearPending, readPending, runChecks, runUpgrade } from './upgrade.mjs';
-import { compareFormat, decideVersion, declinedUpgradeMessage, newerFormatMessage, readPin, restoredBackupMessage } from './versions.mjs';
+import { compareFormat, decideVersion, declinedUpgradeMessage, newerFormatMessage, notAWorkspaceMessage, readPin, restoredBackupMessage } from './versions.mjs';
 
 const unsupportedSuffix = ' Opening a workspace read-only needs a newer OpenDoc service than the one in this app, so it was not opened.';
+
+/**
+ * For a workspace that is open read-only for want of an upgrade: what to ask when the user opens it again, or null.
+ */
+export async function upgradeQuestion(root, runtime) {
+  const marker = await readMarker(root);
+  const pin = readPin((await readManifest(root))?.manifest);
+  if (!pin.ok) return null;
+  const format = marker.state === 'ok' ? marker.marker.formatVersion : undefined;
+  const older = Number.isInteger(format) && compareFormat(format, runtime.workspaceFormat) === 'older';
+  if (!older && decideVersion(pin.version, runtime.version).kind !== 'upgrade') return null;
+  return { root, from: pin.version, to: runtime.version, formatFrom: format, formatTo: runtime.workspaceFormat, restored: Boolean(await readRestored(root)) };
+}
 
 /**
  * @param options.root the workspace folder (real path)
@@ -37,14 +50,14 @@ export async function prepareWorkspace(options) {
   // ---- leftovers of a crash (these put back what the app itself had changed or left behind)
   await cleanStaleTemps(root);
   try {
-    const recovered = await recoverRestore({ root });
+    const recovered = await recoverRestore({ root, dataDir });
     if (recovered) notes.push({ title: 'Interrupted restore undone', message: recovered.message, detail: '' });
   } catch (error) {
     // The files are intact, but the workspace may be part way between two states. The user is never locked out: the dialog names
     // the safety copy and offers to open anyway (the journal is set aside, so nothing is rolled back later over new edits).
     if (!(await ui.askRecoveryFailed?.({ root, message: error.message, code: error.code }))) return fail('restore-recovery-failed', error.message);
     try {
-      const { directory } = await abandonRestore({ root, now });
+      const { directory } = await abandonRestore({ root, dataDir, now });
       notes.push({ title: 'Interrupted restore not undone', message: 'An interrupted restore could not be undone, and the workspace was opened as it is now.', detail: directory ? `The files that were in the workspace just before that restore are in ${join(directory, 'workspace')}.` : '' });
     } catch (failure) { return fail('restore-recovery-failed', `${error.message} The journal could not be set aside either (${failure.message}).`); }
   }
@@ -58,7 +71,7 @@ export async function prepareWorkspace(options) {
   let format = 'equal';
   if (marker.state === 'none') {
     if (pin?.code === 'headless') return fail('headless', pin.message);
-    if (!pin?.ok) return fail('not-a-workspace', `${root} is not an OpenDoc workspace. A workspace has a package.json that pins OpenDoc and, on this device, a .opendoc/workspace.json file; create a new one instead.`);
+    if (!pin?.ok) return fail('not-a-workspace', notAWorkspaceMessage(root));
   } else {
     if (marker.marker.edition !== undefined && marker.marker.edition !== runtime.edition) return fail('headless', `This workspace is of the ${marker.marker.edition} edition of OpenDoc, and OpenDoc Desktop opens workspaces of the ${runtime.edition} edition only. Edition switching is not an update, so nothing was changed.`);
     if (!Number.isInteger(marker.marker.formatVersion)) return fail('unsupported-format', `This workspace does not say which workspace format it uses (${marker.marker.formatVersion ?? 'missing'}), so the app cannot open it. Nothing was changed.`);
@@ -79,11 +92,14 @@ export async function prepareWorkspace(options) {
   }
   // A backup was put back here and the workspace has not been on the app's version since.
   const restored = await readRestored(root);
+  // The folders these two records name are offered with Show and Restore: only a backup made of this very folder is.
+  if (restored?.before) restored.before = (await ownBackup(dataDir, basename(String(restored.before)), root, 'before-restore'))?.directory ?? '';
   if (justRestored && restored && decision.kind === 'upgrade') {
     if (!readOnlySupport) return fail('read-only-unsupported', restoredBackupMessage(decision.from) + unsupportedSuffix);
     readOnly = { reason: 'restored-backup', message: restoredBackupMessage(decision.from) };
   }
   const pending = await readPending(root);
+  if (pending?.backup) pending.backup = await ownBackup(dataDir, pending.backup.name, root, 'upgrade');
   const recheck = Boolean(pending) && decision.kind === 'open' && !readOnly; // the pin moved, and the checks were never settled
 
   // ---- questions

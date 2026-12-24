@@ -12,6 +12,7 @@ export const testBuildField = 'opendocTestBuild';
 export const testSwitches = [
   environment.runtime,
   'OPENDOC_DESKTOP_UPDATE_RESOURCES',
+  'OPENDOC_DESKTOP_UPDATE_RESTART', // "Restart to Update" is chosen without a click (testDialogAnswer)
   environment.healthInterval,
   environment.integrations,
   'OPENDOC_PACKAGE_TARBALL', // `opendoc init` installs the package from this file instead of the registry
@@ -34,4 +35,13 @@ export function ignoreTestSwitches(env, { packaged, testBuild }) {
   const removed = testSwitches.filter(name => env[name] !== undefined && env[name] !== '');
   for (const name of testSwitches) delete env[name];
   return removed;
+}
+
+/**
+ * The macOS update test has nobody to click: with OPENDOC_DESKTOP_UPDATE_RESTART=1 the updater's "Restart to Update" question is
+ * answered with that button. Null for every other question, and always in an installed app that is not a test build.
+ */
+export function testDialogAnswer(options, { env = process.env, testMode }) {
+  if (!testMode || env.OPENDOC_DESKTOP_UPDATE_RESTART !== '1') return null;
+  return options?.buttons?.[0] === 'Restart to Update' ? { response: 0 } : null;
 }

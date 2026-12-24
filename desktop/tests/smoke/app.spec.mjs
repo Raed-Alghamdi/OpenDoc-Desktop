@@ -1,17 +1,19 @@
 // App smoke test: the packaged build, the one users install, does the everyday flow end to end on a scratch workspace.
 // It proves what the shell's own tests (which run the unpackaged app) cannot: that the service host starts when the binary
 // carries the production fuses (RunAsNode on, ASAR integrity on, only-load-from-asar on), that the bundled runtime is found
-// inside the package, and that `opendoc --version` works through the launcher. Then it quits and checks nothing is left.
+// inside the package, that `opendoc --version` works through the launcher, and that a design pack opened from outside reaches the
+// Import dialog. Then it quits and checks nothing is left.
 //
 //   node desktop/tests/smoke/run.mjs                      the packaged app in desktop/dist (or $OPENDOC_E10_APP)
 import { expect, test } from '@playwright/test';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { access, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { appEnvironment, desktop, appProcesses, isMac, launchApp, locateApp, readFuses, sentinelsOf, serviceHostOf, waitUntil } from './support/app.mjs';
 import { makeWorkspace } from './support/workspace.mjs';
+import { installMacCommand } from '../../src/main/cli-shim.mjs';
 
 const app = locateApp();
 const runtime = path.join(app.resources, 'runtime');
@@ -89,17 +91,43 @@ test.describe.serial('the packaged app', () => {
     expect((await readFile(path.join(workspace, 'output', files[0]))).subarray(0, 5).toString()).toBe('%PDF-');
   });
 
-  test('`opendoc --version` runs through the launcher', async () => {
+  /** The command line's answer, run the way an agent runs it: by the launcher, with nothing of this test's environment. */
+  async function opendoc(...args) {
     const run = promisify(execFile);
-    // Linux: the launcher the deb, rpm and pacman packages install as /usr/bin/opendoc (the file fpm takes from resources/cli, which
-    // is not copied into the app folder), pointed at this app by OPENDOC_DESKTOP_HOME. macOS has no launcher (the menu's "Install
-    // Command-Line Tool" writes one), so the same command line is run by hand.
-    const [command, args] = isMac
-      ? [app.executable, [path.join(runtime, 'node_modules', 'opendoc', 'bin', 'opendoc.mjs'), '--version']]
-      : [path.join(desktop, 'resources', 'cli', 'opendoc'), ['--version']];
-    const env = { PATH: '/usr/bin:/bin', HOME: scratch, LANG: 'C.UTF-8', ...(isMac ? { ELECTRON_RUN_AS_NODE: '1' } : { OPENDOC_DESKTOP_HOME: app.root }) };
-    const { stdout } = await run(command, args, { cwd: workspace, env, timeout: 240_000 });
-    expect(stdout).toContain(version);
+    const env = { PATH: '/usr/bin:/bin', HOME: scratch, LANG: 'C.UTF-8' };
+    if (isMac) {
+      // macOS has no launcher until the menu's "Install Command-Line Tool" writes one: the app's own function writes it here, into
+      // the scratch home.
+      const installed = await installMacCommand({ executable: app.executable, runtime, home: scratch, candidates: [] });
+      expect(installed, installed.message).toMatchObject({ ok: true, path: path.join(scratch, '.local', 'bin', 'opendoc') });
+      return (await run(installed.path, args, { cwd: workspace, env, timeout: 240_000 })).stdout;
+    }
+    // Linux: the launcher the deb, rpm and pacman packages install as /usr/bin/opendoc (the file fpm takes from resources/cli,
+    // which is not copied into the app folder), pointed at this app by OPENDOC_DESKTOP_HOME.
+    return (await run(path.join(desktop, 'resources', 'cli', 'opendoc'), args, { cwd: workspace, env: { ...env, OPENDOC_DESKTOP_HOME: app.root }, timeout: 240_000 })).stdout;
+  }
+
+  test('`opendoc --version` runs through the launcher', async () => {
+    expect(await opendoc('--version')).toContain(version);
+  });
+
+  test('a design pack opened with the app is shown in the Import dialog', async () => {
+    const [theme] = (await readdir(path.join(workspace, 'themes'), { withFileTypes: true })).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
+    await opendoc('packs', 'export', '--theme', theme, '--id', 'smoke-pack', '--name', 'Smoke pack', '--output', 'output/smoke-pack.opendoc.zip');
+    const pack = path.join(workspace, 'output', 'smoke-pack.opendoc.zip');
+    await page.keyboard.press('Escape'); // the export dialog
+    if (isMac) {
+      // What Finder's "Open With" does: macOS hands the file to the running app as its open-file event.
+      await promisify(execFile)('open', ['-a', app.root, pack], { timeout: 60_000 });
+    } else {
+      // What a file manager does on Linux: a second launch with the path, which the running app takes over.
+      spawn(app.executable, ['--ozone-platform=x11', `--user-data-dir=${profile}`, pack], { env: appEnvironment(scratch), stdio: 'ignore' });
+    }
+    const dialog = page.locator('.pack-import-dialog');
+    await expect(dialog.getByRole('heading', { name: 'Smoke pack' }), running.output.join('').slice(-2000)).toBeVisible({ timeout: 180_000 });
+    if (process.env.OPENDOC_E10_SHOTS) await page.screenshot({ path: path.join(process.env.OPENDOC_E10_SHOTS, 'smoke-pack-import.png') });
+    await dialog.getByRole('button', { name: 'Close import dialog' }).click();
+    await expect(dialog).toBeHidden();
   });
 
   test('quitting leaves nothing running', async () => {

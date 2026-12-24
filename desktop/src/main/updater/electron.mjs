@@ -11,7 +11,7 @@ import { UpdateController } from './controller.mjs';
 import { readHelperLogs } from './mac-install.mjs';
 import { isLoopbackHost, updateConfigIsLoopback } from './feed.mjs';
 import { guardRedirects, guardSession } from './http-guard.mjs';
-import { readTestBuild, testModeAllowed } from '../build-mode.mjs';
+import { readTestBuild, testDialogAnswer, testModeAllowed } from '../build-mode.mjs';
 
 /**
  * Environment variables that tests and development builds read.
@@ -101,6 +101,8 @@ export function createUpdates({ config, getVersion, getBuild, parent, onChange, 
       return updater;
     },
     show: options => {
+      const answer = testDialogAnswer(options, { testMode }); // the macOS update test
+      if (answer) return Promise.resolve(answer);
       const window = parent();
       return window && !window.isDestroyed() ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options);
     },

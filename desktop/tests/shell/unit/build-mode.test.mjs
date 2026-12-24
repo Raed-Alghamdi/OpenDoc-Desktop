@@ -1,7 +1,7 @@
 // What a packaged build honours from the environment: the test switches, and the test-build mark in the app's package.json.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ignoreTestSwitches, readTestBuild, testBuildField, testModeAllowed, testSwitches } from '../../../src/main/build-mode.mjs';
+import { ignoreTestSwitches, readTestBuild, testBuildField, testDialogAnswer, testModeAllowed, testSwitches } from '../../../src/main/build-mode.mjs';
 
 const everySwitch = () => Object.fromEntries(testSwitches.map(name => [name, '/somewhere']));
 
@@ -41,4 +41,14 @@ test('the mark is the field opendocTestBuild: true in the app\'s package.json; a
 
 test('this repository\'s own desktop package.json is not marked as a test build', () => {
   assert.equal(readTestBuild(), false);
+});
+
+test('"Restart to Update" is answered without a click only in a test run that asks for it, and no other question is', () => {
+  const restart = { buttons: ['Restart to Update', 'Later'] };
+  const env = { OPENDOC_DESKTOP_UPDATE_RESTART: '1' };
+  assert.deepEqual(testDialogAnswer(restart, { env, testMode: true }), { response: 0 });
+  assert.equal(testDialogAnswer(restart, { env, testMode: false }), null, 'an installed app always asks');
+  assert.equal(testDialogAnswer(restart, { env: {}, testMode: true }), null);
+  assert.equal(testDialogAnswer({ buttons: ['OK', 'What Changed'] }, { env, testMode: true }), null);
+  assert.ok(testSwitches.includes('OPENDOC_DESKTOP_UPDATE_RESTART'), 'and an installed app removes it from its environment');
 });

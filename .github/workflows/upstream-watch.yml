@@ -124,7 +124,7 @@ jobs:
           OWNER: ${{ github.repository_owner }}
         run: |
           node desktop/release/prepare.mjs --target "$TARGET_BRANCH" --upstream-url "$UPSTREAM_URL" --upstream-branch "$UPSTREAM_BRANCH" \
-            --upstream-ref "$UPSTREAM_REF" --mode "$MODE" --run-id "$GITHUB_RUN_ID" \
+            --upstream-ref "$UPSTREAM_REF" --mode "$MODE" --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" \
             --tags "$RUNNER_TEMP/tags.txt" --issues "$RUNNER_TEMP/issues.json" --owner "$OWNER" \
             --retry "${RETRY:-false}" --assume-minor-published "${ASSUME_MINOR_PUBLISHED:-false}"
       # Upstream's tags are mirrored as they are. Never forced, and never allowed to fail the run.

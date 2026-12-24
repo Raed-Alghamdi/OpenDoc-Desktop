@@ -305,7 +305,7 @@ function waitingReport({ version, kind, rehearsal, attempt, again, mac, desktopR
 export function leftovers(refs, version, { rehearsal = false, own = '' } = {}) {
   if (rehearsal) return own.startsWith('watch-rehearsal/') ? [own] : [];
   return refs.flatMap((line) => {
-    const found = /refs\/heads\/(watch\/v(\d+\.\d+\.\d+)-r\d+)$/.exec(line.trim());
+    const found = /refs\/heads\/(watch\/v(\d+\.\d+\.\d+)-r\d+(?:-\d+)?)$/.exec(line.trim());
     return found && compareVersions(found[2], version) <= 0 ? [found[1]] : [];
   });
 }

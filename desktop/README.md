@@ -178,7 +178,7 @@ Two things the fork's owner has to do, because GitHub does not do them:
 
 To rehearse a run without touching `roadmap`, `main` or the real tags, make a stand-in upstream with `desktop/release/fake-upstream.mjs` and use the inputs of `upstream-watch.yml` (`target_branch`, `upstream_ref`). A rehearsal tags everything `dryrun-`, publishes only as a pre-release and never pushes to the AUR. **Warning:** with the publishing gate on, a stand-in *patch* of a line that has already gone out **is published** as a pre-release; a stand-in *minor* stays a draft.
 
-**Candidate branches.** Each run that merges upstream makes `watch/v<version>-r<run>`, and it stays until its version is in the target branch. Then every candidate of that version or an older one is deleted. A rehearsal's candidate is `watch-rehearsal/v<version>-r<run>`: the rehearsal deletes its own once it has moved into its test branch, and a real run never touches one.
+**Candidate branches.** Each run that merges upstream makes `watch/v<version>-r<run>-<try>`, and it stays until its version is in the target branch. Then every candidate of that version or an older one is deleted. **Re-run all jobs** makes a new one under the next try's number; **Re-run failed jobs** goes on with the one it has. A rehearsal's candidate is `watch-rehearsal/v<version>-r<run>-<try>`: the rehearsal deletes its own once it has moved into its test branch, and a real run never touches one.
 
 ### When GitHub has no Mac
 

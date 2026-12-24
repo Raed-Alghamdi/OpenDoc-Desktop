@@ -96,6 +96,12 @@ test('desktop.yml: every upload replaces what an earlier try of the run left, or
   assert.deepEqual(uploads.map((each) => [each.with.name, each.with.overwrite]), [['desktop-linux', true], ['desktop-mac-arm64', true]]);
 });
 
+test('upstream-watch.yml: the candidate is named after the run and its try', () => {
+  const { jobs } = readYaml(path.join(desktop, '..', '.github', 'workflows', 'upstream-watch.yml'));
+  const fetch = jobs.prepare.steps.find((each) => each.id === 'prepare');
+  assert.match(fetch.run, /--run-id "\$GITHUB_RUN_ID" --attempt "\$GITHUB_RUN_ATTEMPT"/);
+});
+
 const green = { verify: 'success', desktop: 'success', minorPublished: true };
 const row = (input) => decideRelease({ version: '0.6.2', build: 1, ...green, ...input });
 const shape = (decision) => ({ outcome: decision.outcome, release: decision.release, publish: decision.publish, promote: decision.promote, fail: decision.fail });

@@ -180,6 +180,8 @@ test('candidate branches go once their version is in the branch: never a newer o
   const refs = ['watch/v0.6.1-r3', 'watch/v0.6.2-r7', 'watch/v0.6.2-r8', 'watch/v0.6.3-r9', 'watch/v0.10.0-r2', 'watch/mine', 'watch-rehearsal/v0.6.1-r4', 'watch-rehearsal/mirror-r4']
     .map((branch) => `0123456789\trefs/heads/${branch}`);
   assert.deepEqual(leftovers(refs, '0.6.2'), ['watch/v0.6.1-r3', 'watch/v0.6.2-r7', 'watch/v0.6.2-r8']);
+  // A candidate's name carries the try; one without is from before it did.
+  assert.deepEqual(leftovers(['x\trefs/heads/watch/v0.6.2-r7-2', 'x\trefs/heads/watch/v0.6.3-r9-1'], '0.6.2'), ['watch/v0.6.2-r7-2']);
   assert.deepEqual(leftovers(refs, '0.6.2', { rehearsal: true, own: 'watch-rehearsal/v0.6.2-r11' }), ['watch-rehearsal/v0.6.2-r11']);
   assert.deepEqual(leftovers(refs, '0.6.2', { rehearsal: true, own: '' }), []);
   assert.deepEqual(leftovers(refs, '0.6.2', { rehearsal: true, own: 'watch/v0.6.2-r7' }), []);

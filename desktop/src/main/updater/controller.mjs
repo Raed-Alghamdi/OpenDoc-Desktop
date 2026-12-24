@@ -297,10 +297,14 @@ export class UpdateController {
     while (this.checking && this.checkingGeneration !== this.generation) await this.checking; // one dropped by the switch is not joined
     if (!this.checking) {
       this.checkIsManual = manual;
+      this.answerAsked = manual && !quiet; // Settings shows its result in its own row: it asks for no question
       this.checkingGeneration = this.generation;
       this.checking = this.#runCheck().finally(() => { this.checking = null; this.#changed(); });
       this.#changed();
-    } else if (manual) this.checkIsManual = true; // a click that joins a background check wants its answer
+    } else if (manual) {
+      this.checkIsManual = true; // a click that joins a background check wants its answer
+      this.answerAsked ||= !quiet;
+    }
     const mine = this.generation;
     const result = await this.checking;
     if (mine !== this.generation) return { status: 'none' }; // switched off meanwhile: nothing is said
@@ -349,7 +353,7 @@ export class UpdateController {
 
   /** What the user is told. A background check says nothing unless there is something to do. */
   async #report(result, manual) {
-    const unasked = !manual && !this.checkIsManual; // a click that joined a background check asked for its answer
+    const unasked = !manual && !this.answerAsked; // a click in the menu that joined a background check asked for its answer
     const installsOnQuit = this.updaterType === 'appimage';
     switch (result.status) {
       case 'downloaded':

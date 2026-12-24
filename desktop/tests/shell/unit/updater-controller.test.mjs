@@ -462,6 +462,23 @@ test('a click in the menu does not wait for the presentation, and the question t
   }
 });
 
+test('a check in Settings that joins a background one does not put the question over a presentation', async () => {
+  const stage = talk();
+  let found;
+  const check = new Promise(accept => { found = accept; });
+  const { controller, shown, updater } = await setup({ script: { check }, answers: 1, whenNotPresenting: stage.whenNotPresenting });
+  await controller.start(); // the check at launch, which is still going
+  await waitFor(() => updater.checks === 1);
+  const settings = controller.check({ manual: true, quiet: true }); // Settings shows the result in its own row
+  found(downloadedUpdate());
+  await settings;
+  await later(controller);
+  assert.deepEqual(shown, [], 'nothing over the slides');
+  stage.end();
+  await waitFor(() => shown.length === 1);
+  assert.equal(shown[0].buttons[shown[0].defaultId], 'Later');
+});
+
 test('a question that waited is not asked once the switch went off', async () => {
   const stage = talk();
   const { controller, shown } = await setup({ script: { check: downloadedUpdate() }, whenNotPresenting: stage.whenNotPresenting });

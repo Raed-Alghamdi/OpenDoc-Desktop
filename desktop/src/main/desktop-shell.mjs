@@ -538,7 +538,7 @@ export class DesktopShell {
     await this.showPicker({ ok: false, code: 'gone', path: current.root, message: folderGoneMessage(current.root) });
     const { window } = current.window;
     if (!window.isDestroyed()) window.destroy();
-    this.returning = whenWorkspaceFile(file, 'there', () => { if (!this.current && !this.opening && this.picker) void this.#report(this.openWorkspace(current.root)); });
+    this.returning = whenWorkspaceFile(file, 'there', () => { if (!this.current && !this.opening && !this.creating && this.picker) void this.#report(this.openWorkspace(current.root)); });
   }
 
   createWorkspace(path) {

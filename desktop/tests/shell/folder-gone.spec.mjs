@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { access, readdir, rename } from 'node:fs/promises';
 import { launchApp, newProfile, newWorkspace, stubNative, nativeCalls } from './support/app.mjs';
 import { isWorkspaceUrl, libraryReady, waitFor, waitForOpen } from './support/helpers.mjs';
+import { newHold } from './support/hold.mjs';
 import { waitForNoElectron } from './support/processes.mjs';
 
 const workspacePage = async app => {
@@ -53,6 +54,31 @@ test('a folder that moves away is said, gets no stand-in, and opens again when i
     const back = await workspacePage(app);
     await expect.poll(() => back.evaluate(() => Object.keys(sessionStorage).some(key => key.startsWith('opendoc:text-draft:'))), { timeout: 60_000 }).toBe(true);
   } finally { await app.close(); }
+  expect(await waitForNoElectron(5000)).toEqual([]);
+});
+
+test('a folder that is back while a new workspace is being made does not take its place', async () => {
+  const workspace = await newWorkspace('gone-creating');
+  const made = `${workspace}-made-meanwhile`;
+  const hold = newHold();
+  const app = await launchApp({ profile: await newProfile('gone-creating-profile', { defaultWorkspace: workspace }), args: hold.args, env: hold.env });
+  try {
+    await workspacePage(app);
+    await waitForOpen(workspace);
+    await stubNative(app, { openDialog: { canceled: false, filePaths: [made] } });
+    await rename(workspace, `${workspace}-moved`);
+    const chooser = await picker(app);
+    await expect(chooser.getByText('The workspace folder is no longer there')).toBeVisible();
+    hold.hold('make', made);
+    await chooser.getByRole('button', { name: 'Create new workspace…' }).click();
+    const making = chooser.getByRole('heading', { name: 'Creating your workspace' });
+    await expect(making).toBeVisible();
+    await rename(`${workspace}-moved`, workspace);
+    await new Promise(done => setTimeout(done, 5000)); // it is seen after three seconds at most
+    await expect(making).toBeVisible();
+    hold.let('make');
+    await waitForOpen(made);
+  } finally { hold.let('make'); await app.close(); }
   expect(await waitForNoElectron(5000)).toEqual([]);
 });
 

@@ -8,7 +8,7 @@ let counter = 0;
 
 /**
  * `args` and `env` are for launchApp. hold('copy', part) holds copies from a path that has `part` in it, hold('look', part) looks
- * at one; let('copy') lets go.
+ * at one, hold('make', part) the making of a workspace in one; let('copy') lets go.
  */
 export function newHold() {
   const folder = join(workDir, `held-${process.pid}-${++counter}`);

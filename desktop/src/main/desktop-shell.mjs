@@ -397,6 +397,7 @@ export class DesktopShell {
       current.window.window.webContents.on('did-finish-load', () => this.#deliverPack());
       // The page that comes (a reload, the crash screen) offers its own commands, or none.
       current.window.window.webContents.on('did-start-navigation', details => { if (details.isMainFrame && !details.isSameDocument) this.#setCommands(current, []); });
+      current.window.window.webContents.on('render-process-gone', (_event, details) => void this.#pageGone(current, details.reason));
       await this.#load(current);
       // The offer of the AI apps, the notes and the updater's dialogs below belong to this window: it is on screen first.
       await whenShown(current.window.window);
@@ -427,10 +428,11 @@ export class DesktopShell {
     }
   }
 
-  async #load(current) {
+  /** `address`: the page of the workspace to come back to; its first page when there is none. */
+  async #load(current, address = `${serviceOrigin}/`) {
     const window = current.window?.window;
     if (!window || window.isDestroyed()) return;
-    try { await window.loadURL(`${serviceOrigin}/`); } catch (error) { console.error('Could not load the workspace window:', error.message); }
+    try { await window.loadURL(address); } catch (error) { console.error('Could not load the workspace window:', error.message); }
     if (!window.isDestroyed()) window.webContents.navigationHistory.clear(); // A mouse's Back button must not lead to the app's page that was here before.
   }
 
@@ -482,16 +484,39 @@ export class DesktopShell {
     if (this.current === current) this.#toPage(current, 'opendoc:host-state', state);
   }
 
-  async #showCrash(current, reason) {
+  async #showCrash(current, reason, { page = false } = {}) {
     if (this.current !== current) return;
     current.crashed = reason;
+    current.pageCrashed = page; // the service still runs then, and "Try again" only loads the page
     const window = current.window?.window;
     if (window && !window.isDestroyed()) await window.loadURL(shellPageUrl('crash.html')).catch(() => {});
   }
 
+  /** The workspace page's process died: load the page again, once. A second death within a minute is said on the crash screen. */
+  async #pageGone(current, reason) {
+    if (reason === 'clean-exit') return;
+    // Not for a window that is closing. After "Stay" it is loaded again like any other.
+    if (await current.window.asking || this.current !== current || this.stopped || current.window.window.isDestroyed()) return;
+    const again = Date.now() - (current.pageDied ?? -Infinity) < 60_000;
+    current.pageDied = Date.now();
+    console.error(`The workspace page stopped (${reason}).`);
+    if (again) await this.#showCrash(current, 'The page that shows your documents stopped twice within a minute. “Try again” loads it once more, with the edits you had not saved.', { page: true });
+    else {
+      const address = current.window.window.webContents.getURL(); // the document that was open, when it was one
+      await this.#reload(current, originOf(address) === serviceOrigin ? address : undefined);
+    }
+  }
+
+  /** The workspace page again after its process died: unsaved edits its storage may have lost come back from the copy on disk. */
+  async #reload(current, address) {
+    await current.window.drafts?.load();
+    await this.#load(current, address);
+  }
+
   /** The user closed the workspace window. The app has one window, so it quits (will-quit stops the service). */
   #windowClosed(current) {
-    if (this.current === current && !this.switching) app.quit();
+    // Not once the app is shutting down: a second quit would end it before the service is stopped.
+    if (this.current === current && !this.switching && !this.stopped) app.quit();
   }
 
   /**
@@ -982,6 +1007,12 @@ export class DesktopShell {
     handle('retry', async () => {
       const current = this.current;
       if (!current) return { ok: false, message: 'No workspace is open.' };
+      if (current.pageCrashed) {
+        current.crashed = null;
+        current.pageCrashed = false;
+        await this.#reload(current);
+        return { ok: true };
+      }
       try {
         await current.supervisor.restart(); // Its replacement loads the workspace again (onReplaced above).
         return { ok: true };

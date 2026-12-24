@@ -200,6 +200,8 @@ If you open a folder synced from another device (it has a `package.json` pinning
 - **File > Close Workspace** (Ctrl+Shift+W, Cmd+Shift+W on macOS) closes the workspace and keeps the app open on "Choose a workspace", with the closed one selected, so Enter opens it again. The next start shows that screen too. Agents keep using the same default workspace.
 - Closing the window quits the app. The next start opens the workspace again.
 - Closing the workspace, closing the window or quitting while the page holds an unsaved text draft asks Leave or Stay. Stay keeps the window, the service and the draft.
+- A window whose page no longer answers (it hangs, or it has stopped) closes after about five seconds without the question, so closing and quitting always work. Unsaved drafts are not removed: they are back when the workspace is next opened.
+- If the page of a workspace stops by itself, the app loads it again, with the unsaved drafts. When it stops a second time within a minute, the screen **OpenDoc stopped** says so, and **Try again** loads it once more.
 - A log out, a crash or a power cut ends the window with no question. A copy of the unsaved drafts is kept in the data folder, and they are back when the workspace is next opened. A save, a discard or Leave removes the copy. Text you were still typing into a field at that instant can be missing.
 
 ## Settings

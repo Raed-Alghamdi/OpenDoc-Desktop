@@ -110,6 +110,7 @@ function confirmLeaveNow(window) {
   return dialog.showMessageBoxSync(window, leaveOptions) === 0;
 }
 
+const answerMs = 5000; // how long the page may take to say whether it has unsaved edits, before it counts as not answering
 const draftsScript = "(() => { try { return Object.keys(sessionStorage).some(key => key.startsWith('opendoc:text-draft:')); } catch { return false; } })()";
 
 /**
@@ -165,17 +166,30 @@ export class WorkspaceWindow {
     void saveWindowState(this.stateFile, { x, y, width, height, maximized: window.isMaximized() }).catch(() => {});
   }
 
+  /** True or false; null when the page does not answer, as one that hangs or has died does not. */
   async hasUnsavedDrafts() {
     const window = this.window;
     if (!window || window.isDestroyed()) return false;
-    try { return await window.webContents.executeJavaScript(draftsScript) === true; } catch { return false; }
+    let timer;
+    const silence = new Promise(accept => { timer = setTimeout(accept, answerMs, null); });
+    try { return await Promise.race([window.webContents.executeJavaScript(draftsScript).then(answer => answer === true), silence]); }
+    catch { return false; }
+    finally { clearTimeout(timer); }
   }
 
   /** Ask if needed, then close the window. Resolves true when the window closed, false when the user stayed. */
   requestClose() {
     if (this.asking) return this.asking;
     const pending = (async () => {
-      if (await this.hasUnsavedDrafts()) {
+      const unsaved = await this.hasUnsavedDrafts();
+      if (unsaved === null) {
+        // Such a page answers neither a question nor close(), so the window goes. The copy of its unsaved edits on disk
+        // stays (drafts.mjs), and they are back when the workspace is next opened.
+        this.#remember();
+        if (!this.window.isDestroyed()) this.window.destroy();
+        return true;
+      }
+      if (unsaved) {
         if (!(await confirmLeave(this.window))) { forgetRestart(); return false; }
         this.approved = true;
         await this.drafts?.forget();

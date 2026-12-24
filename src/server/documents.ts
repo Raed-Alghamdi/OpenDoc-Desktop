@@ -166,6 +166,7 @@ export async function duplicateDocument(root: string, id: string, title: string,
       try { await rename(staging, resolve(root, 'documents', copyId)); }
       catch (error) { delete manifest.assignments[copyId]; delete manifest.names[copyId]; if (manifest.formats) delete manifest.formats[copyId]; await save(); throw error; }
       await forgetDocumentTags(root, copyId).catch(() => {});
+      await new ExportStore(root).setAside(copyId, randomUUID()).catch(() => {});
       await restoreTags(root, copyId, { tags: (await documentTags(root, id)).tags, version: 2 });
       return { id: copyId, projectId: project.id, name };
     } finally { await rm(staging, { recursive: true, force: true }); }

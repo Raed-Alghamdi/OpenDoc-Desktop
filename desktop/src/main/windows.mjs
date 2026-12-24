@@ -32,6 +32,12 @@ export function whenShown(window, limitMs = 2000) {
   });
 }
 
+/** The page's title ends in the product's name, as a browser tab needs it: the window says it once. */
+export function windowTitle(title) {
+  const page = String(title ?? '').replace(/(^| · )OpenDoc$/, '');
+  return page && page !== displayName ? `${page} · ${displayName}` : displayName;
+}
+
 /** Open windows take the new background when the theme changes, whether the app's choice or the system's changed. */
 export function followTheme() {
   nativeTheme.on('updated', () => { for (const window of BrowserWindow.getAllWindows()) window.setBackgroundColor(backgroundFor(nativeTheme)); });
@@ -128,7 +134,7 @@ export class WorkspaceWindow {
     this.window = window;
     if (maximized) window.maximize();
     showHidden(window);
-    window.webContents.on('page-title-updated', (event, title) => { event.preventDefault(); window.setTitle(title && title !== displayName ? `${title} - ${displayName}` : displayName); });
+    window.webContents.on('page-title-updated', (event, title) => { event.preventDefault(); window.setTitle(windowTitle(title)); });
     // Answer the page's own beforeunload prompt (the page registers one only when it could not store a draft):
     // without an answer, Electron ignores close and quit while the page holds one. preventDefault means leave.
     window.webContents.on('will-prevent-unload', event => {

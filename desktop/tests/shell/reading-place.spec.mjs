@@ -168,8 +168,19 @@ test.describe.serial('the reading place', () => {
       await back();
       expect(Math.abs((await place(page)).top - end.top), name).toBeLessThan(2);
     }
-    // It is over with a page number typed there, where the view cannot move any further, and for someone who read elsewhere meanwhile.
     const view = page.locator('.reader-scroll');
+    // In a window that grows, the browser moves the view up before the pages are any wider.
+    for (const [name, above] of [['the very end', 0], ['near the end', 200]]) {
+      await size(640, 480);
+      await view.evaluate((element, by) => { element.scrollTop = element.scrollHeight - element.clientHeight - by; }, above);
+      await frames(page);
+      const { down } = await place(page);
+      await size(1400);
+      const after = await place(page), left = await view.evaluate(element => element.scrollHeight - element.clientHeight - element.scrollTop);
+      expect(after.sheet, name).toBe(30);
+      expect(Math.abs(after.down - down) < 0.03 || (after.down < down && left < 2), `${name}: ${after.down} of the page instead of ${down}, ${left}px above the end`).toBe(true);
+    }
+    // It is over with a page number typed there, where the view cannot move any further, and for someone who read elsewhere meanwhile.
     const scroll = async change => { await view.evaluate((element, by) => { element.scrollTop += by; }, change); await frames(page); };
     for (const [name, move] of [['a page number', () => goTo(30)], ['away and back', async () => { await scroll(-900); await scroll(5000); }]]) {
       await zoom('300%');

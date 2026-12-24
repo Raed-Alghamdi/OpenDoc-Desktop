@@ -17,11 +17,21 @@ interface Place {
   across: number;
 }
 
+/** Where a view stood when it scrolled last, and how tall it was then. */
+const stood = new WeakMap<HTMLElement, { top: number; height: number }>();
+
+/** Where the view stands. Near the end the browser moves a view that grows taller up, before the pages get their new size: then it is where it stood. */
+function stands(view: HTMLElement) {
+  const last = stood.get(view), now = { top: view.scrollTop, height: view.clientHeight };
+  return last && now.height > last.height && now.top < last.top && now.top + now.height >= view.scrollHeight - 2 ? last : now;
+}
+
 function read(view: HTMLElement, fits: boolean): Place | null {
   const sheets = view.querySelectorAll<HTMLElement>('[data-sheet]');
   if (!sheets.length) return null;
-  const box = view.getBoundingClientRect(), at = box.top + line;
-  const end = view.scrollTop > 0 && view.scrollTop + view.clientHeight >= view.scrollHeight - 2;
+  const { top, height } = stands(view);
+  const box = view.getBoundingClientRect(), at = box.top + line + top - view.scrollTop;
+  const end = top > 0 && top + height >= view.scrollHeight - 2;
   // The sheet the page box names: the last one at the end, else the first that reaches below the line.
   let low = end ? sheets.length - 1 : 0, high = sheets.length - 1;
   while (low < high) {
@@ -32,7 +42,7 @@ function read(view: HTMLElement, fits: boolean): Place | null {
   const paper = sheets[low].querySelector('.pdf-page')!.getBoundingClientRect();
   // No higher than the sheet's own label: between two sheets, and at the end, the line can be far above the page named.
   const down = Math.max(at - paper.top, sheets[low].getBoundingClientRect().top - paper.top);
-  return { top: view.scrollTop === 0, sheet: low, part: down > 0 ? Math.min(down, paper.height - 1) / paper.height : 0, above: Math.min(down, 0),
+  return { top: top === 0, sheet: low, part: down > 0 ? Math.min(down, paper.height - 1) / paper.height : 0, above: Math.min(down, 0),
     across: fits ? .5 : (box.left + view.clientWidth / 2 - paper.left) / paper.width };
 }
 
@@ -50,6 +60,7 @@ function putBack(view: HTMLElement, place: Place) {
   view.scrollTop = top;
   if (Math.abs(view.scrollTop - top) > 1 || Math.abs(view.scrollLeft - left) > 1) beyond.set(view, { place, top: view.scrollTop, left: view.scrollLeft });
   else beyond.delete(view);
+  stood.set(view, { top: view.scrollTop, height: view.clientHeight });
 }
 
 /** The place the view could not reach, while it still stands where that left it. The browser moves it only when an end comes nearer. */
@@ -61,10 +72,10 @@ function unreached(view: HTMLElement) {
 }
 
 /** Call it when the view has scrolled: a place it could not reach is over once someone reads elsewhere, also if they come back to that end. */
-export const readerScrolled = (view: HTMLElement) => { if (!unreached(view)) beyond.delete(view); };
+export const readerScrolled = (view: HTMLElement) => { if (!unreached(view)) beyond.delete(view); stood.set(view, stands(view)); };
 
 /** Call it for a move made on purpose, which counts also where the view cannot go any further. */
-export const readerSent = (view: HTMLElement) => { beyond.delete(view); };
+export const readerSent = (view: HTMLElement) => { beyond.delete(view); stood.delete(view); };
 
 /**
  * Keeps the point of the page at the page box's line there when `size`, what the pages' width follows, changes: a chosen
@@ -74,8 +85,8 @@ export const readerSent = (view: HTMLElement) => { beyond.delete(view); };
 export function useReaderPlace(view: RefObject<HTMLElement | null>, size: string | number) {
   const drawn = useRef(size);
   const held = useRef<Place | null>(null);
-  // Read while rendering: the screen still has the old sizes, and every move made until now is in it. Nothing is read
-  // while scrolling or typing.
+  // Read while rendering: the screen still has the old sizes, and every move made until now is in it. While scrolling only
+  // the position is read, and nothing while typing.
   if (size !== drawn.current && view.current) held.current = unreached(view.current) ?? read(view.current, typeof drawn.current === 'number');
   useLayoutEffect(() => {
     drawn.current = size;

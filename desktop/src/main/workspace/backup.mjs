@@ -659,7 +659,7 @@ export async function recoverRestore({ root, dataDir, step = async () => {} }) {
   const contents = journal?.plan ? journalContents(journal) : null;
   if (!contents) throw new BackupError('journal-damaged', `${journalFile(root)} is not a restore journal, so the app cannot undo an interrupted restore. Nothing was changed.`);
   const beforeDirectory = await safetyCopy(root, dataDir, journal);
-  if (!beforeDirectory) throw new BackupError('journal-orphan', `A restore of this workspace was interrupted, and the safety copy of this folder is not among the backups on this device, so it cannot be undone automatically. The journal is ${journalFile(root)}; nothing was changed.`);
+  if (!beforeDirectory) throw new BackupError('journal-orphan', `A restore of this workspace was interrupted, and the safety copy of this folder is not among the backups on this device, so it cannot be undone automatically. If the folder was renamed or moved since, put it back as it was and open it again. The journal is ${journalFile(root)}; nothing was changed.`);
   const later = await rollback({ root, journal: { ...contents, beforeDirectory }, step });
   return { kept: later, message: `A restore of this workspace from the backup ${contents.backup} was interrupted. The app undid it: the workspace is as it was before the restore began.${keptWords(later)}` };
 }

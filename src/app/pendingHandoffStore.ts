@@ -26,6 +26,8 @@ export interface PendingHandoff {
   prompt: string;
   /** Every document ID in the workspace when the prompt was copied; anything else is new. */
   knownIds: string[];
+  /** Known documents deleted since: each leaves `knownIds` once the list is without it, as the agent may use its ID again. */
+  deletedIds?: string[];
   /** The document that answered it, and when that appeared: the agent has started. */
   documentId?: string;
   resolvedAt?: number;
@@ -63,6 +65,12 @@ export function reconcileHandoffs(handoffs: readonly PendingHandoff[], documents
       && (!handoff.documentId || ids.has(handoff.documentId) || !belongsHere(handoff, ids));
     if (!live) changed = true;
     return live;
+  });
+  kept.forEach((handoff, index) => {
+    const gone = handoff.deletedIds?.filter(id => !ids.has(id)) ?? [];
+    if (!gone.length || handoff.documentId || !belongsHere(handoff, ids)) return;
+    kept[index] = { ...handoff, knownIds: handoff.knownIds.filter(id => !gone.includes(id)), deletedIds: handoff.deletedIds!.filter(id => !gone.includes(id)) };
+    changed = true;
   });
   const claimed = new Set(kept.flatMap(handoff => handoff.documentId ? [handoff.documentId] : []));
   const waiting = kept.filter(handoff => !handoff.documentId && belongsHere(handoff, ids)).sort((a, b) => a.copiedAt - b.copiedAt);
@@ -193,6 +201,17 @@ export function markSettled(documentIds: readonly string[], ids: ReadonlySet<str
 /** Work OpenDoc itself adds, such as a duplicate or a restored document, is not the agent's answer. */
 export function ignoreDocument(id: string) {
   const current = pendingHandoffs();
-  if (current.every(item => item.documentId || item.knownIds.includes(id))) return;
-  savePendingHandoffs(current.map(item => item.documentId || item.knownIds.includes(id) ? item : { ...item, knownIds: [...item.knownIds, id] }));
+  const done = (item: PendingHandoff) => item.documentId || (item.knownIds.includes(id) && !item.deletedIds?.includes(id));
+  if (current.every(done)) return;
+  savePendingHandoffs(current.map(item => done(item) ? item : { ...item, knownIds: [...new Set([...item.knownIds, id])], deletedIds: item.deletedIds?.filter(other => other !== id) }));
+}
+
+/**
+ * A document was deleted here. It is only noted: this page, or another tab, may still list it, and would take it for the
+ * agent's answer if its ID were simply no longer known.
+ */
+export function forgetDocument(id: string) {
+  const current = pendingHandoffs();
+  const waits = (item: PendingHandoff) => !item.documentId && item.knownIds.includes(id);
+  if (current.some(waits)) savePendingHandoffs(current.map(item => waits(item) ? { ...item, deletedIds: [...new Set([...item.deletedIds ?? [], id])] } : item));
 }

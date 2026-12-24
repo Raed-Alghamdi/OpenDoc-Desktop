@@ -29,7 +29,7 @@ import { PendingHandoffs } from "./PendingHandoffs";
 import { FirstDocument } from "./FirstDocument";
 import { askForFirstDocument, useFirstDocument } from "./firstDocument";
 import { useWorkNotices } from "./useWorkNotices";
-import { dismissHandoff, filteredHandoffs, ignoreDocument, pendingHandoffs, reconcileHandoffs, recordHandoff, savePendingHandoffs, subscribePendingHandoffs, visibleHandoffs, type HandoffFilters } from "./pendingHandoffStore";
+import { dismissHandoff, filteredHandoffs, forgetDocument, ignoreDocument, pendingHandoffs, reconcileHandoffs, recordHandoff, savePendingHandoffs, subscribePendingHandoffs, visibleHandoffs, type HandoffFilters } from "./pendingHandoffStore";
 import { ProjectDialog, MoveDocumentDialog } from "./ProjectDialogs";
 import { ProjectDocuments, DocumentsBrowser } from "./DocumentsBrowser";
 import { Sidebar } from "./Sidebar";
@@ -438,6 +438,7 @@ function App() {
       setDocuments(previous => previous.map(document => document.id === id ? { ...document, name } : document)); void refresh();
     }} onDeleted={(document, restoreId) => {
       setDocuments(previous => previous.filter(item => item.id !== document.id));
+      forgetDocument(document.id);
       if (current.view === 'document' && current.id === document.id) go(document.projectId ? `project/${document.projectId}` : documentFormat(document) === 'presentation' ? 'presentations' : 'library');
       void refresh();
       notifications.success(`${documentName(document)} deleted`, { label: 'Undo', onClick: async () => {

@@ -23,7 +23,7 @@ test.describe.serial('a whole template by hand', () => {
     const seen = new Set();
     return (await artifact()).textTargets.flatMap(target => {
       const run = target.runs.find(item => item.source && !item.protected);
-      if (!run || seen.has(run.source.bindingId)) return [];
+      if (!run || !/[\p{L}\p{N}]/u.test(run.source.value) || seen.has(run.source.bindingId)) return [];
       seen.add(run.source.bindingId);
       return [{ id: target.id, text: run.source.value, whole: target.text, slide: target.lines[0].page }];
     }).sort((one, other) => one.slide - other.slide);
@@ -45,7 +45,7 @@ test.describe.serial('a whole template by hand', () => {
     await expect(editor()).toHaveCount(0);
   };
   /** Other words of the same length and nearly the same width, so that they fit where the template's did. */
-  const others = text => text.replace(/[a-z]/gi, letter => 'edsbatqnljivwhopgcrfumkyxzEDSBATQNLJIVWHOPGCRFUMKYXZ'['abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'.indexOf(letter)]);
+  const others = text => text.replace(/[a-z\d]/gi, letter => 'edsbatqnljivwhopgcrfumkyxzEDSBATQNLJIVWHOPGCRFUMKYXZ1032547698'['abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'.indexOf(letter)]);
   const shown = (target, words) => expect(place(target)).toHaveAttribute('aria-label', new RegExp(words.replace(/[^\p{L}\p{N}]+/gu, '.*').slice(0, 60)), slow);
   const long = 'Words that somebody pasted here without looking at the room there is for them. '.repeat(12).trim();
 
@@ -84,7 +84,7 @@ test.describe.serial('a whole template by hand', () => {
     await saveAll().click();
     await expect(page.locator('.save-bar')).toContainText('All changes saved', slow);
     const text = await source();
-    for (const value of words) expect(text).toContain(value);
+    for (const value of words) expect(text).toContain(JSON.stringify(value).slice(1, -1));
     // What the PDF was made with, and the texts it was found to have.
     const printed = (await artifact()).textTargets.map(target => target.text).join('\n');
     for (const value of words) expect(printed).toContain(value);

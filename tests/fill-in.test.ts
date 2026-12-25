@@ -67,6 +67,24 @@ test('a template of the user’s own is judged the same way, and so is the Image
   } finally { await f.cleanup(); }
 });
 
+test('picture places are known in the copies that workspaces already have, and in a template of the user’s own that says so', async () => {
+  const f = await catalog();
+  try {
+    const four = ['brand-guidelines', 'company-profile', 'pitch-deck', 'proposal-deck'];
+    for (const id of four) {
+      const starter = resolve(f.root, 'templates', id, 'starter.tsx'), text = await readFile(starter, 'utf8');
+      assert.match(text, /^\/\/ opendoc-picture-places:.*\n/m, id);
+      await writeFile(starter, text.replace(/^\/\/ opendoc-picture-places:.*\n/m, ''));
+    }
+    const own = resolve(f.root, 'templates/executive-brief/starter.tsx');
+    await writeFile(own, `// opendoc-picture-places\n${await readFile(own, 'utf8')}`);
+    const items = await new TemplateCatalog(f.root).list(), found = items.filter(item => item.hand?.picturePlaces);
+    assert.deepEqual(found.map(item => item.id).sort(), [...four, 'executive-brief'].sort());
+    // It says so, and is offered all the same.
+    assert.ok(found.every(item => canFillByHand(item.hand!)));
+  } finally { await f.cleanup(); }
+});
+
 test('a name the ID cannot carry gets the next free ID; a Latin name is left to the service', async () => {
   assert.equal(handDocumentId('Quarterly plan', new Set(['quarterly-plan'])), undefined);
   assert.equal(handDocumentId('Café déjà vu', new Set()), undefined);

@@ -17,12 +17,13 @@ export function PageNumberInput({
   const [typing, setTyping] = useState(false);
   const givingUp = useRef(false);
   const field = useRef<HTMLInputElement>(null);
-  // Whoever types a number means that one, not a digit more of the one shown (115 for 15): until something is typed, or somebody
-  // puts the caret into it, the next digit takes its place. Asked at the digit itself: the pages move on and undo any selection.
-  const untouched = useRef(true);
+  // Whoever types a number means that one, not a digit more of the one shown (115 for 15). So the next digit takes its place,
+  // until something is typed or somebody puts the caret into it, with a second click or an arrow key. Decided at the digit
+  // itself: by then the selection may be gone, because the pages move on.
+  const caret = useRef<"none" | "clicked" | "placed">("none");
   function takePlace(input: HTMLInputElement) {
-    if (untouched.current) input.select();
-    untouched.current = false;
+    if (caret.current !== "placed") input.select();
+    caret.current = "placed";
   }
   useEffect(() => {
     if (!typing) setDraft(page);
@@ -30,7 +31,7 @@ export function PageNumberInput({
   // It stays selected while it follows the page, so that one sees what the next digit does.
   useEffect(() => {
     if (typing) return;
-    untouched.current = true;
+    caret.current = "none";
     // Asked at the last moment: selecting also takes the keyboard, and somebody may have gone on to something else by then.
     const frame = requestAnimationFrame(() => { if (document.activeElement === field.current) field.current?.select(); });
     return () => cancelAnimationFrame(frame);
@@ -67,22 +68,24 @@ export function PageNumberInput({
           setTyping(true);
         }}
         onFocus={(event) => {
-          untouched.current = true;
+          caret.current = "none";
           event.currentTarget.select();
         }}
         onMouseDown={(event) => {
           if (event.button !== 0) return;
-          if (document.activeElement === event.currentTarget) {
-            untouched.current = false;
+          if (caret.current !== "none" && document.activeElement === event.currentTarget) {
+            caret.current = "placed";
             return;
           }
           // Safari drops the selection as the button is let go, so the field takes the keyboard itself and the press ends here.
           event.preventDefault();
           event.currentTarget.focus({ preventScroll: true });
+          event.currentTarget.select();
+          caret.current = "clicked";
         }}
         onKeyDown={(event) => {
           if (/^(\p{Nd}|Backspace|Delete)$/u.test(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey) takePlace(event.currentTarget);
-          if (event.key === "ArrowLeft" || event.key === "ArrowRight") untouched.current = false;
+          if (event.key === "ArrowLeft" || event.key === "ArrowRight") caret.current = "placed";
           if (event.key === "Enter") {
             event.preventDefault();
             commit(draft);

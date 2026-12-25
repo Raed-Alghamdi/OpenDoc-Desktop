@@ -18,7 +18,7 @@ const waitFor = async check => { for (let turn = 0; turn < 500 && !check(); turn
  * @param options.script what the scripted updater does (see FakeUpdater)
  * @param options.answers dialog answers: a number (button index), a function from the dialog options, or a list taken in order
  */
-async function setup({ type = 'deb', config = {}, script = {}, build = 1, version = '0.6.1', answers = 0, packaged = true, allowLoopbackFeed = true, whenNotPresenting } = {}) {
+async function setup({ type = 'deb', config = {}, script = {}, build = 1, version = '0.6.1', answers = 0, packaged = true, allowLoopbackFeed = true, whenNotPresenting, whileClosed } = {}) {
   const folder = await scratch('controller');
   const resources = join(folder, 'resources');
   await mkdir(resources);
@@ -58,6 +58,7 @@ async function setup({ type = 'deb', config = {}, script = {}, build = 1, versio
     onAppImageMoved: async path => { calls.moved.push(path); },
     log: line => log.push(line),
     ...(whenNotPresenting ? { whenNotPresenting } : {}),
+    ...(whileClosed ? { whileClosed } : {}),
   });
   return { controller, config: configFile, log, shown, external, calls, updater, resources };
 }
@@ -408,6 +409,83 @@ test('while the install runs the menu offers no second click, and a second call 
   release();
   await first;
   assert.equal(updater.installs, 1);
+});
+
+test('a package is installed with the workspace closed, and the app restarts after that', async () => {
+  const order = [];
+  const { controller, shown } = await setup({
+    type: 'deb', answers: 1, script: { check: downloadedUpdate(), install: () => { order.push('install'); return { outcome: 'installed' }; } },
+    whileClosed: async install => { order.push('close'); return install(); },
+  });
+  Object.assign(controller, { relaunch: () => order.push('relaunch'), quit: () => order.push('quit') });
+  await controller.start();
+  await settle();
+  await controller.idle();
+  assert.equal((await controller.restartToUpdate()).outcome, 'installed');
+  assert.deepEqual(order, ['close', 'install', 'relaunch', 'quit']);
+  assert.equal(shown.length, 1, 'only the offer');
+});
+
+test('an install that came to nothing is told once the workspace is open again', async () => {
+  for (const [outcome, title] of [['cancelled', 'Update cancelled'], ['failed', 'The update could not be installed'], ['blocked', 'A new version is available: 0.6.1, build 2']]) {
+    let open = false;
+    const { controller, shown } = await setup({
+      type: 'deb', answers: [1, () => { assert.equal(open, true, outcome); return 1; }], script: { check: downloadedUpdate(), install: { outcome, message: 'why' } },
+      whileClosed: async install => { const result = await install(); open = true; return result; },
+    });
+    await controller.start();
+    await settle();
+    await controller.idle();
+    await controller.restartToUpdate();
+    assert.deepEqual(titles(shown).slice(1), [title]);
+    assert.equal(controller.menuState.restartReady, true, outcome);
+  }
+});
+
+test('the user stays: nothing is installed and nothing is said, and the update stays on offer', async () => {
+  const { controller, updater, shown, calls } = await setup({ type: 'deb', answers: 1, script: { check: downloadedUpdate() }, whileClosed: async () => ({ outcome: 'none' }) });
+  await controller.start();
+  await settle();
+  await controller.idle();
+  assert.equal((await controller.restartToUpdate()).outcome, 'none');
+  assert.deepEqual([updater.installs, updater.cleared, calls.relaunch, calls.quit, shown.length], [0, undefined, 0, 0, 1]);
+  assert.equal(controller.menuState.restartReady, true);
+  assert.equal(controller.settingsState.ready.restart, true, 'in Settings too');
+});
+
+test('an app in the middle of something says so, and the update stays on offer', async () => {
+  const { controller, updater, shown } = await setup({ type: 'deb', answers: 1, script: { check: downloadedUpdate() }, whileClosed: async () => ({ outcome: 'busy', message: 'A backup is being restored.' }) });
+  await controller.start();
+  await settle();
+  await controller.idle();
+  await controller.restartToUpdate();
+  assert.deepEqual([shown.at(-1).message, shown.at(-1).detail], ['The update was not installed', 'A backup is being restored. Choose Restart to Update again when that is done.']);
+  assert.equal(updater.installs, 0);
+  assert.equal(controller.menuState.restartReady, true);
+});
+
+test('while an update is installed nothing is checked, and a check that was running neither downloads nor speaks', { timeout: 10_000 }, async () => {
+  let answer;
+  let release;
+  const gate = new Promise(accept => { release = accept; });
+  const { controller, updater, shown } = await setup({ type: 'deb', answers: 1, script: { check: downloadedUpdate(), install: async () => { await gate; return { outcome: 'cancelled' }; } } });
+  await controller.start();
+  await settle();
+  await controller.idle();
+  assert.deepEqual([updater.checks, updater.downloads], [1, 1]);
+  updater.script.check = () => new Promise(accept => { answer = accept; });
+  const checking = controller.checkNow();
+  await waitFor(() => answer);
+  const installing = controller.restartToUpdate();
+  await settle();
+  answer(downloadedUpdate('0.6.1', 3));
+  assert.deepEqual(await checking, { status: 'none' });
+  assert.deepEqual(await controller.check({ manual: false }), { status: 'none' }); // the daily one
+  assert.deepEqual([updater.checks, updater.downloads, shown.length], [2, 1, 1]);
+  release();
+  await installing;
+  assert.deepEqual(titles(shown).slice(1), ['Update cancelled']);
+  assert.equal(controller.menuState.restartReady, true, 'the update that is downloaded is still the one on offer');
 });
 
 // ---------- while a presentation fills the screen ----------

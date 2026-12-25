@@ -1,8 +1,9 @@
 // Hardening applied to every Electron session the app's windows use (the shell's own, and one per workspace).
-import { BrowserWindow, app, dialog, shell } from 'electron';
+import { BrowserWindow, app, shell } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { copyFile, rename, rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
+import { ask } from './ask.mjs';
 import { contentSecurityPolicy, crossOriginMutation, inlineScriptHashes, isIndexPage, isWebLink, originOf, permissionAllowed, requestAllowed } from './policy.mjs';
 import { serveShell } from './shell-pages.mjs';
 import { shellHost, shellScheme } from './identity.mjs';
@@ -29,7 +30,7 @@ const notSaved = {
 
 /** Ask where the copy goes, and ask again for as long as it cannot be written there and the user wants to go on. */
 async function saveCopy(temporary, name, parent) {
-  const show = (method, options) => parent && !parent.isDestroyed() ? dialog[method](parent, options) : dialog[method](options);
+  const show = (method, options) => ask(method, parent, options);
   for (;;) {
     const choice = await show('showSaveDialog', { title: 'Save a copy', defaultPath: join(app.getPath('downloads'), name) });
     if (choice.canceled || !choice.filePath) return;

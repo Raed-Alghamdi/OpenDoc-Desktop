@@ -66,7 +66,7 @@ export async function createOpenDocService({ root, production }) {
         case '/upload-state': return json({ upload });
         case '/busy': for (;;) { /* blocks the host's event loop for good */ }
         case '/change': for (const listener of listeners) listener(); return json({ ok: true });
-        case '/slow': return; // never answers
+        case '/slow': case '/slow/export': case '/slow/exports': return; // never answers
         case '/die': process.exit(3);
         case '/grandchild': { const child = spawn('sleep', ['300'], { stdio: 'ignore' }); return json({ pid: child.pid }); }
         case '/nothing': res.writeHead(204); res.end(); return;
@@ -180,6 +180,24 @@ test('a request the page gives up on is cut off, and the host keeps serving', as
     assert.equal((await get(transport, '/throw')).status, 500); // a service that throws is a 500, not a dead channel
     assert.equal(await transport.ping(), true);
   } finally { await transport.stop(); }
+});
+
+test('it knows while something is exported', async () => {
+  const { transport } = await started();
+  const list = get(transport, '/slow/exports'); // the list of earlier exports
+  const other = get(transport, '/slow', { method: 'POST' });
+  try {
+    assert.equal(transport.exporting, false);
+    for (const path of ['/slow/export', '/slow/exports']) {
+      const controller = new AbortController();
+      const pending = get(transport, path, { method: 'POST', body: '{}', signal: controller.signal });
+      assert.equal(transport.exporting, true, path);
+      controller.abort();
+      await pending;
+      assert.equal(transport.exporting, false, path);
+    }
+  } finally { await transport.stop(); }
+  assert.deepEqual([(await list).status, (await other).status], [503, 503]);
 });
 
 test('when the host dies, what waits fails at once, later requests are 503, and it reports it has exited', async () => {

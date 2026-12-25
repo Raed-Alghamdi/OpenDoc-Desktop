@@ -59,6 +59,8 @@ async function run() {
     shell.secondInstance();
   });
   app.on('window-all-closed', () => { if (!shell.keepAlive) app.quit(); });
+  // A quit while an update is installed waits for the installer, which goes on without the app and needs it to restart (install-flow.mjs).
+  app.on('before-quit', event => { if (shell.install.giveUp({ quit: true })) event.preventDefault(); });
   // The service stops in will-quit, never before-quit: a cancelled quit would leave a window whose calls fail.
   // A second quit waits for the first one, which lets go of the workspace. One that comes much later ends an app that hangs.
   let since = 0;

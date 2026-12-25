@@ -226,7 +226,9 @@ If you open a folder synced from another device (it has a `package.json` pinning
 
 The app checks for a new build only while it is open: once at launch, then once a day. Nothing runs while it is closed. The check carries nothing about you, your documents or your installation.
 
-What such a check has to ask (**Restart to Update**, or a new version to download) waits while a presentation fills the screen, and Enter answers it with **Later** or **Not Now**. When you choose **Check for Updates...** or **Restart to Update** yourself, the answer comes at once. With unsaved text edits you are asked **Leave** or **Stay** before the restart; after **Stay** the app does not restart by itself, and the new version starts the next time you open it.
+What such a check has to ask (**Restart to Update**, or a new version to download) waits while a presentation fills the screen, and Enter answers it with **Later** or **Not Now**. When you choose **Check for Updates...** or **Restart to Update** yourself, the answer comes at once.
+
+With unsaved text edits, **Restart to Update** asks you **Leave** or **Stay**. For a deb, rpm or pacman file it asks before anything is installed: after **Stay** nothing is installed, and the update stays on offer. On macOS the new version is in place by then: after **Stay** the app does not restart by itself, and the new version starts the next time you open it.
 
 The address it asks is this repository's releases, unless `config.json` has an `updateFeed` (https only). A release is an update when its version is higher, or when it is the same version with a higher build number.
 
@@ -236,7 +238,7 @@ What the app does next depends on how it was installed:
 |---|---|---|
 | AUR package | Nothing in the app. Update the system as usual (`yay -Syu`). | The package carries an empty file `resources/update-disabled`, so the in-app updater does not exist and the app makes no update requests. |
 | AppImage | Nothing. | The new file is downloaded in the background (only the changed blocks, when the server allows it) and replaces the AppImage when you quit. The next start is the new build, with no password. The `opendoc` command keeps working. If the app is killed while it replaces itself, the old AppImage stays, and the next check removes the unfinished copy beside it. |
-| deb, rpm, or a pacman file installed by hand | Click **Restart to Update** (a dialog, and a menu item that stays until used), then type your system password. | The package is downloaded in the background, together with the release's signature for it (`<package>.sig`). As root, the installer checks the package against its SHA-512 and its signature against the release key, and installs it only if both hold. |
+| deb, rpm, or a pacman file installed by hand | Click **Restart to Update** (a dialog, and a menu item that stays until used), then type your system password. | The package is downloaded in the background, together with the release's signature for it (`<package>.sig`). **Restart to Update** closes the workspace, because the installer replaces the app's own files, and a small window, **Installing the update**, waits for it. As root, the installer checks the package against its SHA-512 and its signature against the release key, and installs it only if both hold. Then the app restarts and opens the workspace again. |
 | macOS | Click **Restart to Update**. | The app downloads the new build, checks it, replaces itself and restarts. |
 
 ### Things to know for each install
@@ -245,7 +247,10 @@ What the app does next depends on how it was installed:
 - **deb, rpm, pacman file:**
   - Installing a system package needs administrator rights, so the password prompt (polkit `pkexec`) cannot be avoided.
   - A release without a signature for the file is not installed. The app says so, and asks for no password. You can download the file from the release page and install it by hand.
-  - Cancelling the prompt keeps the download and offers it again.
+  - When you cancel the prompt, or the installation fails, the workspace opens again and the update stays on offer.
+  - **Cancel** in the small window does the same as cancelling the prompt, and so does closing it. Once you have given your password the installer cannot be stopped: the app waits for it, also when you quit.
+  - While another program is installing software, some systems wait until it is done. After a minute the small window says that this may be the reason.
+  - While a backup is restored, an export runs or a question of the app waits for your answer, the app says so and installs nothing. Choose **Restart to Update** again when that is done.
 - **macOS:** the app updates itself only when it runs from a writable folder such as Applications and not from a temporary copy. Otherwise a notice offers a button to the release page, and you download the app, drag it to Applications and use Open Anyway again.
 
 ### Rules for every install

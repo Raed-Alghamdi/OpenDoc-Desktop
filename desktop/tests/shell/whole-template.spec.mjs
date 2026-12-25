@@ -46,6 +46,7 @@ test.describe.serial('a whole template by hand', () => {
   };
   /** Other words of the same length and nearly the same width, so that they fit where the template's did. */
   const others = text => text.replace(/[a-z\d]/gi, letter => 'edsbatqnljivwhopgcrfumkyxzEDSBATQNLJIVWHOPGCRFUMKYXZ1032547698'['abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'.indexOf(letter)]);
+  const save = async () => { await saveAll().click(); await expect(page.locator('.save-bar')).toContainText('All changes saved', slow); };
   const shown = (target, words) => expect(place(target)).toHaveAttribute('aria-label', new RegExp(words.replace(/[^\p{L}\p{N}]+/gu, '.*').slice(0, 60)), slow);
   const long = 'Words that somebody pasted here without looking at the room there is for them. '.repeat(12).trim();
 
@@ -81,8 +82,7 @@ test.describe.serial('a whole template by hand', () => {
     await count(all.length);
     await shown(all.at(-1), words.at(-1));
     await expect(misfit()).toHaveCount(0);
-    await saveAll().click();
-    await expect(page.locator('.save-bar')).toContainText('All changes saved', slow);
+    await save();
     const text = await source();
     for (const value of words) expect(text).toContain(JSON.stringify(value).slice(1, -1));
     // What the PDF was made with, and the texts it was found to have.
@@ -102,10 +102,14 @@ test.describe.serial('a whole template by hand', () => {
     await type(later, 'Typed later');
     await shown(later, 'Typed later');
     await expect(misfit().getByText(sentence)).toBeVisible(slow);
+    // Nowhere in the words that agents get, which name containers.
+    await expect(page.getByText(/layout note|container|clipped/)).toHaveCount(0);
 
-    // Refused in the same words, with both changes still there.
+    // Refused in the same words, with both changes still there, and what was typed just before is shown all the same.
+    await type({ ...later, text: 'Typed later' }, 'Typed at once');
     await saveAll().click();
     await expect(misfit().getByText(sentence)).toBeVisible(slow);
+    await shown(later, 'Typed at once');
     await expect(page.getByRole('alert')).toHaveCount(0);
     await count(2);
     expect(await source()).toBe(before);
@@ -119,9 +123,9 @@ test.describe.serial('a whole template by hand', () => {
     await editor().fill('Short again');
     await page.keyboard.press('Escape');
     await expect(misfit()).toHaveCount(0, slow);
-    await saveAll().click();
-    await expect.poll(source, slow).toContain('Short again');
-    expect(await source()).toContain('Typed later');
+    await save();
+    expect(await source()).toContain('Short again');
+    expect(await source()).toContain('Typed at once');
   });
 
   test('Discard asks when there is more than one change, and keeps them unless it is told', async () => {

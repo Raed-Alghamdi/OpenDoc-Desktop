@@ -183,9 +183,9 @@ export function Reader({
   const commentAbort = useRef<AbortController | null>(null);
   const pages = artifact?.pages ?? [];
   const outline = artifact?.outline ?? [];
-  // Only a draft has errors, in the words that agents get: `misfit` says them to whoever typed it.
-  const issues = (artifact?.issues ?? []).filter(issue => issue.severity !== 'error');
-  const glyphs = missingGlyphs(issues);
+  const glyphs = missingGlyphs(artifact?.issues ?? []);
+  // Only a draft has errors. The notes beside them are about the same text then, in words for agents: `misfit` says it instead.
+  const issues = artifact?.issues?.some(issue => issue.severity === 'error') ? [] : artifact?.issues ?? [];
   const contents = navigationMode === "contents" && outline.length > 0;
   const selectedBlock = getBlock(artifact, selected);
   const editorTarget = editing.target(editor?.selection.targetId);

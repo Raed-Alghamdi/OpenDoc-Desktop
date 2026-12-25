@@ -10,7 +10,7 @@ import { documentEntry, renderOnce, validId } from './render';
 import { Conflict } from './comments';
 import { serializeSourceValue, textDigest, validateTextSyntax } from './text-source';
 import type { SourceOverride } from './source-overrides';
-import { draftMisfit, draftRefusal, keepPlaces, MisfitError, type DraftValue } from './misfit';
+import { draftMisfit, keepPlaces, MisfitError, refusal, refusedText, type DraftValue } from './misfit';
 import { folderMade, originOf, readOrigins, trashMade } from './document-made';
 
 type EditInput = TextEditInput | TextEditBatchInput;
@@ -32,8 +32,8 @@ export class TextEditService {
   private records = new Map<string, UndoRecord>();
   private queues = new Map<string, Promise<unknown>>();
   private previews = new Map<string, PreviewRecord>();
-  /** For each document what was typed in the last draft that gave pages, and the text that stopped the drafts since. */
-  private drafts = new Map<string, { shown: DraftValue[]; stopped?: string }>();
+  /** For each document what was typed in the last draft that gave pages, and the text that was found to stop the drafts since. */
+  private drafts = new Map<string, { shown: DraftValue[]; stopped?: DraftValue }>();
   constructor(private root: string) {}
 
   /** Keep folder operations from racing an in-flight Save or Undo. */
@@ -152,7 +152,7 @@ export class TextEditService {
   }
 
   /** Renders the document with the changes. One that does not fit is no failure here: the pages come with a word about it. */
-  private async render(id: string, prepared: Prepared, state: DocumentState) {
+  private async render(id: string, prepared: Prepared, input: EditInput, state: DocumentState) {
     const saved = state.artifact!;
     try {
       const result = await renderOnce(this.root, id, 30_000, prepared.overrides, true);
@@ -161,13 +161,29 @@ export class TextEditService {
       this.drafts.set(id, { shown: prepared.values });
       return { ...result, misfit };
     } catch (error) {
-      const { message } = error as Error, { shown, stopped } = this.drafts.get(id) ?? { shown: [] };
-      // Likely it is still the text that stopped the draft before, or else the last one typed since it gave pages.
-      const likely = ({ bindingId, after }: DraftValue) => bindingId === stopped ? 2 : shown.some(item => item.bindingId === bindingId && item.after === after) ? 0 : 1;
-      const refusal = draftRefusal(saved, message, [...prepared.values].reverse().sort((a, b) => likely(b) - likely(a)));
-      this.drafts.set(id, { shown, stopped: refusal?.value.bindingId });
-      throw refusal ? new MisfitError(refusal.misfit, message) : error;
+      const { message } = error as Error, value = refusedText(saved, message, prepared.values) ?? await this.stoppedBy(id, message, prepared.values, input, state);
+      throw value ? new MisfitError(refusal(saved, message, value), message) : error;
     }
+  }
+
+  /**
+   * The text that keeps a draft from giving pages when the failure names none. It may be about none: a folder that cannot be
+   * written, a file that an agent just broke. So the one that was changed last is only named if the rest can be shown without it.
+   */
+  private async stoppedBy(id: string, message: string, values: DraftValue[], input: EditInput, state: DocumentState) {
+    // In plain words already, and no other text would help.
+    if (/^(?:Rendering timed out|The document does not declare a data parser)/.test(message)) return undefined;
+    const { shown, stopped } = this.drafts.get(id) ?? { shown: [] };
+    const has = (list: DraftValue[], value: DraftValue) => list.some(item => item.bindingId === value.bindingId && item.after === value.after);
+    const known = stopped && values.find(value => has([stopped], value)), last = values.filter(value => !has(shown, value)).at(-1);
+    if (known || !last) return known;
+    const rest = 'edits' in input ? input.edits.filter(edit => !state.artifact!.textTargets!.find(target => target.id === edit.targetId)?.runs.some(run => run.source?.bindingId === last.bindingId)) : [];
+    try {
+      const { directory } = await renderOnce(this.root, id, 30_000, rest.length ? (await this.prepare(id, { ...input, edits: rest }, state)).overrides : undefined, true);
+      await rm(directory, { recursive: true, force: true });
+    } catch { return undefined; }
+    this.drafts.set(id, { shown, stopped: last });
+    return last;
   }
 
   /** Stage everything before replacement; rollback only bytes written by this operation. */
@@ -223,7 +239,7 @@ export class TextEditService {
     return this.serialize(id, async () => {
       signal?.throwIfAborted();
       const prepared = await this.prepare(id, input, state);
-      const result = await this.render(id, prepared, state);
+      const result = await this.render(id, prepared, input, state);
       try {
         await this.verifySources(prepared, input, state, id);
         const key = randomUUID();
@@ -262,7 +278,7 @@ export class TextEditService {
       const prepared = await this.prepare(id, input, state);
       // Said here, in words about saving: the validation render would be the first to run into it.
       for (const file of prepared.files) await access(dirname(file.path), constants.W_OK).catch(error => { throw unwritable(error) ? notSaved() : error; });
-      const result = await this.render(id, prepared, state);
+      const result = await this.render(id, prepared, input, state);
       await rm(result.directory, { recursive: true, force: true });
       if (result.misfit) throw new MisfitError(result.misfit);
       await this.verifySources(prepared, input, state, id);

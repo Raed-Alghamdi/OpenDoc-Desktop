@@ -655,6 +655,12 @@ export function Reader({
   function askDiscard() {
     if (editing.count > 1) setDiscarding(true); else discardChanges();
   }
+  /** Back on Discard, or on the pages once that has gone: asked for those, the dialog would give the keyboard to the first text in them. */
+  function afterDiscard() {
+    if (editing.count) return true;
+    queueMicrotask(() => scroll.current?.focus({ preventScroll: true }));
+    return false;
+  }
   // Saved meanwhile (Ctrl+S), or gone: there is nothing left to ask.
   useEffect(() => { if (editPending || !editing.count) setDiscarding(false); }, [editPending, editing.count]);
   useEffect(() => {
@@ -1120,7 +1126,7 @@ export function Reader({
         </form>}
       </section>}
       {present.dialog}
-      <DiscardQuestion open={discarding} count={editing.count} onClose={() => setDiscarding(false)} onDiscard={discardChanges} finalFocus={() => editing.count ? null : scroll.current} />
+      <DiscardQuestion open={discarding} count={editing.count} onClose={() => setDiscarding(false)} onDiscard={discardChanges} finalFocus={afterDiscard} />
       <p className="sr-only" role="status">{showSaveBar ? saveBarStatus(saveState) : ''}</p>
       <p className="sr-only" role="status">{selectedCount > 1 ? `${selectedCount} components selected` : selectedCount === 1 ? (selectedPhrase ? 'Phrase selected' : '1 component selected') : ''}</p>
       {(showSelectionBar || showSaveBar || showNotice || showContextNotice) && <div className="reader-bars" ref={bars}>

@@ -50,8 +50,9 @@ function tooLong(issue: ReviewIssue, errors: ReviewIssue[], changed: TextTarget[
 
   // Not so for a text that a header runs into, or for what is left of a lost one: those are out of place and stick out of nothing.
   if (sticksOut(bounds) > 0) {
-    const own = most(line ? [line] : changed.filter(target => begins(target, bounds) && stands(target)));
     const same = errors.filter(item => item.page === issue.page && isDeepStrictEqual(placeOf(item), place));
+    // All the boxes that are out of there, and not only this one: in a row each is as high as the highest.
+    const own = most(line ? [line] : changed.filter(target => same.some(item => item.bounds && begins(target, item.bounds)) && stands(target)));
     const all = [...same.flatMap(item => item.bounds ?? []), ...(draft.textTargets ?? []).filter(target => same.some(item => item.blockId === target.blockId)).flatMap(onPage)];
     if (own && own.by >= Math.max(...all.map(sticksOut)) - tolerance) return own.target;
   }

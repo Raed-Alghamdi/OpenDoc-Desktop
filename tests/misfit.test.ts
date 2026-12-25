@@ -106,15 +106,16 @@ test('a text that would fit by itself is not blamed for a smaller one that would
 
 test('a text that another one ran over is not blamed for it, and does not hide that one', async () => {
   // Rows of a fixed height, and one with a longer text than the rest of the slide is laid out again from its top, over the others.
-  const row = (id: string, title: string, detail: string) => `<View style={{height:90,overflow:'hidden',flexDirection:'row',paddingTop:14}}><View style={{width:260,paddingRight:20}}><Paragraph id="${id}-title" style={{fontSize:18}}>${title}</Paragraph></View><View style={{flex:1}}><Paragraph id="${id}-detail" style={{fontSize:16}}>${detail}</Paragraph></View></View>`;
+  const row = (id: string, title: string, detail: string) => `<View style={{height:90,overflow:'hidden',flexDirection:'row',paddingTop:8}}><View style={{width:260,paddingRight:20}}><Paragraph id="${id}-title" style={{fontSize:18}}>${title}</Paragraph></View><View style={{flex:1}}><Paragraph id="${id}-detail" style={{fontSize:16}}>${detail}</Paragraph></View></View>`;
   const draft = await draftOf(deck(`<View style={{position:'absolute',left:40,top:196,width:880,height:282,overflow:'hidden'}}>${row('a', 'First row', 'First detail')}${row('b', 'Second row', 'Second detail')}${row('c', 'Third row', 'Third detail')}</View>`), 'presentation');
   const mild = 'A row whose title takes two lines', far = 'Words that somebody pasted here without looking at the room. '.repeat(6).trim();
   const one = '“Words that somebody pasted here without…” does not fit its place on slide 1. Shorten it, then save.';
   try {
     assert.equal(await draft.says({ 'Second row': mild }), undefined);
-    for (const changes of [{ 'Second row': mild, 'Third row': far }, { 'Third row': far, 'Third detail': mild }] as Record<string, string>[]) {
+    // In the last one nothing is run over, but the cells of a row are all as high as the highest, also the one that got two lines.
+    for (const [text, changes] of [['Third row', { 'Second row': mild, 'Third row': far }], ['Third row', { 'Third row': far, 'Third detail': mild }], ['Second detail', { 'Second row': mild, 'Second detail': far.slice(0, 300) }]] as [string, Record<string, string>][]) {
       const { misfit } = await draft.preview(changes);
-      assert.deepEqual([misfit?.targetId, misfit?.message], [draft.target('Third row').id, one]);
+      assert.deepEqual([misfit?.targetId, misfit?.message], [draft.target(text).id, one]);
     }
     // The first runs over the place of the second, which is too long as well.
     assert.match((await draft.says({ 'First row': far, 'Second row': far.slice(0, 180) }))!, /^2 texts do not fit their places\. /);
@@ -162,8 +163,16 @@ export default function Proof(){return <Document title={meta.title}><Pages title
   try {
     await assert.rejects(draft.preview({ 'A note': 'Another note' }), plain(/^The document does not declare a data parser .+ Ask your agent to change it\.$/));
     // An agent has just broken a file of the document, and nobody has noticed yet.
-    await writeFile(resolve(draft.f.root, 'documents/proof/words.ts'), 'export const words = ;');
-    for (const send of [draft.preview, draft.save]) await assert.rejects(send({ 'First claim': 'Other claim' }), plain(/words\.ts/));
+    const words = resolve(draft.f.root, 'documents/proof/words.ts'), change = { 'First claim': 'Other claim' };
+    await writeFile(words, 'export const words = ;');
+    for (const send of [draft.preview, draft.save]) await assert.rejects(send(change), plain(/words\.ts/));
+    // The system stopped the worker, and the same draft is fine a moment later.
+    await writeFile(words, "import { existsSync, rmSync } from 'node:fs'; if (existsSync('stop')) { rmSync('stop'); process.exit(1); } export const words = 'Words from a file';");
+    for (const send of [draft.preview, draft.save]) {
+      await writeFile(resolve(draft.f.root, 'stop'), '');
+      await assert.rejects(send(change), plain(/^Render worker exited unexpectedly/));
+    }
+    assert.equal(await draft.says(change), undefined);
   } finally { await draft.cleanup(); }
 });
 

@@ -161,16 +161,17 @@ export class TextEditService {
       this.drafts.set(id, { shown: prepared.values });
       return { ...result, misfit };
     } catch (error) {
-      const { message } = error as Error, value = refusedText(saved, message, prepared.values) ?? await this.stoppedBy(id, message, prepared.values, input, state);
+      const { message } = error as Error, value = refusedText(saved, message, prepared.values) ?? await this.stoppedBy(id, message, prepared, input, state);
       throw value ? new MisfitError(refusal(saved, message, value), message) : error;
     }
   }
 
   /**
    * The text that keeps a draft from giving pages when the failure names none. It may be about none: a folder that cannot be
-   * written, a file that an agent just broke. So the one that was changed last is only named if the rest can be shown without it.
+   * written, a file that an agent just broke, a worker that was stopped. So the one that was changed last is only named if the
+   * rest can be shown without it, and still not with it.
    */
-  private async stoppedBy(id: string, message: string, values: DraftValue[], input: EditInput, state: DocumentState) {
+  private async stoppedBy(id: string, message: string, { values, overrides }: Prepared, input: EditInput, state: DocumentState) {
     // In plain words already, and no other text would help.
     if (/^(?:Rendering timed out|The document does not declare a data parser)/.test(message)) return undefined;
     const { shown, stopped } = this.drafts.get(id) ?? { shown: [] };
@@ -178,10 +179,9 @@ export class TextEditService {
     const known = stopped && values.find(value => has([stopped], value)), last = values.filter(value => !has(shown, value)).at(-1);
     if (known || !last) return known;
     const rest = 'edits' in input ? input.edits.filter(edit => !state.artifact!.textTargets!.find(target => target.id === edit.targetId)?.runs.some(run => run.source?.bindingId === last.bindingId)) : [];
-    try {
-      const { directory } = await renderOnce(this.root, id, 30_000, rest.length ? (await this.prepare(id, { ...input, edits: rest }, state)).overrides : undefined, true);
-      await rm(directory, { recursive: true, force: true });
-    } catch { return undefined; }
+    const render = async (overrides?: SourceOverride[]) => rm((await renderOnce(this.root, id, 30_000, overrides, true)).directory, { recursive: true, force: true });
+    try { await render(rest.length ? (await this.prepare(id, { ...input, edits: rest }, state)).overrides : undefined); } catch { return undefined; }
+    if (await render(overrides).then(() => true, () => false)) return undefined;
     this.drafts.set(id, { shown, stopped: last });
     return last;
   }

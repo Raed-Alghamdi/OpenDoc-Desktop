@@ -17,7 +17,7 @@ This page is for people who build, test and release the app, and for people who 
 
 ## Layout
 
-- `src/main/`: the Electron main process (the shell). `src/main/workspace/` holds the workspace link, the version table, the upgrade with its backups, restoring one, and the AppImage's runtime copy; `src/main/restore-flow.mjs` is Restore… in Workspace Backups.
+- `src/main/`: the Electron main process (the shell). `src/main/workspace/` holds the workspace link, the version table, the upgrade with its backups, restoring one, and the AppImage's runtime copy; `src/main/restore-flow.mjs` is Restore… in Workspace Backups, and `src/main/install-flow.mjs` closes the workspace while a package is installed.
 - `src/host/`: the service host, the code that runs in the child process beside the OpenDoc service and carries requests over its IPC channel (no port), and the watchdog that ends it when the app is gone.
 - `src/preload/`: the preload script. It gives the app's own pages their calls to the main process, and the workspace page its bridge functions (`onChange`, `onHostState`, `onImportPack`, `showInFolder`, `printFile`, `openSettings` and others).
 - `src/renderer/`: the app's own pages (workspace picker, a workspace being opened, crash screen, upgrade progress and result, the backups list, AI apps, Settings). `src/main/settings.mjs` reads and changes what the Settings window shows, `settings-window.mjs` carries its calls.
@@ -454,7 +454,7 @@ A journal found at the next open of the workspace, or on the backups page, is ac
 ### Window behaviour
 
 - Closing the window (or quitting) while the page holds an unsaved text draft (a `sessionStorage` key starting `opendoc:text-draft:`) asks Leave or Stay. Stay keeps the window, the service and the draft.
-- The page's own `beforeunload` prompt (registered only when a draft could not be stored) is answered with the same question. Without an answer, Electron would ignore every close and quit.
+- The page's own `beforeunload` prompt (registered only when a draft could not be stored) is answered with the same question, and the app waits for the answer however long it takes. Without an answer, Electron would ignore every close and quit. A page that hangs as it closes loses its window after five seconds, as one that does not say whether it has unsaved edits does.
 - "Show in folder" goes through the bridge's `showInFolder`, which selects the file. The service's own reveal route, which the browser edition uses, still starts a file manager from the host (`xdg-open`; `open -R` on macOS). The service removes `ELECTRON_RUN_AS_NODE` from the environment of programs it starts for the user (`externalEnv()`, `src/server/external-env.ts`); `workspace-flow.spec.mjs` checks that a stub `xdg-open` does not see it.
 - The window title is the page title followed by `OpenDoc Desktop`, the name the app shows people in titles, About, the menus and its messages (`displayName` in `identity.mjs`). Files, folders, the process and the package keep `opendoc-desktop` (`appName`). On macOS the app menu's title comes from the bundle's name, which is still `opendoc-desktop`.
 - The window cannot be made smaller than 640 by 480, the same floor a saved size is restored with.
@@ -521,7 +521,17 @@ Nothing is unlinked first and the new AppImage is never run. On any failure the 
 The file keeps its name (it has no version in it), so `~/.local/bin/opendoc` keeps working; if a build ever renames it, the shim is pointed at the new path.
 ##### deb, rpm, pacman
 
-The file is downloaded in the background and "Restart to Update" is offered (a dialog, and a menu item that stays until used). It runs one asynchronous `pkexec` call, so the window never freezes behind the password prompt.
+The file is downloaded in the background and "Restart to Update" is offered (a dialog, and a menu item that stays until used).
+
+**The workspace is closed first** (`src/main/install-flow.mjs`). The package manager replaces the app's files one after the other, which takes ten seconds or more, and a worker of the service that starts meanwhile is half old and half new and crashes. So "Restart to Update" goes in this order:
+
+1. What cannot be interrupted: a workspace that is being opened, created or closed, a restore, an export, an open question of the app. The app names it, installs nothing, and the offer stays. The offer itself is no such question: "Restart to Update" in the menu or in Settings while it waits closes it and is the answer to it.
+2. Letting go of the workspace, as for another one: unsaved edits are asked about, the window closes and the service stops. After **Stay** nothing is installed, and nothing is said. From the click on no workspace, picker or restore starts, because it would run beside the installer, and the menu has Quit and nothing else.
+3. The status window, "Installing the update", is the only one from here on.
+4. One asynchronous `pkexec` call, so that window never freezes behind the password prompt.
+5. Installed: the app restarts. Cancelled or failed: the workspace opens again as it was (the picker, if none was open), and then the app says what happened. For that the app keeps the page's address and its session storage in memory while the window is closed, so the same document is open, and unsaved edits, also after **Leave**, and a comment that was not sent are there. Only what the page could not store is lost.
+
+Until the password is given, `pkexec` belongs to the user, and Cancel in that window, closing it or a quit ends it with a signal. From then on it is root's and the system refuses the signal: Cancel is gone, and a quit waits for the installer. Then the app restarts if the update was installed, and ends if it was not. A package manager can wait for another one that is running, for as long as that takes and without a word, so after a minute the window says that this may be the reason.
 
 **The signature file.** Once electron-updater has downloaded and checked the package, the app fetches `<the package's own address>.sig` under the same rules as the package (https only, a loopback feed only in a test build, the guarded redirects). It checks that the file is 64 bytes and stores it beside the download as `<package>.ed25519.sig` (not `<package>.sig`, which `pacman -U` would take for a PGP signature if the file is installed by hand).
 

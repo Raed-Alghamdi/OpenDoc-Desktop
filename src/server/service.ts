@@ -43,7 +43,7 @@ import { coverImage } from './covers';
 
 import { readAssetHead as selectedAssetHead, readAssetRevision as selectedAssetRevision } from '../assets/files';
 import type { SelectedAsset } from '../shared/assets';
-import { applicationRoot } from '../runtime/paths';
+import { applicationRoot, managedRuntime } from '../runtime/paths';
 import { ignoredByWatcher, readyWatcher } from './watch';
 import { HistoryError, HistoryRecorder, HistoryStore } from './history';
 import { blockHistory, compareVersion, restoreVersion, RestoreRefusal } from './history-restore';
@@ -546,7 +546,8 @@ export async function prepareOpenDocService(options: { root: string; production:
   }
   /** Watches the workspace and the app's own source. Each call is a separate watcher; the caller closes the one it replaces. */
   function openWatcher() {
-    const next = watch([...new Set([root, resolve(applicationRoot, 'src'), resolve(applicationRoot, 'package.json'), resolve(applicationRoot, 'pnpm-lock.yaml'), resolve(applicationRoot, 'tsconfig.workspace.json')])], { ignoreInitial: true, ignored: path => ignoredByWatcher(applicationRoot, root, path) });
+    // The files of an installed desktop app change only while an update replaces them, and a document drawn from them then fails.
+    const next = watch(managedRuntime() ? root : [...new Set([root, resolve(applicationRoot, 'src'), resolve(applicationRoot, 'package.json'), resolve(applicationRoot, 'pnpm-lock.yaml'), resolve(applicationRoot, 'tsconfig.workspace.json')])], { ignoreInitial: true, ignored: path => ignoredByWatcher(applicationRoot, root, path) });
     next.on('all', onSource);
     return next;
   }

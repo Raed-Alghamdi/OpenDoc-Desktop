@@ -207,6 +207,8 @@ export async function startTransport({ root, location, logFile, startupTimeout =
     pid: child.pid,
     exited,
     get running() { return !ended; },
+    /** True while a document or a design pack is being exported: the page is waiting for its file. */
+    get exporting() { return [...pending.values()].some(request => request.exporting); },
     /** Answer one request of the window's origin. Never throws: a failure is a Response. */
     async handle(request) {
       if (ended) return new Response('The OpenDoc service is not running.', { status: 503 });
@@ -246,6 +248,7 @@ export async function startTransport({ root, location, logFile, startupTimeout =
           accept(new Response(code === 503 ? 'The OpenDoc service is not running.' : code === 502 ? 'The OpenDoc service sent an answer the app could not use.' : 'The OpenDoc service failed to answer.', { status: code }));
         };
         pending.set(id, {
+          exporting: request.method === 'POST' && /\/exports?$/.test(url.pathname),
           fail,
           message(message) {
             try {

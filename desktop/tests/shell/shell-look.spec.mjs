@@ -26,7 +26,7 @@ const fake = {
   recent: [{ name: arabic, path: long, exists: true }, { name: 'Reports', path: '/home/someone/Reports', exists: true }, { name: 'تقارير 2026 Annual', path: `/media/disk/${arabic}/تقارير 2026 Annual`, exists: false }],
   'pending-pack': null,
   'crash-info': { workspace: long, reason: '' },
-  'status-info': { title: `Upgrading ${arabic}`, text: 'Copying the workspace to a backup (1,240 of 3,900 files)…' },
+  'status-info': { title: `Upgrading ${arabic}`, lede: 'Please wait. Your documents are backed up first, then checked with the new version.', text: 'Copying the workspace to a backup (1,240 of 3,900 files)…' },
   'result-info': { failures: [{ label: `Document ${arabic}`, message: 'تعذر عرض الصفحة 3: the table does not fit on one page.' }, { label: 'Document quarterly-review', message: `Could not read ${long}/documents/quarterly-review/index.tsx` }], to: '0.7.0', backup: { directory: `${long}/.local/share/opendoc-desktop/backups/upgrade-${arabic}-2026-12-24` }, canOpen: true },
   backups: { notices: [`${arabic}: a restore that was interrupted was undone.`], rows: [
     { name: `upgrade-${arabic}-20261224-101500`, source: long, time: '2026-12-24T07:15:00Z', dateText: '24 December at 10:15', kind: 'upgrade', title: 'Before an upgrade to OpenDoc 0.7', versionText: 'OpenDoc 0.6', sizeText: '12.4 MB, 310 files', folder: 'gone', problem: null },
@@ -199,6 +199,26 @@ test.describe.serial('the app\'s own windows', () => {
       await shoot(page, 'ai-apps-other-light-normal');
     });
   }
+
+  test('the window that waits for an installer: its words stay where they are, whatever it says', async () => {
+    const answer = info => app.evaluate(({ ipcMain }, value) => { ipcMain.removeHandler('shell:status-info'); ipcMain.handle('shell:status-info', () => value); }, info);
+    const places = () => Promise.all(['#title', '#text'].map(async words => (await page.locator(words).boundingBox()).y));
+    const asks = { title: 'Installing the update', lede: 'OpenDoc Desktop restarts by itself when it is done.', text: 'Enter your password when your system asks for it.', cancel: true };
+    await resize(app, 520, 300);
+    await answer(asks);
+    await show(app, page, 'status', '#cancel');
+    const before = await places();
+    for (const next of [
+      { text: 'This can take a minute.' }, { text: 'Still installing. It may be waiting for another installation.' },
+      { lede: null, text: 'Cancelling…' }, { title: 'The update was not installed', lede: null, text: 'Opening the workspace…' },
+    ]) {
+      await answer({ ...asks, cancel: false, ...next });
+      await expect(page.locator('#text')).toHaveText(next.text);
+      await expect(page.locator('#lede')).toBeVisible({ visible: !('lede' in next) });
+      expect(await places(), next.text).toEqual(before);
+    }
+    await answer(fake['status-info']);
+  });
 
   test('Arabic names and paths take their own direction, and a path reads left to right', async () => {
     await show(app, page, 'picker', 'ul.recent li');

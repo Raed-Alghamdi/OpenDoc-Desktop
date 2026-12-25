@@ -31,6 +31,21 @@ test('a draft is written, comes back once at the next start, and goes when the p
   await rm(dataDir, { recursive: true });
 });
 
+test('what the page held a moment ago comes back as it was, not the copy on disk, which has the drafts alone', async () => {
+  const { dataDir, page, keeper } = await world();
+  page.entries = [draft];
+  await keeper().keep();
+  const held = [[draft[0], '{"version":1,"later":true}'], ['opendoc:comment-drafts:report', '{"title":"Shorter"}']];
+  const next = keeper();
+  await next.load([...held]);
+  assert.deepEqual(next.take(), held);
+  // A page that held nothing, as the crash screen: the copy.
+  const other = keeper();
+  await other.load([]);
+  assert.deepEqual(other.take(), [draft]);
+  await rm(dataDir, { recursive: true });
+});
+
 test('changes that arrive while one is written are written after it; a page that cannot be read changes nothing', async () => {
   const { dataDir, page, keeper, file } = await world();
   const one = keeper();

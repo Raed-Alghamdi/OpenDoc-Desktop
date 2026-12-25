@@ -1,14 +1,17 @@
-// A deb, rpm or pacman install end to end in the real app: the update downloads in the background, "Restart to Update" runs
-// one pkexec call (a fake one on PATH, with fake package tools), a cancelled prompt keeps the download and the app keeps running, a
-// corrupted download is refused, and the window stays alive while the password prompt is open. Also "what changed", shown once.
+// A deb, rpm or pacman install end to end in the real app: the update downloads in the background, "Restart to Update" closes the
+// workspace and runs one pkexec call (a fake one on PATH, with fake package tools), and the app restarts. While that runs there is one
+// small window and nothing else of the app. A cancelled prompt brings the workspace back and keeps the download, a corrupted download is
+// refused. Also "what changed", shown once.
 import { expect, test } from '@playwright/test';
-import { chmod, readFile, readdir, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createBackup } from '../../../src/main/workspace/backup.mjs';
-import { newWorkspace, readConfig } from '../support/app.mjs';
-import { libraryReady, waitFor } from '../support/helpers.mjs';
+import { newWorkspace, readConfig, spawnApp } from '../support/app.mjs';
+import { hostPid, libraryReady, slow, waitFor, waitForExit } from '../support/helpers.mjs';
 import { newHold } from '../support/hold.mjs';
-import { workDir } from '../support/paths.mjs';
+import { unpackedDir, workDir } from '../support/paths.mjs';
+import { commandLine, processAlive, processTree } from '../support/processes.mjs';
 import { fakeTools, testReleaseKey } from '../support/updater.mjs';
 import { fakePackage, publish, sha512, startFeed } from './support/feed.mjs';
 import { clickItem, menuLabels, updaterApp } from './support/launch.mjs';
@@ -21,7 +24,41 @@ const edits = 'You have text edits that are not saved.';
 // key, and the feed serves a .sig made with the private half for each file, as a release does.
 const key = testReleaseKey();
 const resources = { 'package-type': 'deb', 'updater/release-key.pem': key.publicPem };
-const exited = (app, milliseconds) => Promise.race([new Promise(accept => app.process().once('exit', () => accept(true))), new Promise(accept => setTimeout(accept, milliseconds, false))]);
+const exited = (app, milliseconds) => waitForExit(app.process(), milliseconds);
+// A runtime that a fake installer may change: the one of the unpacked app that global-setup.mjs makes for this part of the run alone.
+const runtime = join(unpackedDir, 'resources', 'runtime');
+
+const statusPage = 'app://shell/status.html';
+/** The addresses of all windows of the app. */
+const windows = app => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map(window => window.webContents.getURL()));
+const pageAt = (app, address) => waitFor(() => app.windows().find(page => page.url().startsWith(address)), { timeout: 120_000, what: `the window with ${address}` });
+/** The window that waits for the installer, once it is the only one. */
+const waitingWindow = async app => {
+  await waitFor(async () => (await windows(app)).join() === statusPage, { what: 'the waiting window, and no other' });
+  return pageAt(app, statusPage);
+};
+/** The workspace's window, once its documents are drawn. */
+const workspaceWindow = async app => {
+  const page = await pageAt(app, 'app://opendoc/');
+  await libraryReady(page);
+  return page;
+};
+const offered = app => waitFor(async () => (await menuLabels(app, ['Help'])).includes('Restart to Update'), { what: 'the Restart to Update menu item' });
+const restartToUpdate = async app => { await offered(app); await clickItem(app, ['Help', 'Restart to Update']); };
+const openSettings = async app => { await clickItem(app, ['Edit', 'Settings…']); return pageAt(app, 'app://shell/settings.html'); };
+const messages = async run => (await run.dialogs()).map(dialog => dialog.message);
+
+/** Change a word of the welcome document. The edit is not saved. */
+async function edit(page) {
+  await page.getByText('Welcome to OpenDoc').first().click();
+  await page.waitForSelector('canvas', { state: 'attached' });
+  await page.locator('button[data-text-target][aria-label^="Paragraph: A local place"]').first().click({ timeout: 180_000 });
+  await page.getByRole('button', { name: 'Edit selected text' }).click();
+  const field = page.getByLabel('Text correction');
+  await field.fill((await field.inputValue()).replace('A local place', 'A tiny local place'));
+  await page.keyboard.press('Control+Enter');
+  await expect.poll(() => page.evaluate(() => Object.keys(sessionStorage).some(name => name.startsWith('opendoc:text-draft:')))).toBe(true);
+}
 
 test.describe('a package install updates through one pkexec call', () => {
   let feed;
@@ -76,6 +113,135 @@ test.describe('a package install updates through one pkexec call', () => {
     } finally { await run.app.close().catch(() => {}); }
   });
 
+  /** An installer that changes files of the runtime until end(), as a package manager does. started(): it is at it. */
+  const slowInstaller = async () => {
+    const started = join(tools.folder, 'started'), ended = join(tools.folder, 'ended');
+    await writeFile(join(tools.bin, 'apt-get'), `#!/bin/sh
+cd '${join(runtime, 'node_modules', 'opendoc')}' || exit 1
+: > '${started}'
+n=0
+while [ ! -e '${ended}' ] && [ $n -lt 400 ]; do
+  /usr/bin/touch package.json src/server/service.ts src/server/render.ts src/server/worker.ts
+  sleep 0.2
+  n=$((n + 1))
+done
+`);
+    return { started: () => waitFor(() => existsSync(started), { what: 'the installer' }), end: () => writeFile(ended, '') };
+  };
+
+  /** A pkexec whose question for the password nobody answers. asked(): how many times it ran. running(): whether one still does. */
+  const unanswered = async () => {
+    const file = join(tools.folder, 'questions');
+    await writeFile(join(tools.bin, 'pkexec'), `#!/bin/sh\necho $$ >> '${file}'\nexec sleep 120\n`);
+    const pids = async () => (await readFile(file, 'utf8').catch(() => '')).split('\n').filter(Boolean).map(Number);
+    return { asked: async () => (await pids()).length, running: async () => (await pids()).some(processAlive) };
+  };
+
+  const quit = app => app.evaluate(({ app }) => { setImmediate(() => app.quit()); });
+
+  test('while the files are replaced nothing runs from them: the workspace is closed, a small window waits, and the app restarts by itself', async () => {
+    await publish(feed, { version: '0.6.1', build: 8, files: [deb], signWith: key });
+    const installer = await slowInstaller();
+    const workspace = await newWorkspace('updater-closed');
+    const run = await updaterApp({ config: { updateFeed: feed.url, lastWorkspace: workspace }, resources, path: [tools.bin], env: { OPENDOC_DESKTOP_RUNTIME: runtime }, answers: [[ready, 'Later']] });
+    /** The app's processes that run from the runtime's files: the service, and the workers that draw a document. */
+    const running = () => [...processTree(run.app.process().pid)].map(commandLine).filter(line => line.some(argument => argument.includes(runtime)));
+    try {
+      const page = await run.app.firstWindow();
+      await libraryReady(page);
+      await page.getByText('Welcome to OpenDoc').first().click();
+      await page.waitForSelector('canvas', { state: 'attached' });
+      expect(running()).not.toEqual([]);
+
+      await restartToUpdate(run.app);
+      await installer.started();
+      for (let round = 0; round < 20; round++) {
+        expect(running()).toEqual([]);
+        await new Promise(accept => setTimeout(accept, 100));
+      }
+      const waiting = await waitingWindow(run.app);
+      await expect(waiting.getByRole('heading')).toHaveText('Installing the update');
+      await expect(waiting.locator('#lede')).toHaveText('OpenDoc Desktop restarts by itself when it is done.');
+      await expect(waiting.getByRole('status')).toHaveText('Enter your password when your system asks for it.');
+      // Nothing opens another one: not the menu, and not a second start.
+      expect([await menuLabels(run.app), await menuLabels(run.app, ['File'])]).toEqual([['File'], ['Quit']]);
+      const second = spawnApp({ profile: run.profile });
+      second.stdout.resume(); second.stderr.resume();
+      expect(await waitForExit(second, 60_000)).toBe(true);
+      expect(await windows(run.app)).toEqual([statusPage]);
+
+      await installer.end();
+      expect(await exited(run.app, 60_000)).toBe(true);
+      expect(await run.relaunched()).toBe(true);
+      expect(await tools.calls('pkexec')).toHaveLength(1);
+      expect(await messages(run)).toEqual([ready]);
+      expect((await readConfig(run.profile)).lastWorkspace).toBe(workspace); // which the new version opens
+    } finally { await installer.end(); await run.app.close().catch(() => {}); }
+  });
+
+  test('once the password is given nothing can be cancelled: Cancel goes, closing and quitting wait, and the app restarts', async () => {
+    await publish(feed, { version: '0.6.1', build: 8, files: [deb], signWith: key });
+    const installer = await slowInstaller();
+    const run = await updaterApp({ config: { updateFeed: feed.url }, resources, path: [tools.bin], answers: [[ready, 'Later']] });
+    try {
+      await run.app.firstWindow();
+      await restartToUpdate(run.app);
+      await installer.started();
+      const waiting = await waitingWindow(run.app);
+      const cancel = waiting.getByRole('button', { name: 'Cancel' });
+      await expect(cancel).toBeVisible();
+      // What the system answers for a process that has become root's. The installer here stays the user's.
+      await run.app.evaluate(() => { process.getBuiltinModule('node:child_process').ChildProcess.prototype.kill = () => false; });
+      await expect(cancel).toBeHidden();
+      await expect(waiting.getByRole('status')).toHaveText('This can take a minute.');
+      await run.app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].close(); });
+      await quit(run.app);
+      expect(await exited(run.app, 1500)).toBe(false);
+      expect(await windows(run.app)).toEqual([statusPage]);
+      await installer.end();
+      expect(await exited(run.app, 60_000)).toBe(true);
+      expect(await run.relaunched()).toBe(true);
+      expect(await messages(run)).toEqual([ready]);
+    } finally { await installer.end(); await run.app.close().catch(() => {}); }
+  });
+
+  test('a question for the password that nobody answers: Cancel, and closing the window, end it and bring the workspace back', async () => {
+    await publish(feed, { version: '0.6.1', build: 8, files: [deb], signWith: key });
+    const pkexec = await unanswered();
+    const run = await updaterApp({ config: { updateFeed: feed.url, defaultWorkspace: await newWorkspace('updater-cancel') }, resources, path: [tools.bin], answers: [[ready, 'Later']] });
+    try {
+      await libraryReady(await run.app.firstWindow());
+      const ways = [page => page.getByRole('button', { name: 'Cancel' }).click(), page => page.keyboard.press('Escape'), () => run.app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].close(); })];
+      for (const [index, giveUp] of ways.entries()) {
+        await restartToUpdate(run.app);
+        await waitFor(async () => await pkexec.asked() === index + 1, { what: 'the question for the password' });
+        await giveUp(await waitingWindow(run.app));
+        await waitFor(async () => (await messages(run)).length === index + 2, { timeout: 120_000, what: 'the message' });
+        expect((await messages(run)).at(-1)).toBe('Update cancelled');
+        expect(await pkexec.running()).toBe(false);
+        await workspaceWindow(run.app);
+        expect(await windows(run.app)).toHaveLength(1);
+      }
+      expect(await run.relaunched()).toBe(false);
+    } finally { await run.app.close().catch(() => {}); }
+  });
+
+  test('a quit while the password is asked for ends the question and the app', async () => {
+    await publish(feed, { version: '0.6.1', build: 8, files: [deb], signWith: key });
+    const pkexec = await unanswered();
+    const run = await updaterApp({ config: { updateFeed: feed.url }, resources, path: [tools.bin], answers: [[ready, 'Later']] });
+    try {
+      await run.app.firstWindow();
+      await restartToUpdate(run.app);
+      await waitFor(async () => await pkexec.asked() === 1, { what: 'the question for the password' });
+      await quit(run.app);
+      expect(await exited(run.app, 60_000)).toBe(true);
+      expect(await pkexec.running()).toBe(false);
+      expect(await run.relaunched()).toBe(false);
+      expect(await messages(run)).toEqual([ready]);
+    } finally { await run.app.close().catch(() => {}); }
+  });
+
   /** An app with an unsaved text edit and a downloaded update, "Later" answered, and every Leave or Stay answered with `answer`. */
   const unsaved = async answer => {
     await publish(feed, { version: '0.6.1', build: 8, files: [deb], signWith: key });
@@ -83,36 +249,48 @@ test.describe('a package install updates through one pkexec call', () => {
     const page = await run.app.firstWindow();
     await libraryReady(page);
     await run.waitForDialog(ready);
-    await page.getByText('Welcome to OpenDoc').first().click();
-    await page.waitForSelector('canvas', { state: 'attached' });
-    await page.locator('button[data-text-target][aria-label^="Paragraph: A local place"]').first().click({ timeout: 180_000 });
-    await page.getByRole('button', { name: 'Edit selected text' }).click();
-    const field = page.getByLabel('Text correction');
-    await field.fill((await field.inputValue()).replace('A local place', 'A tiny local place'));
-    await page.keyboard.press('Control+Enter');
-    await expect.poll(() => page.evaluate(() => Object.keys(sessionStorage).some(name => name.startsWith('opendoc:text-draft:')))).toBe(true);
-    await waitFor(async () => (await menuLabels(run.app, ['Help'])).includes('Restart to Update'), { what: 'the Restart to Update menu item' });
+    await edit(page);
     return { run, page };
   };
-  const asked = run => waitFor(async () => (await run.dialogs()).some(dialog => dialog.message === edits), { what: 'the Leave or Stay question' });
-  const quit = app => app.evaluate(({ app }) => { setImmediate(() => app.quit()); });
 
-  test('Restart to Update, then Leave: the app relaunches', async () => {
+  /** Choose Restart to Update, and keep the answer to Leave or Stay back until the function this resolves to is called (or 20 seconds: a failed test ends too). */
+  const restartAndAsk = async app => {
+    await app.evaluate(({ dialog }) => {
+      const answer = dialog.showMessageBox;
+      dialog.showMessageBox = async (...args) => { dialog.showMessageBox = answer; const given = await answer(...args); await new Promise(accept => { globalThis.__answer = accept; setTimeout(accept, 20_000); }); return given; };
+    });
+    await restartToUpdate(app);
+    await waitFor(() => app.evaluate(() => Boolean(globalThis.__answer)), { what: 'the question' });
+    return () => app.evaluate(() => { globalThis.__answer(); });
+  };
+
+  test('unsaved words, then Leave: only then the update is installed, and the app relaunches', async () => {
     const { run } = await unsaved('Leave');
     try {
-      await clickItem(run.app, ['Help', 'Restart to Update']);
+      const answer = await restartAndAsk(run.app);
+      const before = await tools.calls('pkexec');
+      await answer();
+      expect(before).toEqual([]);
       expect(await exited(run.app, 60_000)).toBe(true);
       expect(await run.relaunched()).toBe(true);
+      expect(await tools.calls('pkexec')).toHaveLength(1);
+      expect(await messages(run)).toEqual([ready, edits]);
     } finally { await run.app.close().catch(() => {}); }
   });
 
-  test('Restart to Update, then Stay: a later quit does not start the app again', async () => {
-    const { run } = await unsaved('Stay');
+  test('unsaved words, then Stay: no password is asked and nothing is said, the update stays on offer, and a later quit does not start the app again', async () => {
+    const { run, page } = await unsaved('Stay');
     try {
-      await clickItem(run.app, ['Help', 'Restart to Update']);
-      await asked(run);
+      const service = hostPid(run.app);
+      await restartToUpdate(run.app);
+      await run.waitForDialog(edits);
       expect(await exited(run.app, 3000)).toBe(false);
-      expect(await run.relaunched()).toBe(false);
+      expect(await tools.calls('pkexec')).toEqual([]);
+      expect(await messages(run)).toEqual([ready, edits]);
+      expect(hostPid(run.app)).toBe(service);
+      await expect(page.getByText('1 unsaved change').first()).toBeVisible();
+      await offered(run.app);
+      await expect((await openSettings(run.app)).getByRole('button', { name: 'Restart to update' })).toBeVisible();
       await run.setAnswers([[edits, 'Leave']]);
       await quit(run.app);
       expect(await exited(run.app, 60_000)).toBe(true);
@@ -120,20 +298,151 @@ test.describe('a package install updates through one pkexec call', () => {
     } finally { await run.app.close().catch(() => {}); }
   });
 
-  test('the page\u2019s own prompt answered with Stay forgets the restart too', async () => {
+  test('what is chosen between the click and the waiting window does not run beside the installer', async () => {
+    const pkexec = await unanswered();
+    const { run } = await unsaved('Leave');
+    const other = await newWorkspace('updater-other'), made = `${other}-new`;
+    try {
+      await createBackup({ root: other, dataDir: join(run.home, '.local', 'share', 'opendoc-desktop'), from: '0.6.1', to: '0.6.1' });
+      await clickItem(run.app, ['File', 'Workspace Backups…']);
+      const restore = (await pageAt(run.app, 'app://shell/backups.html')).getByRole('button', { name: /^Restore/ });
+      await expect(restore).toBeEnabled();
+      await rm(join(run.updaterCache, 'pending', `${deb.name}.ed25519.sig`)); // fetched once more after the click, and by then the menu has followed the click
+      await run.app.evaluate(({ Menu }) => { globalThis.__file = Menu.getApplicationMenu().items.find(item => item.label === 'File').submenu.items; });
+      const answer = await restartAndAsk(run.app);
+      expect([await menuLabels(run.app), await menuLabels(run.app, ['File'])]).toEqual([['File'], ['Quit']]);
+      // Clicks that were quicker than the menu.
+      await run.app.evaluate(async ({ dialog }, folders) => {
+        const click = label => globalThis.__file.find(item => item.label === label).click();
+        for (const [label, folder] of folders) {
+          const chosen = new Promise(accept => { dialog.showOpenDialog = async () => { setImmediate(accept); return { canceled: false, filePaths: [folder] }; }; });
+          click(label);
+          await chosen;
+        }
+        click('Close Workspace');
+      }, [['Open Workspace…', other], ['New Workspace…', made]]);
+      await restore.click();
+      await expect((await pageAt(run.app, 'app://shell/backups.html')).getByText('An update is being installed. Wait a moment.')).toBeVisible();
+      await answer();
+      await waitFor(async () => await pkexec.asked() === 1, { what: 'the question for the password' });
+      for (let round = 0; round < 30; round++) {
+        expect(await windows(run.app)).toEqual([statusPage]);
+        expect(hostPid(run.app)).toBe(null);
+        await new Promise(accept => setTimeout(accept, 100));
+      }
+      expect(existsSync(made)).toBe(false);
+      expect(await messages(run)).toEqual([ready, edits]);
+    } finally { await run.app.close().catch(() => {}); }
+  });
+
+  test('after Cancel the workspace is as it was: its document, the words that were left and a comment that was not sent', async () => {
+    const { run, page } = await unsaved('Leave');
+    try {
+      await writeFile(join(tools.bin, 'pkexec'), '#!/bin/sh\nexit 126\n');
+      const field = async view => {
+        await view.locator('button[data-text-target][aria-label^="Paragraph: Bring your idea"]').first().click(slow);
+        await view.getByRole('button', { name: 'Comment on selection' }).click();
+        return view.getByLabel('Comment', { exact: true });
+      };
+      await (await field(page)).fill('A comment that is not sent yet.');
+      const address = page.url();
+      await restartToUpdate(run.app);
+      await run.waitForDialog('Update cancelled');
+      const back = await pageAt(run.app, 'app://opendoc/');
+      expect(back.url()).toBe(address);
+      await expect(back.getByText('1 unsaved change').first()).toBeVisible(slow);
+      await expect(await field(back)).toHaveValue('A comment that is not sent yet.');
+      // Also for a crash or a log out: "Leave" had removed that copy.
+      const drafts = join(run.home, '.local', 'share', 'opendoc-desktop', 'drafts');
+      await waitFor(async () => (await Promise.all((await readdir(drafts)).map(name => readFile(join(drafts, name), 'utf8')))).some(text => text.includes('A tiny local place')), { what: 'the words on disk' });
+    } finally { await run.app.close().catch(() => {}); }
+  });
+
+  test('a workspace that is open read-only for want of an upgrade is not asked about again after Cancel', async () => {
+    await publish(feed, { version: '0.6.1', build: 8, files: [deb], signWith: key });
+    const workspace = await newWorkspace('updater-older'), manifest = join(workspace, 'package.json');
+    await writeFile(manifest, (await readFile(manifest, 'utf8')).replace(/(opendoc@)0\.6\.1/, '$10.5.0'));
+    const older = 'is on OpenDoc 0\\.5\\.0';
+    const run = await updaterApp({ config: { updateFeed: feed.url, defaultWorkspace: workspace }, resources, path: [tools.bin], env: { FAKE_PKEXEC_EXIT: '126' }, answers: [[ready, 'Later'], [older, 'Open read-only']] });
+    try {
+      await run.waitForDialog(older);
+      await workspaceWindow(run.app);
+      await run.setAnswers([[ready, 'Later'], [older, 'Cancel']]);
+      await restartToUpdate(run.app);
+      await run.waitForDialog('Update cancelled');
+      await expect((await workspaceWindow(run.app)).locator('.read-only-banner')).toBeVisible();
+      expect((await messages(run)).filter(message => new RegExp(older).test(message))).toHaveLength(1);
+    } finally { await run.app.close().catch(() => {}); }
+  });
+
+  test('a workspace whose folder is back when the installer is cancelled opens by itself, as the picker said', async () => {
+    await publish(feed, { version: '0.6.1', build: 8, files: [deb], signWith: key });
+    const pkexec = await unanswered();
+    const workspace = await newWorkspace('updater-away');
+    const run = await updaterApp({ config: { updateFeed: feed.url, lastWorkspace: workspace }, resources, path: [tools.bin], answers: [[ready, 'Later']] });
+    try {
+      await workspaceWindow(run.app);
+      await offered(run.app);
+      await rename(workspace, `${workspace}-away`);
+      await waitFor(async () => /^app:\/\/shell\/picker\.html[^,]*$/.test((await windows(run.app)).join()), { what: 'the picker alone' }); // until then the workspace is closing
+      await restartToUpdate(run.app);
+      await waitFor(async () => await pkexec.asked() === 1, { what: 'the question for the password' });
+      await rename(`${workspace}-away`, workspace);
+      await new Promise(accept => setTimeout(accept, 3000)); // longer than the app takes to see it
+      expect(await windows(run.app)).toEqual([statusPage]);
+      await (await waitingWindow(run.app)).getByRole('button', { name: 'Cancel' }).click();
+      await run.waitForDialog('Update cancelled');
+      await workspaceWindow(run.app);
+      expect(await windows(run.app)).toHaveLength(1);
+    } finally { await run.app.close().catch(() => {}); }
+  });
+
+  /** An app with a downloaded update, "Later" answered, whose page may hold its closing up. */
+  const closing = async () => {
     await publish(feed, { version: '0.6.1', build: 8, files: [deb], signWith: key });
     const run = await updaterApp({ config: { updateFeed: feed.url, defaultWorkspace: await newWorkspace('updater-prompt') }, resources, path: [tools.bin], answers: [[ready, 'Later']] });
+    const page = await run.app.firstWindow();
+    await libraryReady(page);
+    await page.locator('body').click({ position: { x: 2, y: 2 } }); // Chromium lets a page ask only after a click
+    return { run, page };
+  };
+  /** Answer the page's own prompt (the page has one when it could not store a draft: useTextEditing.ts) after `ms`. The app stands still until then. */
+  const answerPrompt = (app, response, ms) => app.evaluate(({ dialog }, given) => {
+    dialog.showMessageBoxSync = () => { globalThis.__prompted = true; for (const until = Date.now() + given.ms; Date.now() < until;); return given.response; };
+  }, { response, ms });
+
+  test('the page\u2019s own prompt answered with Leave after a while: the update is installed all the same', async () => {
+    const { run, page } = await closing();
     try {
-      const page = await run.app.firstWindow();
-      await libraryReady(page);
-      await waitFor(async () => (await menuLabels(run.app, ['Help'])).includes('Restart to Update'), { what: 'the Restart to Update menu item' });
-      // What the page does when it could not store a draft (useTextEditing.ts). Chromium asks only after a click.
+      await page.evaluate(() => { window.addEventListener('beforeunload', event => { event.preventDefault(); }); });
+      await answerPrompt(run.app, 0, 2500);
+      await restartToUpdate(run.app);
+      expect(await exited(run.app, 60_000)).toBe(true);
+      expect(await tools.calls('pkexec')).toHaveLength(1);
+      expect(await run.relaunched()).toBe(true);
+    } finally { await run.app.close().catch(() => {}); }
+  });
+
+  test('a page that hangs as it closes loses its window after a few seconds, and the update is installed', async () => {
+    const { run, page } = await closing();
+    try {
+      await page.evaluate(() => { window.addEventListener('beforeunload', () => { for (;;); }); });
+      await restartToUpdate(run.app);
+      expect(await exited(run.app, 60_000)).toBe(true);
+      expect(await tools.calls('pkexec')).toHaveLength(1);
+      expect(await run.relaunched()).toBe(true);
+    } finally { await run.app.close().catch(() => {}); }
+  });
+
+  test('the page\u2019s own prompt answered with Stay installs nothing either, however long the answer takes', async () => {
+    const { run, page } = await closing();
+    try {
       await page.evaluate(() => { window.addEventListener('beforeunload', event => { if (!window.letGo) event.preventDefault(); }); });
-      await page.locator('body').click({ position: { x: 2, y: 2 } });
-      await run.app.evaluate(({ dialog }) => { globalThis.__stayed = 0; dialog.showMessageBoxSync = () => { globalThis.__stayed++; return 1; }; });
-      await clickItem(run.app, ['Help', 'Restart to Update']);
-      await waitFor(async () => (await run.app.evaluate(() => globalThis.__stayed)) > 0, { what: 'the page\u2019s prompt' });
+      await answerPrompt(run.app, 1, 5500);
+      await restartToUpdate(run.app);
+      await waitFor(() => run.app.evaluate(() => globalThis.__prompted === true), { what: 'the page\u2019s prompt' });
       expect(await exited(run.app, 3000)).toBe(false);
+      expect(await tools.calls('pkexec')).toEqual([]);
       await page.evaluate(() => { window.letGo = true; });
       await quit(run.app);
       expect(await exited(run.app, 60_000)).toBe(true);
@@ -141,14 +450,14 @@ test.describe('a package install updates through one pkexec call', () => {
     } finally { await run.app.close().catch(() => {}); }
   });
 
-  test('Restart to Update while a restore writes: the restore goes on, and a later quit does not start the app again', async () => {
+  test('while a restore writes nothing is closed or installed: the app says why, and the restore goes on', async () => {
     await publish(feed, { version: '0.6.1', build: 8, files: [deb], signWith: key });
     const workspace = await newWorkspace('updater-restore');
     const hold = newHold();
     const run = await updaterApp({ config: { updateFeed: feed.url, defaultWorkspace: workspace }, resources, path: [tools.bin], args: hold.args, env: hold.env, answers: [[ready, 'Later']] });
     try {
       await libraryReady(await run.app.firstWindow());
-      await waitFor(async () => (await menuLabels(run.app, ['Help'])).includes('Restart to Update'), { what: 'the Restart to Update menu item' });
+      await offered(run.app);
       await createBackup({ root: workspace, dataDir: join(run.home, '.local', 'share', 'opendoc-desktop'), from: '0.6.1', to: '0.6.1' });
       await writeFile(join(workspace, 'later.txt'), 'made after the backup');
       hold.hold('copy', workspace);
@@ -156,15 +465,93 @@ test.describe('a package install updates through one pkexec call', () => {
       const backups = await waitFor(() => run.app.windows().find(page => page.url() === 'app://shell/backups.html'), { what: 'the backups window' });
       await backups.locator('li[data-backup]').getByRole('button', { name: /^Restore/ }).click();
       await expect(backups.getByText('Keeping a copy of the files as they are…')).toBeVisible({ timeout: 60_000 });
-      await clickItem(run.app, ['Help', 'Restart to Update']);
-      await waitFor(async () => (await tools.calls('pkexec')).length === 1, { what: 'the installation' });
-      expect(await exited(run.app, 3000)).toBe(false);
+      await restartToUpdate(run.app);
+      const refusal = await run.waitForDialog('The update was not installed');
+      expect(refusal.detail).toBe('A backup is being restored. Choose Restart to Update again when that is done.');
+      await offered(run.app);
       hold.let('copy');
       await run.waitForDialog('is as it was on');
+      expect(await tools.calls('pkexec')).toEqual([]);
       await quit(run.app);
       expect(await exited(run.app, 60_000)).toBe(true);
       expect(await run.relaunched()).toBe(false);
     } finally { hold.let('copy'); await run.app.close().catch(() => {}); }
+  });
+
+  test('while an export runs or a question of the app is open nothing is closed or installed either', async () => {
+    await publish(feed, { version: '0.6.1', build: 8, files: [deb], signWith: key });
+    const run = await updaterApp({ config: { updateFeed: feed.url, defaultWorkspace: await newWorkspace('updater-busy') }, resources, path: [tools.bin], answers: [[ready, 'Later']] });
+    const refused = async why => {
+      await restartToUpdate(run.app);
+      await waitFor(async () => (await run.dialogs()).at(-1).detail === `${why} Choose Restart to Update again when that is done.`, { what: `the answer "${why}"` });
+    };
+    try {
+      const page = await run.app.firstWindow();
+      await libraryReady(page);
+      await page.getByText('Welcome to OpenDoc').first().click();
+      await page.getByRole('button', { name: 'Export document' }).click();
+      await expect(page.getByRole('button', { name: 'Save PDF' })).toBeEnabled();
+      const service = hostPid(run.app);
+      process.kill(service, 'SIGSTOP'); // the export takes as long as the test wants
+      await page.getByRole('button', { name: 'Save PDF' }).click();
+      await expect(page.getByRole('button', { name: 'Saving…' })).toBeVisible();
+      await refused('An export is running.');
+      process.kill(service, 'SIGCONT');
+      await expect(page.getByRole('link', { name: 'Download a copy' })).toBeVisible();
+
+      await run.app.evaluate(({ dialog }) => {
+        const real = dialog.showMessageBox;
+        dialog.showMessageBox = (...args) => args.at(-1).title.startsWith('About') ? new Promise(() => { globalThis.__asked = true; }) : real(...args);
+      });
+      await clickItem(run.app, ['Help', 'About OpenDoc Desktop']);
+      await waitFor(() => run.app.evaluate(() => globalThis.__asked === true), { what: 'the question' });
+      await refused('OpenDoc Desktop waits for your answer in another window.');
+      expect(await tools.calls('pkexec')).toEqual([]);
+      expect(hostPid(run.app)).toBe(service);
+    } finally { await run.app.close().catch(() => {}); }
+  });
+
+  test('Restart to update in Settings while the offer still waits on the workspace window is the answer to it', async () => {
+    await publish(feed, { version: '0.6.1', build: 8, files: [deb], signWith: key });
+    const run = await updaterApp({ config: { updateFeed: feed.url, checkForUpdates: false, defaultWorkspace: await newWorkspace('updater-offer') }, resources, path: [tools.bin] });
+    try {
+      await libraryReady(await run.app.firstWindow());
+      await run.app.evaluate(({ dialog }) => {
+        const real = dialog.showMessageBox;
+        dialog.showMessageBox = (...args) => { const { signal, cancelId } = args.at(-1); return signal ? new Promise(accept => { signal.addEventListener('abort', () => accept({ response: cancelId })); }) : real(...args); };
+      });
+      await clickItem(run.app, ['Help', 'Check for Updates…']);
+      await offered(run.app);
+      await (await openSettings(run.app)).getByRole('button', { name: 'Restart to update' }).evaluate(button => { button.click(); });
+      expect(await exited(run.app, 60_000)).toBe(true);
+      expect(await tools.calls('pkexec')).toHaveLength(1);
+      expect(await run.relaunched()).toBe(true);
+      expect(await run.dialogs()).toEqual([]);
+    } finally { await run.app.close().catch(() => {}); }
+  });
+
+  test('without the password the workspace is back, its text can be edited and saved, and the update stays on offer', async () => {
+    await publish(feed, { version: '0.6.1', build: 8, files: [deb], signWith: key });
+    const workspace = await newWorkspace('updater-back');
+    const run = await updaterApp({ config: { updateFeed: feed.url, defaultWorkspace: workspace }, resources, path: [tools.bin], env: { FAKE_PKEXEC_EXIT: '126' }, answers: [[ready, 'Later']] });
+    try {
+      await libraryReady(await run.app.firstWindow());
+      await offered(run.app);
+      const before = hostPid(run.app);
+      // Asked for in Settings, whose window is gone when its call is answered.
+      const settings = await openSettings(run.app);
+      await settings.getByRole('button', { name: 'Restart to update' }).evaluate(button => { button.click(); });
+      await run.waitForDialog('Update cancelled');
+      expect(processAlive(before)).toBe(false);
+      const page = await workspaceWindow(run.app);
+      expect(await windows(run.app)).toHaveLength(1);
+      await edit(page);
+      await page.getByRole('button', { name: /^Save all/ }).click();
+      await waitFor(async () => (await readFile(join(workspace, 'documents', 'welcome', 'index.tsx'), 'utf8')).includes('A tiny local place'), { what: 'the saved words' });
+      await offered(run.app);
+      // Settings reads its state again when it gets the focus, which it does as the workspace closes. A call that comes after its window is refused.
+      expect(run.app.output.join('').replace(/Error occurred in handler for 'shell:settings(-ai-apps)?': Error: Not allowed\./g, '')).not.toMatch(/\bError\b/);
+    } finally { await run.app.close().catch(() => {}); }
   });
 
   test('a cancelled password prompt says so, keeps the download, and the app carries on', async () => {
@@ -184,17 +571,15 @@ test.describe('a package install updates through one pkexec call', () => {
     } finally { await run.app.close().catch(() => {}); }
   });
 
-  test('the app stays alive while the password prompt is open, and the menu offers no second click', async () => {
+  test('the app stays alive while the password prompt is open', async () => {
     await publish(feed, { version: '0.6.1', build: 8, files: [deb], signWith: key });
     await writeFile(join(tools.bin, 'pkexec'), '#!/bin/sh\nsleep 4\nexit 126\n');
-    await chmod(join(tools.bin, 'pkexec'), 0o755);
     const run = await updaterApp({ config: { updateFeed: feed.url }, resources, path: [tools.bin], answers: [[ready, 'Later']] });
     try {
       await run.app.firstWindow();
       await run.waitForDialog(ready);
-      await waitFor(async () => (await menuLabels(run.app, ['Help'])).includes('Restart to Update'), { what: 'the menu item' });
-      await clickItem(run.app, ['Help', 'Restart to Update']);
-      await waitFor(async () => !(await menuLabels(run.app, ['Help'])).includes('Restart to Update'), { what: 'the item to go while the prompt is open' });
+      await restartToUpdate(run.app);
+      await waitingWindow(run.app);
       // The main process answers at once: nothing is frozen behind the prompt.
       const started = Date.now();
       for (let round = 0; round < 5; round++) await run.app.evaluate(() => process.pid);

@@ -32,6 +32,8 @@ export class UpdateController {
    * @param options.show (options) => Promise<{ response }>, Electron's showMessageBox
    * @param options.openExternal (url) => void, opens the system browser
    * @param options.relaunch, quit: the app's relaunch and quit
+   * @param options.whileClosed async (install) => what install() resolves: runs a package's install with the workspace closed and opens it
+   *   again unless the update was installed (install-flow.mjs). { outcome: 'busy', message } when it cannot be closed now, 'none' when the user stays
    * @param options.onChange called when the menu must be rebuilt
    * @param options.whenNotPresenting () => Promise, resolves when no page of the app fills the screen (presenting.mjs)
    * @param options.onAppImageMoved async (newPath): the AppImage got a new file name, so the opendoc command must follow it
@@ -39,8 +41,8 @@ export class UpdateController {
    * @param options.removeLeftovers async () => the names of what earlier updates left beside the app and that is now gone (macOS)
    * Everything else is for tests: platform, env, readText(path), createSchedule.
    */
-  constructor({ config, packaged, allowLoopbackFeed = false, resourcesDir, getVersion, getBuild, createUpdater, show, openExternal, relaunch = () => {}, quit = () => {}, onChange = () => {}, onAppImageMoved = async () => {}, helperLogs = async () => [], removeLeftovers = async () => [], whenNotPresenting = async () => {}, log = () => {}, platform = process.platform, env = process.env, readText = path => readFileSync(path, 'utf8'), scheduleFactory = createSchedule }) {
-    Object.assign(this, { config, packaged, allowLoopbackFeed, resourcesDir, getVersion, getBuild, createUpdater, show, openExternal, relaunch, quit, onChange, onAppImageMoved, helperLogs, removeLeftovers, whenNotPresenting, log, platform, env, readText });
+  constructor({ config, packaged, allowLoopbackFeed = false, resourcesDir, getVersion, getBuild, createUpdater, show, openExternal, relaunch = () => {}, quit = () => {}, whileClosed = install => install(), onChange = () => {}, onAppImageMoved = async () => {}, helperLogs = async () => [], removeLeftovers = async () => [], whenNotPresenting = async () => {}, log = () => {}, platform = process.platform, env = process.env, readText = path => readFileSync(path, 'utf8'), scheduleFactory = createSchedule }) {
+    Object.assign(this, { config, packaged, allowLoopbackFeed, resourcesDir, getVersion, getBuild, createUpdater, show, openExternal, relaunch, quit, whileClosed, onChange, onAppImageMoved, helperLogs, removeLeftovers, whenNotPresenting, log, platform, env, readText });
     this.schedule = scheduleFactory({ run: () => this.check({ manual: false }), log });
     this.kind = { type: 'inactive', active: false, reason: 'not started' };
     this.base = this.kind; // the install type with the user's switch left out: what a manual check works with
@@ -131,7 +133,7 @@ export class UpdateController {
     return () => this.hooks.delete(callback);
   }
 
-  /** Resolves when every dialog and hook started in the background has finished (for tests). */
+  /** Resolves when the user has answered what start() had to say (that the app was updated, or could not be), and nothing else runs in the background. */
   async idle() {
     while (this.background.size) await Promise.allSettled([...this.background]);
   }
@@ -288,6 +290,7 @@ export class UpdateController {
       return { status: 'none' };
     }
     if (!manual && !this.automatic) return { status: 'none' }; // the switch is off: only the user's own click checks
+    if (this.installing) return { status: 'none' }; // it would download over the file that is being installed, and ask over it
     if (!this.updater) await this.#ensureUpdater(await this.config.read()); // with the switch off the updater is made at the first manual check
     if (!this.updater) {
       if (quiet) return this.feedError ? { status: 'error', error: new Error(this.feedError) } : { status: 'none' };
@@ -424,7 +427,8 @@ export class UpdateController {
     this.asked++;
     try {
       const mac = this.updaterType === 'mac';
-      const answer = await this.show({
+      const gone = new AbortController();
+      const answered = this.show({
         type: 'info',
         title,
         message: `A new version is ready: ${describeInfo(info)}`,
@@ -433,23 +437,31 @@ export class UpdateController {
         defaultId: unasked ? 1 : 0,
         cancelId: 1,
         noLink: true,
+        signal: gone.signal,
       });
+      this.closeOffer = () => { gone.abort(); return answered; }; // as with Later, once the question is gone
+      const answer = await answered.finally(() => { this.closeOffer = null; });
       if (answer.response === 0) await this.restartToUpdate();
     } finally { this.offering = false; }
   }
 
   // ---------- installing ----------
 
-  /** "Restart to Update" (deb, rpm, pacman, macOS). The window stays usable while a password prompt is open. */
+  /**
+   * "Restart to Update" (deb, rpm, pacman, macOS). A package's workspace is closed while it is installed (whileClosed); when that came
+   * to nothing it is open again before the user is told.
+   */
   async restartToUpdate() {
     if (!this.ready || this.installing || !this.updater?.installDownloaded) return { outcome: 'none' };
     this.installing = true;
     this.asked++;
+    this.generation++; // a check that is running is dropped, for the reason check() gives
     this.#changed();
     let result;
-    try { result = await this.updater.installDownloaded(); }
-    catch (error) { result = { outcome: 'failed', message: firstLine(error) }; }
-    finally { this.installing = false; }
+    try {
+      await this.closeOffer?.(); // chosen in the menu or in Settings while that question waits: this is the answer to it
+      result = await this.updater.installDownloaded({ whileClosed: this.whileClosed });
+    } catch (error) { result = { outcome: 'failed', message: firstLine(error) }; } finally { this.installing = false; }
     this.log(`install: ${result.outcome}${result.message ? ` (${firstLine(result.message)})` : ''}`);
     if (result.outcome === 'installed') {
       this.ready = null;
@@ -460,7 +472,10 @@ export class UpdateController {
       return result;
     }
     this.#changed();
-    if (result.outcome === 'cancelled') {
+    if (result.outcome === 'none') return result;
+    if (result.outcome === 'busy') {
+      await this.#say('info', 'The update was not installed', `${result.message} Choose Restart to Update again when that is done.`);
+    } else if (result.outcome === 'cancelled') {
       await this.#say('info', 'Update cancelled', 'Nothing was changed. The update stays downloaded: choose Restart to Update in the menu when you want it.');
     } else if (result.outcome === 'blocked') {
       await this.#offerDownloadPage(this.ready.info, result.message);

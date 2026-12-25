@@ -219,3 +219,17 @@ test('with an unsaved edit it asks first: Stay keeps everything, Leave closes', 
     await app.close();
   }
 });
+
+test('the page\u2019s own question, for an edit that it could not store, answered with Leave after a while: the picker comes all the same', async () => {
+  const workspace = await newWorkspace('close-prompt');
+  const app = await launchApp({ profile: await newProfile('close-prompt-profile', { defaultWorkspace: workspace }) });
+  try {
+    const page = await workspacePage(app);
+    await waitForOpen(workspace);
+    await page.locator('body').click({ position: { x: 2, y: 2 } }); // Chromium lets a page ask only after a click
+    await page.evaluate(() => window.addEventListener('beforeunload', event => event.preventDefault()));
+    await app.evaluate(({ dialog }) => { dialog.showMessageBoxSync = () => { for (const until = Date.now() + 2500; Date.now() < until;); return 0; }; });
+    await close(app);
+    await picker(app);
+  } finally { await app.close(); }
+});

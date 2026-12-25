@@ -216,7 +216,8 @@ export function createUpdaterClass(type, { getBuild, getFeedBase = () => null, i
         return file && sha512 ? { file, sha512 } : null;
       }
 
-      async installDownloaded() {
+      /** `whileClosed(install)` runs the install with the workspace closed (install-flow.mjs), and only for an update that can be installed. */
+      async installDownloaded({ whileClosed = install => install() } = {}) {
         const found = this.downloaded();
         if (!found) return { outcome: 'failed', message: 'There is no downloaded update to install.' };
         let signature = await this.#storedSignature();
@@ -227,7 +228,7 @@ export function createUpdaterClass(type, { getBuild, getFeedBase = () => null, i
         }
         // Without the signature nothing is installed, and pkexec is never started (no password prompt for an update that will be refused).
         if (!signature) return { outcome: 'failed', reason: 'no-signature', message: noSignatureMessage };
-        return (seams.install ?? installPackage)({ type, ...found, signature, resourcesPath: getResourcesPath(), log: message => this._logger.info(message) });
+        return whileClosed(onStart => (seams.install ?? installPackage)({ type, ...found, signature, onStart, resourcesPath: getResourcesPath(), log: message => this._logger.info(message) }));
       }
 
       // The stock installs are synchronous (they freeze every window while the password prompt is open), so none of them may run.

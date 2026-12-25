@@ -3,8 +3,9 @@
 // and the real openssl; the files are signed with a throwaway key, whose public half stands where the release key stands.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { constants } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -190,6 +191,43 @@ test('the install does not block the event loop while the prompt is open', async
   clearInterval(timer);
   assert.equal(result.outcome, 'cancelled');
   assert.ok(ticks >= 6, `the event loop kept running (${ticks} ticks while pkexec waited)`);
+});
+
+/** An install whose pkexec is this script, once that runs: the way to signal it, and what the install resolves. */
+async function started(script, options) {
+  const tools = await fakeTools();
+  await writeFile(join(tools.bin, 'pkexec'), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+  const file = await packageFile();
+  let result;
+  const signal = await new Promise(accept => { result = install({ type: 'deb', ...file, env: tools.env(), onStart: accept, ...options }); });
+  return { signal, result };
+}
+
+test('until the password is given a signal ends pkexec: the update is cancelled', { timeout: 20_000 }, async () => {
+  const { signal, result } = await started('exec sleep 30');
+  assert.equal(signal(0), true, 'it is the user\'s process');
+  assert.equal(signal('SIGTERM'), true);
+  assert.deepEqual(await result, { outcome: 'cancelled', code: null });
+  assert.equal(signal('SIGTERM'), false, 'nothing is sent to a process that has ended');
+});
+
+test('after the password the system refuses the signal, and the installation goes on to its own end', { timeout: 20_000 }, async () => {
+  // What the system answers for a process of root's.
+  const refusing = (...args) => { const child = spawn(...args); child._handle.kill = () => -constants.errno.EPERM; return child; };
+  const { signal, result } = await started('sleep 0.5', { spawn: refusing });
+  for (const name of [0, 'SIGTERM', 0]) assert.equal(signal(name), false);
+  assert.deepEqual(await result, { outcome: 'installed', code: 0 });
+});
+
+test('an installer that somebody else ended has failed: it may have changed files by then', { timeout: 20_000 }, async () => {
+  assert.equal((await (await started('kill -TERM $$')).result).outcome, 'failed');
+});
+
+test('a program the installer leaves running does not hold its end back', { timeout: 20_000 }, async () => {
+  const { result } = await started('sleep 12 &');
+  const since = Date.now();
+  assert.equal((await result).outcome, 'installed');
+  assert.ok(Date.now() - since < 8000);
 });
 
 test('rpm and pacman packages go through the same single call with their own tools', async () => {

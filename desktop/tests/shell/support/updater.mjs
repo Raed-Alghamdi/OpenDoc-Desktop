@@ -48,9 +48,11 @@ export class FakeUpdater extends EventEmitter {
     return this.lastResult?.downloadPromise ?? [];
   }
 
-  async installDownloaded() {
-    this.installs++;
-    return typeof this.script.install === 'function' ? this.script.install(this) : (this.script.install ?? { outcome: 'installed' });
+  async installDownloaded({ whileClosed = install => install() } = {}) {
+    return whileClosed(async () => {
+      this.installs++;
+      return typeof this.script.install === 'function' ? this.script.install(this) : (this.script.install ?? { outcome: 'installed' });
+    });
   }
 
   downloaded() { return { file: '/cache/update.deb', sha512: 'x' }; }

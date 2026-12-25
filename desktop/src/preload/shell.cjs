@@ -35,6 +35,7 @@ if (location.protocol === 'app:' && location.host === 'shell') {
     openingInfo: call('opening-info'),
     openingOther: call('opening-other'),
     statusInfo: call('status-info'),
+    cancelStatus: call('status-cancel'),
     resultInfo: call('result-info'),
     resultAction: call('result-action'),
     copyPrompt: call('copy-prompt'),

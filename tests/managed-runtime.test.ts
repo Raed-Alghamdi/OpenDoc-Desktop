@@ -2,10 +2,13 @@ import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
-import { chmod, cp, lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, cp, lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { projectRoot } from './helpers';
+import { pathToFileURL } from 'node:url';
+import { projectRoot, until } from './helpers';
 import { comparePin } from '../src/cli/workspace';
 
 const run = promisify(execFile);
@@ -114,6 +117,36 @@ test('init in the app\'s runtime makes a managed workspace without npm, and its 
   assert.doesNotMatch(agents, /npx opendoc update|opendoc start/);
   await writeFile(resolve(workspace, 'documents/welcome/index.tsx'), (await readFile(resolve(workspace, 'documents/welcome/index.tsx'), 'utf8')) + '\n');
   assert.equal((await opendoc(workspace, '--version', '--json')).code, 0);
+});
+
+test('an update that replaces the runtime\'s files draws nothing: the service in the app watches the workspace alone', { timeout: 240_000 }, async t => {
+  const workspace = await created(t);
+  const { opendoc: installed } = await managedRuntime();
+  const { createOpenDocService } = await import(pathToFileURL(resolve(installed, 'src/server/service.ts')).href) as typeof import('../src/server/service');
+  const service = await createOpenDocService({ root: workspace, production: false, client: (_req, res) => { res.end(); } });
+  const server = createServer((req, res) => { void service.handle(req, res); });
+  await new Promise<void>(accept => server.listen(0, '127.0.0.1', accept));
+  // The revision goes up whenever the document has to be drawn again.
+  const welcome = async () => {
+    const { status, revision } = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/documents/welcome`).then(response => response.json()) as { status: string; revision: number };
+    return { status, revision };
+  };
+  try {
+    await until(async () => (await welcome()).status === 'ready', 90_000);
+    const before = await welcome();
+    for (let round = 0; round < 15; round++) { // for as long as a watcher may need to begin
+      for (const file of ['src/document/index.tsx', 'src/server/worker.ts', 'package.json']) await utimes(resolve(installed, file), new Date(), new Date());
+      await new Promise(accept => setTimeout(accept, 200));
+    }
+    assert.deepEqual(await welcome(), before);
+    const file = resolve(workspace, 'documents/welcome/index.tsx');
+    await writeFile(file, `${await readFile(file, 'utf8')}\n`);
+    await until(async () => (await welcome()).revision > before.revision, 30_000);
+  } finally {
+    await service.close();
+    server.close();
+    server.closeAllConnections();
+  }
 });
 
 test('a managed workspace repairs its runtime link, so no node_modules, a dangling link and a foreign link all work, even --version', { timeout: 300_000 }, async t => {

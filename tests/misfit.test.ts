@@ -128,7 +128,7 @@ export default function Proof(){return <Document title={meta.title}><Pages title
   } finally { await draft.cleanup(); }
 });
 
-test('a field of a data file is named by its place there, and what a refusal does not explain by the text that was changed last', async () => {
+test('a field of a data file is named by its place there, and a refusal that explains nothing is put down to the text at which it began', async () => {
   const draft = await draftOf(`import {Document,Pages,Paragraph,TextSlot} from '../../src/document';
 import {validateTemplateInput} from '../../src/template'; import input from './data.json';
 const data=validateTemplateInput((value:any)=>{
@@ -147,18 +147,19 @@ export default function Proof(){return <Document title={meta.title}><Pages title
 <Paragraph id="note"><TextSlot slot="note" field={['note']}>{data.note}</TextSlot></Paragraph>
 </Pages></Document>}`, undefined, { client: 'Client name', due: '2026-09-22', note: 'A note', rows: [{ id: 'one', unit: 'hours' }, { id: 'two', unit: 'days' }] });
   const refused = async (changes: Record<string, string>, text: string, sentence: string) => { for (const send of [draft.preview, draft.save]) await assert.rejects(send(changes), (error: MisfitError) => { assert.deepEqual([error.misfit?.message, error.misfit?.targetId], [sentence, draft.target(text).id]); return true; }); };
+  const note = 'The document cannot be shown with “Call us!” in place of “A note” on page 1. Change it, then save.';
   try {
+    // Of a draft that comes back after a restart the service knows nothing yet: then it is the last one. It stays that one while others are typed.
+    await refused({ hours: 'mornings', 'A note': 'Call us!' }, 'A note', note);
+    await refused({ hours: 'mornings', 'A note': 'Call us!', days: 'weeks' }, 'A note', note);
+    // Changed again after the others, it stands before them in the draft.
+    assert.equal(await draft.says({ 'A note': 'Call us', days: 'weeks' }), undefined);
+    await refused({ 'A note': 'Call us!', days: 'weeks' }, 'A note', note);
     // The client may be left empty. A unit may not, and not be long: only the path in the message tells which of them it is.
     await refused({ 'Client name': '', days: 'days of careful work' }, 'days', '“days of careful work” does not fit its place on page 1. Shorten it to 12 characters, then save.');
     await refused({ 'Client name': '', days: '' }, 'days', 'The text that said “days” on page 1 cannot be left empty. Type something there, then save.');
     await refused({ 'Client name': 'Client\nname', days: 'weeks' }, 'Client name', '“Client name” does not fit its place on page 1. Shorten it to one line, then save.');
     await refused({ '2026-09-22': 'In September', days: 'weeks' }, '2026-09-22', 'The document cannot be shown with “In September” in place of “2026-09-22” on page 1. Change it, then save.');
-    // Changed again after the others, it stands before them in the draft.
-    assert.equal(await draft.says({ 'A note': 'Call us', days: 'weeks' }), undefined);
-    const sentence = 'The document cannot be shown with “Call us!” in place of “A note” on page 1. Change it, then save.';
-    await refused({ 'A note': 'Call us!', days: 'weeks' }, 'A note', sentence);
-    // Nor does it move on to a text that is typed while the first one still stands in the way.
-    await refused({ 'A note': 'Call us!', days: 'weeks', hours: 'mornings' }, 'A note', sentence);
     const typed = [{ bindingId: draft.target('A note').runs[0].source!.bindingId, before: 'A note', after: 'Call us!' }];
     assert.ok(draftRefusal(draft.artifact, 'Anything else.', typed, typed));
     assert.equal(draftRefusal(draft.artifact, 'Rendering timed out after 30 seconds.', typed, typed), undefined, 'that is about no text');

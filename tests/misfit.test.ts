@@ -191,7 +191,7 @@ export default function Proof(){return <Document title={meta.title}><Page size="
   try {
     assert.equal(await draft.says({ 'First claim': long }), '“Words that somebody pasted here without…” does not fit its place on page 1. Shorten it, then save.');
     // Not the paragraph that the header runs into, though it has changed as well.
-    const { misfit } = await draft.preview({ 'Running head': long, 'First claim': 'A claim that takes two lines of the box that it has for itself' });
+    const { misfit } = await draft.preview({ 'Running head': long, 'First claim': 'A claim that takes two lines of the box that it has for itself, where one was enough before' });
     assert.deepEqual([misfit?.targetId, misfit?.message], [draft.target('Running head').id, '“Words that somebody pasted here without…” does not fit its place on page 1. Shorten it, then save.']);
   } finally { await draft.cleanup(); }
 });

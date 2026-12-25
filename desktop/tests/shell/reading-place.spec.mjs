@@ -167,6 +167,13 @@ test.describe.serial('the reading place', () => {
     await deselect();
     await page.keyboard.type('5');
     await enter(25);
+    // End goes to the last number, and puts the caret there as well: Backspace takes one digit of it.
+    await page.keyboard.press('End');
+    const last = await box().inputValue();
+    expect(last).toMatch(/^\d\d$/);
+    await page.keyboard.press('Backspace');
+    await expect(box()).toHaveValue(last[0]);
+    await enter(Number(last[0]));
   });
 
   test('thirty times in a row, from the zoom box and while the pages still move, the number typed is the number meant', async () => {

@@ -661,11 +661,13 @@ export function Reader({
     queueMicrotask(() => scroll.current?.focus({ preventScroll: true }));
     return false;
   }
-  // Saved meanwhile (Ctrl+S), or gone: there is nothing left to ask.
+  // Saved or gone meanwhile: there is nothing left to ask.
   useEffect(() => { if (editPending || !editing.count) setDiscarding(false); }, [editPending, editing.count]);
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+      // Nothing happens to the draft behind the question that is about it.
+      if (discarding) { if (/^[szy]$/i.test(event.key)) event.preventDefault(); return; }
       if (event.key.toLowerCase() === 's') { event.preventDefault(); void saveAll(); return; }
       if ((event.target as HTMLElement)?.closest('input,textarea,[contenteditable=true],#reader-panel') || composing) return;
       if (event.key.toLowerCase() === 'z') { event.preventDefault(); if (event.shiftKey) redoChange(); else undoChange(); }
@@ -673,7 +675,7 @@ export function Reader({
     };
     document.addEventListener('keydown', shortcut);
     return () => document.removeEventListener('keydown', shortcut);
-  }, [editing.session, editing.saving, editing.count, editing.stale, connected, editError, editor, composing, state.manualEdit]);
+  }, [editing.session, editing.saving, editing.count, editing.stale, connected, editError, editor, composing, state.manualEdit, discarding]);
   function scrollToBlock(block: string, preferredPage?: number, y?: number) {
     const found = preferredPage && pages[preferredPage - 1]?.fragments.some(fragment => fragment.id === block)
       ? preferredPage - 1 : pages.findIndex((item) => item.fragments.some((fragment) => fragment.id === block));

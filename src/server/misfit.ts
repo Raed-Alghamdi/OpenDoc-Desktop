@@ -5,8 +5,8 @@ import { quotedText } from '../shared/quoted';
 // What the page says about a draft whose text does not fit its place, or that leaves out one that has to be there. The issues
 // name blocks and containers, for agents; the person who typed gets their own words and the page.
 
-/** One value that a draft changes: what the document has there, and what was typed. */
-export interface DraftValue { bindingId?: string; before: string; after: string }
+/** One value that a draft changes: what the document has there, and what was typed. With its place in the text of a data file. */
+export interface DraftValue { bindingId?: string; before: string; after: string; field?: { text: string; start: number; end: number } }
 
 const holds = (target: TextTarget, value: DraftValue) => !!value.bindingId && target.runs.some(run => run.source?.bindingId === value.bindingId);
 const targetIn = (artifact: RenderArtifact, id: string) => artifact.textTargets?.find(target => target.id === id);
@@ -21,7 +21,8 @@ function growth(target: TextTarget, before: TextTarget | undefined, across: bool
 
 /**
  * The text that is to be shortened. The issue has the line that is out of its place, and that is often not the text that takes
- * the room: a longer one above pushed it there. So it is the changed text that grew most, among those in the same place.
+ * the room: a longer one above pushed it there. So it is the changed text that grew most, among those in the same place. One
+ * that stands below that place, in a box of its own, pushed nothing out of it.
  */
 function tooLong(issue: ReviewIssue, saved: RenderArtifact, draft: RenderArtifact, values: DraftValue[]) {
   const { bounds, clippingBounds: clip } = issue, changed = (draft.textTargets ?? []).filter(target => values.some(value => holds(target, value)));
@@ -35,7 +36,7 @@ function tooLong(issue: ReviewIssue, saved: RenderArtifact, draft: RenderArtifac
     if (target === out) return true;
     if (slide(target.blockId) !== slide(issue.blockId)) return false;
     const lost = isLost(target), lines = lost ? targetIn(saved, target.id)?.lines ?? [] : target.lines;
-    return flowed || lines.some(line => line.page === issue.page && line.x > place.x - 1 && line.x < place.x + place.width && line.y > place.y - 1 && (lost || line.y < bounds.y + bounds.height));
+    return flowed || lines.some(line => line.page === issue.page && line.x > place.x - 1 && line.x < place.x + place.width && line.y > place.y - 1 && line.y < place.y + place.height && (lost || line.y < bounds.y + bounds.height));
   };
   const grown = changed.filter(near).map(target => ({ target, by: growth(target, targetIn(saved, target.id), across) })).filter(item => item.by > 0.5);
   return grown.sort((a, b) => b.by - a.by)[0]?.target ?? out;
@@ -67,19 +68,43 @@ export function draftMisfit(saved: RenderArtifact, draft: RenderArtifact, values
   return { message: found.size > 1 ? `${found.size} texts do not fit their places. The first is ${text} ${place}. Shorten them, then save.` : `${text} does not fit its place ${place}. Shorten it, then save.`, ...first[1] };
 }
 
-/** A draft that gives no pages at all: a component refuses an empty text, such as a heading, or one too long to keep together. Which one, and where. */
-export function draftRefusal(saved: RenderArtifact, message: string, values: DraftValue[]): TextMisfit | undefined {
-  const places = values.flatMap(value => (saved.textTargets ?? []).filter(target => holds(target, value)).map(target => ({ value, target })));
-  const empty = /\bnonempty\b|\bneeds a short\b/.test(message) ? places.filter(({ value }) => !value.after.trim()) : [];
-  const long = /\btoo long\b|\bneeds a short\b/.test(message) ? places.sort((a, b) => b.value.after.length - a.value.after.length) : [];
-  // The message names the block, or the component it is a part of. The title of the whole document has none.
-  const words = message.split(/[\s:]+/), from = empty.length ? empty : long;
-  const named = (fits: (blockId: string, word: string) => boolean) => words.flatMap(word => from.filter(({ target }) => fits(target.blockId, word)))[0];
-  const found = named((id, word) => id === word) ?? named((id, word) => id.startsWith(`${word}-`)) ?? from.find(({ value }) => value.before.trim() === saved.meta.title.trim()) ?? from[0];
-  if (!found) return undefined;
-  const { value, target } = found, page = target.lines[0]?.page ?? 1, place = `on ${saved.format === 'presentation' ? 'slide' : 'page'} ${page}`;
+/** Whether one of these paths, such as `pricing.items[0].unit`, leads to this value of a data file. The first name may be that of the whole. */
+function isNamed(paths: string[], { text, start, end }: NonNullable<DraftValue['field']>) {
+  const data: unknown = JSON.parse(`${text.slice(0, start)}"\\u0000"${text.slice(end)}`);
+  const follow = (keys: string[]) => keys.reduce<unknown>((value, key) => (value as Record<string, unknown> | null | undefined)?.[key], data);
+  return paths.some(path => { const keys = path.match(/[\w$-]+/g)!; return follow(keys) === '\0' || follow(keys.slice(1)) === '\0'; });
+}
+/** How much a refusal allows: “at most 24 characters”, “up to 700 characters”, “1–700 characters”, “at most 8 supplied lines”. */
+const allowance = /(?:at most|up to|\d–)\s*(\d+)(?: supplied)? (characters|lines)\b/;
+
+/**
+ * A draft that gives no pages at all: the document's own code refuses a text, such as a heading left empty or a field that is too
+ * long. Its words are for agents. They name the field by its path or the block by its ID; failing both, it is a text of the kind
+ * they are about, or the last of `latest`: those typed since the draft last gave pages.
+ */
+export function draftRefusal(saved: RenderArtifact, message: string, values: DraftValue[], latest: DraftValue[]): TextMisfit | undefined {
+  // About no text, and in plain words already.
+  if (/^Render(?:ing timed out| worker exited)/.test(message)) return undefined;
+  const [, most, unit] = allowance.exec(message) ?? [], tooLong = /\btoo long\b/.test(message);
+  const isEmpty = ({ after }: DraftValue) => !after.trim();
+  const isLong = ({ after }: DraftValue) => !!most && (unit === 'lines' ? after.trim().split(/\r\n|\r|\n/) : after.trim()).length > Number(most);
+  const isRefused = (value: DraftValue) => isLong(value) || isEmpty(value) && /\bnon-?empty\b|\bneeds a short\b/.test(message);
+  const targets = (value: DraftValue) => (saved.textTargets ?? []).filter(target => holds(target, value));
+
+  const paths = message.match(/[\w$]+(?:\.[\w$-]+|\[\d+\])+/g) ?? [], id = /\b(?:List item|[A-Z]\w+) ([\w.-]+)/.exec(message)?.[1];
+  const inBlock = values.filter(value => targets(value).some(({ blockId }) => blockId === id || blockId.startsWith(`${id}-`)));
+  const value = values.find(({ field }) => field && isNamed(paths, field))
+    ?? inBlock.find(isRefused) ?? (tooLong ? inBlock.sort((a, b) => b.after.length - a.after.length)[0] : undefined)
+    ?? values.find(value => isRefused(value) && /\btitle\b/.test(message) && value.before.trim() === saved.meta.title.trim())
+    ?? latest.filter(isRefused).at(-1) ?? latest.at(-1);
+  const target = value && targets(value)[0];
+  if (!target) return undefined;
+  const page = target.lines[0]?.page ?? 1, place = `on ${saved.format === 'presentation' ? 'slide' : 'page'} ${page}`, was = quotedText(value.before), now = quotedText(value.after);
+  const least = isLong(value) ? ` to ${unit === 'lines' && most === '1' ? 'one line' : `${most} ${unit}`}` : '';
   return {
-    message: empty.length ? `The text that said ${quotedText(value.before)} ${place} cannot be left empty. Type something there, then save.` : `${quotedText(value.after)} does not fit its place ${place}. Shorten it, then save.`,
+    message: isEmpty(value) ? `The text that said ${was} ${place} cannot be left empty. Type something there, then save.`
+      : least || tooLong ? `${now} does not fit its place ${place}. Shorten it${least}, then save.`
+      : `The document cannot be shown with ${now} in place of ${was} ${place}. Change it, then save.`,
     page, blockId: target.blockId, targetId: target.id,
   };
 }

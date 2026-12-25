@@ -144,10 +144,20 @@ test.describe.serial('a whole template by hand', () => {
       await page.keyboard.press('Enter');
       await expect(question()).toContainText('Discard 2 unsaved changes?What you typed since the last save is lost.');
       await expect(question().getByRole('button', { name: 'Keep editing' })).toBeFocused();
+      // The draft behind the question stays as it is asked about.
+      await page.keyboard.press('Control+z');
+      await expect(question()).toContainText('Discard 2 unsaved changes?');
       await keep();
       await expect(question()).toHaveCount(0);
       await count(2);
     }
+    // The History panel offers it too, because a draft is in the way of a restore.
+    await page.getByRole('button', { name: 'Version history' }).click();
+    await page.locator('.history-notice-actions').getByRole('button', { name: 'Discard' }).click();
+    await expect(question()).toContainText('Discard 2 unsaved changes?');
+    await page.keyboard.press('Escape');
+    await count(2);
+    await page.getByRole('button', { name: 'Version history' }).click();
     await discard().click();
     await question().getByRole('button', { name: 'Discard' }).click();
     await expect(question()).toHaveCount(0);

@@ -33,7 +33,8 @@ export function assertSlideLayout(layout: LayoutInfo, slides: SlideInfo[], block
       // preflight permits decorative bleed; a slide's bounded composition does not.
       if (node.kind === 'Rect' && node.style.opacity !== 0 && (outside(node, paper) || clips.some(box => outside(node, box)))) {
         const message = `Slide ${expected}: ${id ?? 'a visual'} extends outside the slide or is clipped. Resize or reposition it.`;
-        fail({ code: 'slide-overflow', severity: 'error', message, page: index + 1, blockId: id, source: id ? blocks[id]?.source : undefined, bounds: boundsOf(node), parentBounds: parent && boundsOf(parent) });
+        const clip = misfits && clips.filter(box => outside(node, box)).at(-1);
+        fail({ code: 'slide-overflow', severity: 'error', message, page: index + 1, blockId: id, source: id ? blocks[id]?.source : undefined, bounds: boundsOf(node), parentBounds: parent && boundsOf(parent), ...(clip ? { clippingBounds: boundsOf(clip) } : {}) });
       }
       const nextClips = node.style?.overflow === 'Hidden' ? [...clips, node] : clips;
       node.children.forEach(child => visit(child, id, nextClips, node));

@@ -4,7 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { renderOnce } from '../src/server/render';
 import { TextEditService } from '../src/server/edits';
-import type { MisfitError } from '../src/server/misfit';
+import { draftRefusal, type MisfitError } from '../src/server/misfit';
 import type { DocumentState } from '../src/shared/types';
 import { fixture } from './helpers';
 
@@ -16,8 +16,9 @@ const deck = (one: string, two = box('b', '<Paragraph id="$-text" style={{fontSi
 export const meta={title:'Garden deck',description:'',theme:'neutral'};
 export default function Proof(){return <Presentation title={meta.title}><Slide id="one">${one}</Slide><Slide id="two">${two}</Slide></Presentation>}`;
 
-async function draftOf(source: string, format?: 'presentation') {
+async function draftOf(source: string, format?: 'presentation', data?: unknown) {
   const f = await fixture(), service = new TextEditService(f.root);
+  if (data) await writeFile(resolve(f.root, 'documents/proof/data.json'), JSON.stringify(data, null, 2));
   await writeFile(resolve(f.root, 'projects.json'), JSON.stringify({ version: 1, projects: [{ id: 'test-project', name: 'Test project', defaultTheme: null }], assignments: { proof: 'test-project' }, ...(format ? { formats: { proof: format } } : {}) }));
   await writeFile(f.entry, source);
   const { artifact } = await renderOnce(f.root, 'proof');
@@ -29,7 +30,7 @@ async function draftOf(source: string, format?: 'presentation') {
     return { targetId: found.id, start: run.start, end: run.end, replacement };
   }) });
   return {
-    f, target,
+    f, target, artifact,
     preview: (changes: Record<string, string>) => service.preview('proof', input(changes), state),
     says: async (changes: Record<string, string>) => (await service.preview('proof', input(changes), state)).misfit?.message,
     save: (changes: Record<string, string>) => service.apply('proof', input(changes), state),
@@ -79,6 +80,22 @@ test('the text that takes the room is named, and not the one below that it pushe
   } finally { await draft.cleanup(); }
 });
 
+test('a text in a box of its own is not blamed for the one above it, however much it grew', async () => {
+  // A small line above a large title, and a row that is cut off: its edge is out of the box then, and not its text.
+  const draft = await draftOf(deck(`<View style={{position:'absolute',left:40,top:30,width:300,height:28,overflow:'hidden'}}><Paragraph id="a-small" style={{fontSize:10}}>Small line</Paragraph></View>
+<View style={{position:'absolute',left:40,top:66,width:500,height:200,overflow:'hidden'}}><Heading id="a-title" level={1} style={{fontSize:30}}>First head</Heading></View>
+<View style={{position:'absolute',left:40,top:300,width:300,height:80,overflow:'hidden'}}><View style={{padding:15,backgroundColor:'#eeeeee'}}><Paragraph id="a-cell" style={{fontSize:12,lineHeight:1.5}}>Cell text</Paragraph></View></View>`), 'presentation');
+  const title = 'A headline that takes two lines of the box that it has for itself', small = 'Small words that go on for longer than the line has room, and then for some more, over three lines and a bit of a fourth one';
+  try {
+    assert.equal(await draft.says({ 'First head': title }), undefined);
+    for (const [text, words] of [['Small line', small], ['Cell text', small]]) {
+      const { misfit } = await draft.preview({ 'First head': title, [text]: words });
+      assert.deepEqual([misfit?.targetId, misfit?.message], [draft.target(text).id, '“Small words that go on for longer than…” does not fit its place on slide 1. Shorten it, then save.']);
+    }
+    assert.equal(await draft.says({ 'Small line': long, 'First head': `Another ${long}` }), '2 texts do not fit their places. The first is “Words that somebody pasted here without…” on slide 1. Shorten them, then save.');
+  } finally { await draft.cleanup(); }
+});
+
 test('a slide whose text flows on shows the further page, and the sentence keeps to the slide', async () => {
   const draft = await draftOf(deck('<Heading id="a-title" level={1}>First head</Heading><Paragraph id="a-text" style={{fontSize:24}}>First claim</Paragraph>'), 'presentation');
   try {
@@ -104,9 +121,43 @@ export const meta={title:'Garden report',description:'',theme:'neutral'};
 export default function Proof(){return <Document title={meta.title}><Pages title={meta.title}><Section id="work" title="The work" lead="First claim"><Paragraph id="a-text">Second claim</Paragraph></Section></Pages></Document>}`);
   try {
     for (const [changes, sentence] of [
-      [{ 'First claim': long, 'Second claim': 'A later change' }, '“Words that somebody pasted here without…” does not fit its place on page 1. Shorten it, then save.'],
+      [{ 'First claim': long, 'Second claim': 'A later change' }, '“Words that somebody pasted here without…” does not fit its place on page 1. Shorten it to 700 characters, then save.'],
       [{ 'First claim': '', 'Second claim': 'A later change' }, 'The text that said “First claim” on page 1 cannot be left empty. Type something there, then save.'],
     ] as const) await assert.rejects(draft.preview(changes), (error: MisfitError) => { assert.equal(error.misfit?.message, sentence); assert.equal(error.misfit?.blockId, 'work-lead'); return true; });
+  } finally { await draft.cleanup(); }
+});
+
+test('a field of a data file is named by its place there, and what a refusal does not explain by the text that was changed last', async () => {
+  const draft = await draftOf(`import {Document,Pages,Paragraph,TextSlot} from '../../src/document';
+import {validateTemplateInput} from '../../src/template'; import input from './data.json';
+const data=validateTemplateInput((value:any)=>{
+  value.rows.forEach((row:any,index:number)=>{if(!row.unit.trim()||row.unit.length>12)throw new Error('offer.rows['+index+'].unit: use nonempty text of at most 12 characters.');});
+  if(value.client.split('\\n').length>1)throw new Error('offer.client: use at most 1 supplied lines so this field fits its layout.');
+  if(!/^\\d{4}-/.test(value.due))throw new Error('offer.due: use a real date in YYYY-MM-DD format.');
+  if(value.note.includes('!'))throw new Error('No calls, please.');
+  return value;
+},input);
+export const meta={title:'Garden offer',description:'',theme:'neutral'};
+export const provenance={dataFile:'documents/proof/data.json'};
+export default function Proof(){return <Document title={meta.title}><Pages title={meta.title}>
+<Paragraph id="client"><TextSlot slot="client" field={['client']}>{data.client}</TextSlot></Paragraph>
+<Paragraph id="due"><TextSlot slot="due" field={['due']}>{data.due}</TextSlot></Paragraph>
+{data.rows.map((row:any)=><Paragraph key={row.id} id={'row-'+row.id}><TextSlot slot="unit" field={['rows',{id:row.id},'unit']}>{row.unit}</TextSlot></Paragraph>)}
+<Paragraph id="note"><TextSlot slot="note" field={['note']}>{data.note}</TextSlot></Paragraph>
+</Pages></Document>}`, undefined, { client: 'Client name', due: '2026-09-22', note: 'A note', rows: [{ id: 'one', unit: 'hours' }, { id: 'two', unit: 'days' }] });
+  const refused = async (changes: Record<string, string>, text: string, sentence: string) => { for (const send of [draft.preview, draft.save]) await assert.rejects(send(changes), (error: MisfitError) => { assert.deepEqual([error.misfit?.message, error.misfit?.targetId], [sentence, draft.target(text).id]); return true; }); };
+  try {
+    // The client may be left empty. A unit may not, and not be long: only the path in the message tells which of them it is.
+    await refused({ 'Client name': '', days: 'days of careful work' }, 'days', '“days of careful work” does not fit its place on page 1. Shorten it to 12 characters, then save.');
+    await refused({ 'Client name': '', days: '' }, 'days', 'The text that said “days” on page 1 cannot be left empty. Type something there, then save.');
+    await refused({ 'Client name': 'Client\nname', days: 'weeks' }, 'Client name', '“Client name” does not fit its place on page 1. Shorten it to one line, then save.');
+    await refused({ '2026-09-22': 'In September', days: 'weeks' }, '2026-09-22', 'The document cannot be shown with “In September” in place of “2026-09-22” on page 1. Change it, then save.');
+    // Changed again after the others, it stands before them in the draft.
+    assert.equal(await draft.says({ 'A note': 'Call us', days: 'weeks' }), undefined);
+    await refused({ 'A note': 'Call us!', days: 'weeks' }, 'A note', 'The document cannot be shown with “Call us!” in place of “A note” on page 1. Change it, then save.');
+    const typed = [{ bindingId: draft.target('A note').runs[0].source!.bindingId, before: 'A note', after: 'Call us!' }];
+    assert.ok(draftRefusal(draft.artifact, 'Anything else.', typed, typed));
+    assert.equal(draftRefusal(draft.artifact, 'Rendering timed out after 30 seconds.', typed, typed), undefined, 'that is about no text');
   } finally { await draft.cleanup(); }
 });
 

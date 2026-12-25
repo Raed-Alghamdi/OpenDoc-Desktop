@@ -32,6 +32,8 @@ export class TextEditService {
   private records = new Map<string, UndoRecord>();
   private queues = new Map<string, Promise<unknown>>();
   private previews = new Map<string, PreviewRecord>();
+  /** What was typed in the last draft that gave pages. */
+  private shown = new Map<string, DraftValue[]>();
   constructor(private root: string) {}
 
   /** Keep folder operations from racing an in-flight Save or Undo. */
@@ -144,7 +146,8 @@ export class TextEditService {
       count += changes.length;
     }
     if (!count || !first) throw new Error('Change some text before saving.');
-    const values = [...groups.values()].flatMap(({ source, value }) => value === undefined ? [] : [{ bindingId: source.bindingId, before: source.value, after: value }]);
+    const values = [...groups.values()].flatMap(({ source, file, value }): DraftValue[] => value === undefined ? [] : [{ bindingId: source.bindingId, before: source.value, after: value,
+      ...(source.kind === 'json-string' ? { field: { text: file.before, start: source.start, end: source.end } } : {}) }]);
     return { entry, files: [...files.values()].filter(file => file.afterDigest), overrides, values, summary: { ...first, count } };
   }
 
@@ -155,9 +158,12 @@ export class TextEditService {
       const result = await renderOnce(this.root, id, 30_000, prepared.overrides, true);
       const misfit = draftMisfit(saved, result.artifact, prepared.values);
       keepPlaces(saved, result.artifact);
+      this.shown.set(id, prepared.values);
       return { ...result, misfit };
     } catch (error) {
-      const { message } = error as Error, misfit = draftRefusal(saved, message, prepared.values);
+      const { message } = error as Error, shown = this.shown.get(id) ?? [];
+      const latest = prepared.values.filter(value => !shown.some(item => item.bindingId === value.bindingId && item.after === value.after));
+      const misfit = draftRefusal(saved, message, prepared.values, latest);
       throw misfit ? new MisfitError(misfit, message) : error;
     }
   }

@@ -18,7 +18,7 @@ export function PageNumberInput({
   const givingUp = useRef(false);
   const field = useRef<HTMLInputElement>(null);
   // Whoever types a number means that one, not a digit more of the one shown (115 for 15). So the next digit takes its place,
-  // until something is typed or somebody puts the caret into it, with a second click or an arrow key. Decided at the digit
+  // until something is typed or somebody puts the caret into it, with a second click or a key for that. Decided at the digit
   // itself: by then the selection may be gone, because the pages move on.
   const caret = useRef<"none" | "clicked" | "placed">("none");
   function takePlace(input: HTMLInputElement) {
@@ -85,7 +85,7 @@ export function PageNumberInput({
         }}
         onKeyDown={(event) => {
           if (/^(\p{Nd}|Backspace|Delete)$/u.test(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey) takePlace(event.currentTarget);
-          if (event.key === "ArrowLeft" || event.key === "ArrowRight") caret.current = "placed";
+          if (/^(ArrowLeft|ArrowRight|Home|End)$/.test(event.key)) caret.current = "placed";
           if (event.key === "Enter") {
             event.preventDefault();
             commit(draft);

@@ -10,7 +10,7 @@ import { documentEntry, renderOnce, validId } from './render';
 import { Conflict } from './comments';
 import { serializeSourceValue, textDigest, validateTextSyntax } from './text-source';
 import type { SourceOverride } from './source-overrides';
-import { draftMisfit, draftRefusal, MisfitError, type DraftValue } from './misfit';
+import { draftMisfit, draftRefusal, keepPlaces, MisfitError, type DraftValue } from './misfit';
 import { folderMade, originOf, readOrigins, trashMade } from './document-made';
 
 type EditInput = TextEditInput | TextEditBatchInput;
@@ -153,7 +153,9 @@ export class TextEditService {
     const saved = state.artifact!;
     try {
       const result = await renderOnce(this.root, id, 30_000, prepared.overrides, true);
-      return { ...result, misfit: draftMisfit(saved, result.artifact, prepared.values) };
+      const misfit = draftMisfit(saved, result.artifact, prepared.values);
+      keepPlaces(saved, result.artifact);
+      return { ...result, misfit };
     } catch (error) {
       const { message } = error as Error, misfit = draftRefusal(saved, message, prepared.values);
       throw misfit ? new MisfitError(misfit, message) : error;

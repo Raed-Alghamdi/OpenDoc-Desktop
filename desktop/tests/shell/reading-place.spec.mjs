@@ -164,7 +164,6 @@ test.describe.serial('the reading place', () => {
     await page.locator('.reader-scroll').focus();
     await box().click();
     await box().click();
-    await page.keyboard.press('End');
     await deselect();
     await page.keyboard.type('5');
     await enter(25);

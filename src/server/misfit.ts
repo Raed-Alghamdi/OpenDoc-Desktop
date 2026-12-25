@@ -9,11 +9,14 @@ import { quotedText } from '../shared/quoted';
 export interface DraftValue { bindingId?: string; before: string; after: string }
 
 const holds = (target: TextTarget, value: DraftValue) => !!value.bindingId && target.runs.some(run => run.source?.bindingId === value.bindingId);
+const targetIn = (artifact: RenderArtifact, id: string) => artifact.textTargets?.find(target => target.id === id);
 /** The room a text takes: down over all of its lines, across by the widest. */
 const size = (target: TextTarget | undefined, across: boolean) => {
   const lines = target?.lines ?? [];
   return across ? Math.max(0, ...lines.map(line => line.width)) : lines.reduce((sum, line) => sum + line.height, 0);
 };
+/** One that is longer than the rest of its page loses its beginning there, and with it all of its lines. */
+const isLost = (target: TextTarget) => !target.lines.length && !!target.text.trim();
 
 /**
  * The text that is to be shortened. The issue has the line that is out of its place, and that is often not the text that takes
@@ -27,10 +30,17 @@ function tooLong(issue: ReviewIssue, saved: RenderArtifact, draft: RenderArtifac
   const place = clip ?? { x: 0, y: 0, ...draft.pages[(issue.page ?? 1) - 1] };
   const across = Math.max(bounds.x + bounds.width - place.x - place.width, place.x - bounds.x) > Math.max(0, bounds.y + bounds.height - place.y - place.height);
   const flowed = issue.code === 'slide-page-count', slide = (id: string | undefined) => id && draft.blocks[id]?.slideId;
-  const near = changed.filter(target => target === out || slide(target.blockId) === slide(issue.blockId) && (flowed || target.lines.some(line => line.page === issue.page
-    && line.y < bounds.y + bounds.height && line.y > place.y - 1 && line.x > place.x - 1 && line.x < place.x + place.width)));
-  const grown = near.map(target => ({ target, by: size(target, across) - size(saved.textTargets?.find(item => item.id === target.id), across) })).filter(item => item.by > 0.5);
+  const near = changed.filter(target => target === out || slide(target.blockId) === slide(issue.blockId) && (flowed || (isLost(target) ? targetIn(saved, target.id) : target)?.lines.some(line => line.page === issue.page
+    && (line.y < bounds.y + bounds.height || isLost(target)) && line.y > place.y - 1 && line.x > place.x - 1 && line.x < place.x + place.width)));
+  const grown = near.map(target => ({ target, by: isLost(target) ? Infinity : size(target, across) - size(targetIn(saved, target.id), across) })).filter(item => item.by > 0.5);
   return grown.sort((a, b) => b.by - a.by)[0]?.target ?? out;
+}
+
+/** Those stay where they stood, so that the page still has something to click and to show. */
+export function keepPlaces(saved: RenderArtifact, draft: RenderArtifact) {
+  for (const target of draft.textTargets ?? []) if (isLost(target)) {
+    target.lines = targetIn(saved, target.id)?.lines.map(line => ({ ...line, start: Math.min(line.start, target.text.length), end: Math.min(line.end, target.text.length) })) ?? [];
+  }
 }
 
 /** The sentence about the texts of a draft that do not fit, and the place of the first. The preview shows it, and Save refuses with it. */

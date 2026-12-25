@@ -44,6 +44,8 @@ test('a text that does not fit is shown beside every other change, named with it
     const { artifact, misfit } = await draft.preview(changes);
     assert.equal(artifact.pages.length, 2);
     assert.equal(artifact.blocks['b-text'].text, 'A later change');
+    // Longer than the rest of the slide, it has no lines of its own to click: it stays where it stood.
+    assert.deepEqual(artifact.textTargets!.find(item => item.id === misfit!.targetId)!.lines.map(({ page, x, y }) => ({ page, x, y })), draft.target('First claim').lines.map(({ page, x, y }) => ({ page, x, y })));
     assert.deepEqual(misfit, { message: '“Words that somebody pasted here without…” does not fit its place on slide 1. Shorten it, then save.', page: 1, blockId: 'a-text', targetId: draft.target('First claim').id });
     const before = await readFile(draft.f.entry, 'utf8');
     await assert.rejects(draft.save(changes), (error: MisfitError) => { assert.deepEqual(error.misfit, misfit); return true; });
@@ -71,6 +73,7 @@ test('the text that takes the room is named, and not the one below that it pushe
       assert.deepEqual([misfit!.message, misfit!.blockId], [itself, 'a-title']);
     }
     assert.equal(await draft.says({ 'First head': 'Other head', 'First claim': long }), '“Words that somebody pasted here without…” does not fit its place on slide 1. Shorten it, then save.');
+    assert.equal((await draft.preview({ 'First head': long, 'First claim': 'Other claim' })).misfit!.blockId, 'a-title');
     // Each of the two would have been out by itself: the one that is longer comes first, and then the other.
     assert.equal((await draft.preview({ 'First head': higher, 'First claim': long })).misfit!.blockId, 'a-text');
   } finally { await draft.cleanup(); }

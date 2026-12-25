@@ -388,7 +388,9 @@ export async function prepareOpenDocService(options: { root: string; production:
       if (editPreview && req.method === 'POST' && validId(editPreview[1])) {
         const state = workspace.states.get(editPreview[1]);
         if (!state) { json(res, { error: 'Document not found.' }, 404); return; }
-        json(res, await edits.preview(state.id, await body(req, maxTextEditBytes, tooManyTextEdits), state)); return;
+        const gone = new AbortController();
+        res.once('close', () => gone.abort());
+        json(res, await edits.preview(state.id, await body(req, maxTextEditBytes, tooManyTextEdits), state, gone.signal)); return;
       }
       const editRoute = url.pathname.match(/^\/api\/documents\/([^/]+)\/edits(?:\/([^/]+)\/undo)?$/);
       if (editRoute && req.method === 'POST' && validId(editRoute[1])) {

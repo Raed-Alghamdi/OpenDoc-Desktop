@@ -210,8 +210,10 @@ export class TextEditService {
     current(state, input, id);
   }
 
-  preview(id: string, input: TextEditBatchInput, state: DocumentState): Promise<TextEditPreview> {
+  /** One that was given up while it waited is skipped: the page asks again after each change, and the last one and Save wait in this line. */
+  preview(id: string, input: TextEditBatchInput, state: DocumentState, signal?: AbortSignal): Promise<TextEditPreview> {
     return this.serialize(id, async () => {
+      signal?.throwIfAborted();
       const prepared = await this.prepare(id, input, state);
       const result = await this.render(id, prepared, state);
       try {

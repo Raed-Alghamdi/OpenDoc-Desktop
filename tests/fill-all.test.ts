@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { cp, readFile, rm } from 'node:fs/promises';
+import { cp, readdir, readFile, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { createFromTemplate, TemplateCatalog } from '../src/server/templates';
 import { renderOnce } from '../src/server/render';
@@ -80,7 +80,7 @@ test('over HTTP a draft of any size gets through, and one that is far too large 
     let connection: { origin: string; token: string } | undefined;
     await until(async () => { try { connection = JSON.parse(await readFile(resolve(f.root, '.opendoc/server.json'), 'utf8')); return true; } catch { if (child.exitCode !== null) throw new Error(logs); return false; } });
     const { origin, token } = connection!;
-    const post = (route: string, body: unknown) => fetch(`${origin}/api/${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-OpenDoc-Token': token, Origin: origin }, body: JSON.stringify(body) });
+    const post = (route: string, body: unknown, signal?: AbortSignal) => fetch(`${origin}/api/${route}`, { method: 'POST', signal, headers: { 'Content-Type': 'application/json', 'X-OpenDoc-Token': token, Origin: origin }, body: JSON.stringify(body) });
     const ready = async () => ((await fetch(`${origin}/api/documents`).then(response => response.json())) as DocumentState[]).find(state => state.status === 'ready');
     await until(async () => !!await ready(), 30_000);
     const state = (await ready())!, [edit] = fillIn(state.artifact!, others);
@@ -95,6 +95,19 @@ test('over HTTP a draft of any size gets through, and one that is far too large 
       }
     }
     assert.equal((await post('context', { documentId: 'proof', blockId: null, page: 1, editing: true, pendingEdits: 182 })).status, 200);
+
+    // Each change gives up the preview before it. Those that still wait for their turn are not rendered: the last one would wait for them all.
+    const rendered = async () => (await readdir(resolve(f.root, '.opendoc/renders'))).length, before = await rendered();
+    const preview = (replacement: string, signal?: AbortSignal) => post('documents/proof/edits/preview', { revision: state.revision, hash: state.artifact!.hash, edits: [{ ...edit, replacement }] }, signal);
+    for (const words of ['one', 'two', 'three', 'four', 'five']) {
+      const given = new AbortController();
+      const answer = preview(words, given.signal);
+      await new Promise(done => setTimeout(done, 60));
+      given.abort();
+      await assert.rejects(answer);
+    }
+    assert.equal((await (await preview('the last')).json()).artifact.textTargets.some((target: { text: string }) => target.text.includes('the last')), true);
+    assert.ok(await rendered() - before <= 2, `${await rendered() - before} previews were rendered`);
   } finally {
     child.kill('SIGTERM');
     await new Promise<void>(accept => { if (child.exitCode !== null) accept(); else child.once('exit', () => accept()); });

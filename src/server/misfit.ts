@@ -29,9 +29,8 @@ const startsIn = (line: Box, box: Box) => line.x > box.x - 1 && line.x < box.x +
  * less than all sticks out of that place, it is this one: without it all would fit. Otherwise a text above pushed it out, and it
  * is the changed text that grew most among those in the same place.
  */
-function tooLong(issue: ReviewIssue, errors: ReviewIssue[], saved: RenderArtifact, draft: RenderArtifact, values: DraftValue[]) {
-  const { bounds } = issue, targets = draft.textTargets ?? [], changed = targets.filter(target => values.some(value => holds(target, value)));
-  const inBlock = changed.filter(target => target.blockId === issue.blockId);
+function tooLong(issue: ReviewIssue, errors: ReviewIssue[], changed: TextTarget[], saved: RenderArtifact, draft: RenderArtifact) {
+  const { bounds } = issue, inBlock = changed.filter(target => target.blockId === issue.blockId);
   const out = inBlock.find(target => target.lines.some(line => line.x === bounds?.x && line.y === bounds?.y)) ?? (inBlock.length === 1 ? inBlock[0] : undefined);
   if (!bounds) return out;
   const placeOf = ({ page = 1, clippingBounds }: ReviewIssue): Box => clippingBounds ?? { x: 0, y: 0, width: draft.pages[page - 1].width, height: draft.pages[page - 1].height };
@@ -45,7 +44,7 @@ function tooLong(issue: ReviewIssue, errors: ReviewIssue[], saved: RenderArtifac
     const onPage = (target: TextTarget) => target.lines.filter(line => line.page === issue.page);
     const own = most(changed.filter(target => [bounds, place].every(box => onPage(target).some(line => startsIn(line, box)))));
     const same = errors.filter(item => item.page === issue.page && isDeepStrictEqual(placeOf(item), place));
-    const all = [...same.flatMap(item => item.bounds ?? []), ...targets.filter(target => same.some(item => item.blockId === target.blockId)).flatMap(onPage)];
+    const all = [...same.flatMap(item => item.bounds ?? []), ...(draft.textTargets ?? []).filter(target => same.some(item => item.blockId === target.blockId)).flatMap(onPage)];
     if (own && own.by >= Math.max(...all.map(sticksOut)) - tolerance) return own.target;
   }
 
@@ -70,10 +69,10 @@ export function keepPlaces(saved: RenderArtifact, draft: RenderArtifact) {
 export function draftMisfit(saved: RenderArtifact, draft: RenderArtifact, values: DraftValue[]): TextMisfit | undefined {
   const errors = (draft.issues ?? []).filter(issue => issue.severity === 'error').sort((a, b) => (a.page ?? 0) - (b.page ?? 0));
   if (!errors.length) return undefined;
-  const unit = draft.format === 'presentation' ? 'slide' : 'page';
+  const unit = draft.format === 'presentation' ? 'slide' : 'page', changed = (draft.textTargets ?? []).filter(target => values.some(value => holds(target, value)));
   const found = new Map<DraftValue, { page: number; blockId: string; targetId: string }>();
   for (const issue of errors) {
-    const target = tooLong(issue, errors, saved, draft, values), value = target && values.find(item => holds(target, item));
+    const target = tooLong(issue, errors, changed, saved, draft), value = target && values.find(item => holds(target, item));
     if (value && !found.has(value)) found.set(value, { page: issue.page ?? target.lines[0]?.page ?? 1, blockId: target.blockId, targetId: target.id });
   }
   const [first] = found;

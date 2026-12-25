@@ -176,8 +176,8 @@ export default function Proof(){return <Document title={meta.title}><Pages title
     // The client may be left empty, so that is not what is refused.
     await refused({ 'Client name': '', 'A note': 'Call us!', days: 'weeks' }, 'A note', note);
     // A unit may not, and not be long: the path in the message tells which of them it is.
-    await refused({ 'Client name': '', days: 'days of careful work' }, 'days', '“days of careful work” does not fit its place on page 1. Shorten it to 12 characters, then save.');
-    await refused({ 'Client name': '', days: '' }, 'days', 'The text that said “days” on page 1 cannot be left empty. Type something there, then save.');
+    await refused({ days: '', 'Client name': '' }, 'days', 'The text that said “days” on page 1 cannot be left empty. Type something there, then save.');
+    await refused({ days: 'days of careful work', 'Client name': '' }, 'days', '“days of careful work” does not fit its place on page 1. Shorten it to 12 characters, then save.');
     await refused({ 'Client name': 'Client\nname', days: 'weeks' }, 'Client name', '“Client name” does not fit its place on page 1. Shorten it to one line, then save.');
     await refused({ '2026-09-22': 'In September', days: 'weeks' }, '2026-09-22', 'The document cannot be shown with “In September” in place of “2026-09-22” on page 1. Change it, then save.');
   } finally { await draft.cleanup(); }

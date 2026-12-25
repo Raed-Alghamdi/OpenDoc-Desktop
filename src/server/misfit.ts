@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { RenderArtifact, ReviewIssue } from '../shared/types';
 import type { TextMisfit, TextTarget } from '../shared/selection';
 import { quotedText } from '../shared/quoted';
@@ -24,25 +25,28 @@ type Box = NonNullable<ReviewIssue['bounds']>;
 const startsIn = (line: Box, box: Box) => line.x > box.x - 1 && line.x < box.x + box.width && line.y > box.y - 1 && line.y < box.y + box.height;
 
 /**
- * The text that is to be shortened. The issue has the line or the box that sticks out of its place. If a text in there grew by no
- * less than that, it is that one: all would fit without it. Otherwise a text above pushed it out, and it is the changed text that
- * grew most among those in the same place.
+ * The text that is to be shortened. The issue has the line or the box that is out of its place. If a text in there grew by no
+ * less than all sticks out of that place, it is this one: without it all would fit. Otherwise a text above pushed it out, and it
+ * is the changed text that grew most among those in the same place.
  */
-function tooLong(issue: ReviewIssue, saved: RenderArtifact, draft: RenderArtifact, values: DraftValue[]) {
-  const { bounds, clippingBounds: clip } = issue, changed = (draft.textTargets ?? []).filter(target => values.some(value => holds(target, value)));
+function tooLong(issue: ReviewIssue, errors: ReviewIssue[], saved: RenderArtifact, draft: RenderArtifact, values: DraftValue[]) {
+  const { bounds } = issue, targets = draft.textTargets ?? [], changed = targets.filter(target => values.some(value => holds(target, value)));
   const inBlock = changed.filter(target => target.blockId === issue.blockId);
   const out = inBlock.find(target => target.lines.some(line => line.x === bounds?.x && line.y === bounds?.y)) ?? (inBlock.length === 1 ? inBlock[0] : undefined);
   if (!bounds) return out;
-  const place = clip ?? { x: 0, y: 0, ...draft.pages[(issue.page ?? 1) - 1] };
+  const placeOf = ({ page = 1, clippingBounds }: ReviewIssue): Box => clippingBounds ?? { x: 0, y: 0, width: draft.pages[page - 1].width, height: draft.pages[page - 1].height };
+  const place = placeOf(issue);
   const beside = (box: Box) => Math.max(box.x + box.width - place.x - place.width, place.x - box.x), below = (box: Box) => box.y + box.height - place.y - place.height;
   const across = beside(bounds) > Math.max(0, below(bounds)), sticksOut = across ? beside : below, flowed = issue.code === 'slide-page-count';
   const most = (targets: TextTarget[]) => targets.map(target => ({ target, by: growth(target, targetIn(saved, target.id), across) })).filter(item => item.by > 0.5).sort((a, b) => b.by - a.by)[0];
 
-  // What is left of a lost text stands at the top of the page, over others that have nothing to do with it.
-  if (!flowed && !(out && isLost(out)) && sticksOut(bounds) > 0) {
+  // Not so for a text that a header runs into, or for what is left of a lost one: those are out of place and stick out of nothing.
+  if (sticksOut(bounds) > 0) {
     const onPage = (target: TextTarget) => target.lines.filter(line => line.page === issue.page);
     const own = most(changed.filter(target => onPage(target).some(line => startsIn(line, bounds))));
-    if (own && own.by >= Math.max(...[bounds, ...onPage(own.target)].map(sticksOut)) - tolerance) return own.target;
+    const same = errors.filter(item => item.page === issue.page && isDeepStrictEqual(placeOf(item), place));
+    const all = [...same.flatMap(item => item.bounds ?? []), ...targets.filter(target => same.some(item => item.blockId === target.blockId)).flatMap(onPage)];
+    if (own && own.by >= Math.max(...all.map(sticksOut)) - tolerance) return own.target;
   }
 
   const slide = (id: string | undefined) => id && draft.blocks[id]?.slideId;
@@ -69,7 +73,7 @@ export function draftMisfit(saved: RenderArtifact, draft: RenderArtifact, values
   const unit = draft.format === 'presentation' ? 'slide' : 'page';
   const found = new Map<DraftValue, { page: number; blockId: string; targetId: string }>();
   for (const issue of errors) {
-    const target = tooLong(issue, saved, draft, values), value = target && values.find(item => holds(target, item));
+    const target = tooLong(issue, errors, saved, draft, values), value = target && values.find(item => holds(target, item));
     if (value && !found.has(value)) found.set(value, { page: issue.page ?? target.lines[0]?.page ?? 1, blockId: target.blockId, targetId: target.id });
   }
   const [first] = found;

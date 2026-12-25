@@ -161,7 +161,9 @@ export class TextEditService {
       this.shown.set(id, prepared.values);
       return { ...result, misfit };
     } catch (error) {
-      const { message } = error as Error, shown = this.shown.get(id) ?? [];
+      // As long as none did, all but the last one count as shown.
+      const { message } = error as Error, shown = this.shown.get(id) ?? prepared.values.slice(0, -1);
+      this.shown.set(id, shown);
       const latest = prepared.values.filter(value => !shown.some(item => item.bindingId === value.bindingId && item.after === value.after));
       const misfit = draftRefusal(saved, message, prepared.values, latest);
       throw misfit ? new MisfitError(misfit, message) : error;

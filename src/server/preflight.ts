@@ -64,7 +64,7 @@ function flowedOn(layout: LayoutInfo, blocks: Record<string, BlockInfo>): Pick<R
   });
 }
 
-const tolerance = 0.75;
+export const tolerance = 0.75;
 // As for paragraph widows and orphans, a split table keeps at least two rows on each page.
 const minimumTableRows = 2;
 // The engine lays out {{pageNumber}} and {{totalPages}} as these characters, at a nominal width.

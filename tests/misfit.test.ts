@@ -80,16 +80,17 @@ test('the text that takes the room is named, and not the one below that it pushe
   } finally { await draft.cleanup(); }
 });
 
-test('a text in a box of its own is not blamed for the one above it, however much it grew', async () => {
-  // A small line above a large title, and a row that is cut off: its edge is out of the box then, and not its text.
+test('a text that would fit by itself is not blamed for a smaller one that would not, however much it grew', async () => {
+  // A small line above a large title, a row that is cut off (its edge is out of the box then, and not its text), and a line at the foot.
   const draft = await draftOf(deck(`<View style={{position:'absolute',left:40,top:30,width:300,height:28,overflow:'hidden'}}><Paragraph id="a-small" style={{fontSize:10}}>Small line</Paragraph></View>
 <View style={{position:'absolute',left:40,top:66,width:500,height:200,overflow:'hidden'}}><Heading id="a-title" level={1} style={{fontSize:30}}>First head</Heading></View>
-<View style={{position:'absolute',left:40,top:300,width:300,height:80,overflow:'hidden'}}><View style={{padding:15,backgroundColor:'#eeeeee'}}><Paragraph id="a-cell" style={{fontSize:12,lineHeight:1.5}}>Cell text</Paragraph></View></View>`), 'presentation');
+<View style={{position:'absolute',left:40,top:300,width:300,height:80,overflow:'hidden'}}><View style={{padding:15,backgroundColor:'#eeeeee'}}><Paragraph id="a-cell" style={{fontSize:12,lineHeight:1.5}}>Cell text</Paragraph></View></View>
+<View style={{position:'absolute',left:40,top:515,width:300}}><Paragraph id="a-foot" style={{fontSize:9}}>Foot line</Paragraph></View>`), 'presentation');
   const title = 'A headline that takes two lines of the box that it has for itself', small = 'Small words that go on for longer than the line has room, and then for some more, over three lines and a bit of a fourth one';
   try {
     assert.equal(await draft.says({ 'First head': title }), undefined);
-    for (const [text, words] of [['Small line', small], ['Cell text', small]]) {
-      const { misfit } = await draft.preview({ 'First head': title, [text]: words });
+    for (const text of ['Small line', 'Cell text', 'Foot line']) {
+      const { misfit } = await draft.preview({ 'First head': title, [text]: small });
       assert.deepEqual([misfit?.targetId, misfit?.message], [draft.target(text).id, '“Small words that go on for longer than…” does not fit its place on slide 1. Shorten it, then save.']);
     }
     assert.equal(await draft.says({ 'Small line': long, 'First head': `Another ${long}` }), '2 texts do not fit their places. The first is “Words that somebody pasted here without…” on slide 1. Shorten them, then save.');
@@ -154,7 +155,10 @@ export default function Proof(){return <Document title={meta.title}><Pages title
     await refused({ '2026-09-22': 'In September', days: 'weeks' }, '2026-09-22', 'The document cannot be shown with “In September” in place of “2026-09-22” on page 1. Change it, then save.');
     // Changed again after the others, it stands before them in the draft.
     assert.equal(await draft.says({ 'A note': 'Call us', days: 'weeks' }), undefined);
-    await refused({ 'A note': 'Call us!', days: 'weeks' }, 'A note', 'The document cannot be shown with “Call us!” in place of “A note” on page 1. Change it, then save.');
+    const sentence = 'The document cannot be shown with “Call us!” in place of “A note” on page 1. Change it, then save.';
+    await refused({ 'A note': 'Call us!', days: 'weeks' }, 'A note', sentence);
+    // Nor does it move on to a text that is typed while the first one still stands in the way.
+    await refused({ 'A note': 'Call us!', days: 'weeks', hours: 'mornings' }, 'A note', sentence);
     const typed = [{ bindingId: draft.target('A note').runs[0].source!.bindingId, before: 'A note', after: 'Call us!' }];
     assert.ok(draftRefusal(draft.artifact, 'Anything else.', typed, typed));
     assert.equal(draftRefusal(draft.artifact, 'Rendering timed out after 30 seconds.', typed, typed), undefined, 'that is about no text');

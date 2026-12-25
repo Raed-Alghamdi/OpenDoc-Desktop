@@ -1,6 +1,7 @@
 import type { RenderArtifact, ReviewIssue } from '../shared/types';
 import type { TextMisfit, TextTarget } from '../shared/selection';
 import { quotedText } from '../shared/quoted';
+import { tolerance } from './preflight';
 
 // What the page says about a draft whose text does not fit its place, or that leaves out one that has to be there. The issues
 // name blocks and containers, for agents; the person who typed gets their own words and the page.
@@ -19,10 +20,13 @@ function growth(target: TextTarget, before: TextTarget | undefined, across: bool
   return size(target.lines) - size(before?.lines ?? []);
 }
 
+type Box = NonNullable<ReviewIssue['bounds']>;
+const startsIn = (line: Box, box: Box) => line.x > box.x - 1 && line.x < box.x + box.width && line.y > box.y - 1 && line.y < box.y + box.height;
+
 /**
- * The text that is to be shortened. The issue has the line that is out of its place, and that is often not the text that takes
- * the room: a longer one above pushed it there. So it is the changed text that grew most, among those in the same place. One
- * that stands below that place, in a box of its own, pushed nothing out of it.
+ * The text that is to be shortened. The issue has the line or the box that sticks out of its place. If a text in there grew by no
+ * less than that, it is that one: all would fit without it. Otherwise a text above pushed it out, and it is the changed text that
+ * grew most among those in the same place.
  */
 function tooLong(issue: ReviewIssue, saved: RenderArtifact, draft: RenderArtifact, values: DraftValue[]) {
   const { bounds, clippingBounds: clip } = issue, changed = (draft.textTargets ?? []).filter(target => values.some(value => holds(target, value)));
@@ -30,16 +34,25 @@ function tooLong(issue: ReviewIssue, saved: RenderArtifact, draft: RenderArtifac
   const out = inBlock.find(target => target.lines.some(line => line.x === bounds?.x && line.y === bounds?.y)) ?? (inBlock.length === 1 ? inBlock[0] : undefined);
   if (!bounds) return out;
   const place = clip ?? { x: 0, y: 0, ...draft.pages[(issue.page ?? 1) - 1] };
-  const across = Math.max(bounds.x + bounds.width - place.x - place.width, place.x - bounds.x) > Math.max(0, bounds.y + bounds.height - place.y - place.height);
-  const flowed = issue.code === 'slide-page-count', slide = (id: string | undefined) => id && draft.blocks[id]?.slideId;
+  const beside = (box: Box) => Math.max(box.x + box.width - place.x - place.width, place.x - box.x), below = (box: Box) => box.y + box.height - place.y - place.height;
+  const across = beside(bounds) > Math.max(0, below(bounds)), sticksOut = across ? beside : below, flowed = issue.code === 'slide-page-count';
+  const most = (targets: TextTarget[]) => targets.map(target => ({ target, by: growth(target, targetIn(saved, target.id), across) })).filter(item => item.by > 0.5).sort((a, b) => b.by - a.by)[0];
+
+  // What is left of a lost text stands at the top of the page, over others that have nothing to do with it.
+  if (!flowed && !(out && isLost(out)) && sticksOut(bounds) > 0) {
+    const onPage = (target: TextTarget) => target.lines.filter(line => line.page === issue.page);
+    const own = most(changed.filter(target => onPage(target).some(line => startsIn(line, bounds))));
+    if (own && own.by >= Math.max(...[bounds, ...onPage(own.target)].map(sticksOut)) - tolerance) return own.target;
+  }
+
+  const slide = (id: string | undefined) => id && draft.blocks[id]?.slideId;
   const near = (target: TextTarget) => {
     if (target === out) return true;
     if (slide(target.blockId) !== slide(issue.blockId)) return false;
     const lost = isLost(target), lines = lost ? targetIn(saved, target.id)?.lines ?? [] : target.lines;
-    return flowed || lines.some(line => line.page === issue.page && line.x > place.x - 1 && line.x < place.x + place.width && line.y > place.y - 1 && line.y < place.y + place.height && (lost || line.y < bounds.y + bounds.height));
+    return flowed || lines.some(line => line.page === issue.page && startsIn(line, place) && (lost || line.y < bounds.y + bounds.height));
   };
-  const grown = changed.filter(near).map(target => ({ target, by: growth(target, targetIn(saved, target.id), across) })).filter(item => item.by > 0.5);
-  return grown.sort((a, b) => b.by - a.by)[0]?.target ?? out;
+  return most(changed.filter(near))?.target ?? out;
 }
 
 /** Those stay where they stood, so that the page still has something to click and to show. */
@@ -80,7 +93,7 @@ const allowance = /(?:at most|up to|\d–)\s*(\d+)(?: supplied)? (characters|lin
 /**
  * A draft that gives no pages at all: the document's own code refuses a text, such as a heading left empty or a field that is too
  * long. Its words are for agents. They name the field by its path or the block by its ID; failing both, it is a text of the kind
- * they are about, or the last of `latest`: those typed since the draft last gave pages.
+ * they are about, or simply the likely one: the first of `latest`, those typed since the draft last gave pages.
  */
 export function draftRefusal(saved: RenderArtifact, message: string, values: DraftValue[], latest: DraftValue[]): TextMisfit | undefined {
   // About no text, and in plain words already.
@@ -91,12 +104,13 @@ export function draftRefusal(saved: RenderArtifact, message: string, values: Dra
   const isRefused = (value: DraftValue) => isLong(value) || isEmpty(value) && /\bnon-?empty\b|\bneeds a short\b/.test(message);
   const targets = (value: DraftValue) => (saved.textTargets ?? []).filter(target => holds(target, value));
 
+  const likely = [...latest, ...[...values].reverse()];
   const paths = message.match(/[\w$]+(?:\.[\w$-]+|\[\d+\])+/g) ?? [], id = /\b(?:List item|[A-Z]\w+) ([\w.-]+)/.exec(message)?.[1];
-  const inBlock = values.filter(value => targets(value).some(({ blockId }) => blockId === id || blockId.startsWith(`${id}-`)));
+  const inBlock = likely.filter(value => targets(value).some(({ blockId }) => blockId === id || blockId.startsWith(`${id}-`)));
   const value = values.find(({ field }) => field && isNamed(paths, field))
     ?? inBlock.find(isRefused) ?? (tooLong ? inBlock.sort((a, b) => b.after.length - a.after.length)[0] : undefined)
-    ?? values.find(value => isRefused(value) && /\btitle\b/.test(message) && value.before.trim() === saved.meta.title.trim())
-    ?? latest.filter(isRefused).at(-1) ?? latest.at(-1);
+    ?? likely.find(value => isRefused(value) && /\btitle\b/.test(message) && value.before.trim() === saved.meta.title.trim())
+    ?? likely.find(isRefused) ?? likely[0];
   const target = value && targets(value)[0];
   if (!target) return undefined;
   const page = target.lines[0]?.page ?? 1, place = `on ${saved.format === 'presentation' ? 'slide' : 'page'} ${page}`, was = quotedText(value.before), now = quotedText(value.after);

@@ -151,20 +151,21 @@ export default function Proof(){return <Document title={meta.title}><Pages title
   const refused = async (changes: Record<string, string>, text: string, sentence: string) => { for (const send of [draft.preview, draft.save]) await assert.rejects(send(changes), (error: MisfitError) => { assert.deepEqual([error.misfit?.message, error.misfit?.targetId], [sentence, draft.target(text).id]); return true; }); };
   const note = 'The document cannot be shown with “Call us!” in place of “A note” on page 1. Change it, then save.';
   try {
-    // Of a draft that comes back after a restart the service knows nothing yet: then it is the last one. It stays that one while others are typed.
+    // Of a draft that comes back after a restart the service knows nothing yet: it is the last one then, and stays it while others are typed.
     await refused({ hours: 'mornings', 'A note': 'Call us!' }, 'A note', note);
     await refused({ hours: 'mornings', 'A note': 'Call us!', days: 'weeks' }, 'A note', note);
     // Changed again after the others, it stands before them in the draft.
     assert.equal(await draft.says({ 'A note': 'Call us', days: 'weeks' }), undefined);
-    await refused({ 'A note': 'Call us!', days: 'weeks' }, 'A note', note);
-    // The client may be left empty. A unit may not, and not be long: only the path in the message tells which of them it is.
+    // The client may be left empty, so that is not what is refused.
+    await refused({ 'Client name': '', 'A note': 'Call us!', days: 'weeks' }, 'A note', note);
+    // A unit may not, and not be long: the path in the message tells which of them it is.
     await refused({ 'Client name': '', days: 'days of careful work' }, 'days', '“days of careful work” does not fit its place on page 1. Shorten it to 12 characters, then save.');
     await refused({ 'Client name': '', days: '' }, 'days', 'The text that said “days” on page 1 cannot be left empty. Type something there, then save.');
     await refused({ 'Client name': 'Client\nname', days: 'weeks' }, 'Client name', '“Client name” does not fit its place on page 1. Shorten it to one line, then save.');
     await refused({ '2026-09-22': 'In September', days: 'weeks' }, '2026-09-22', 'The document cannot be shown with “In September” in place of “2026-09-22” on page 1. Change it, then save.');
     const typed = [{ bindingId: draft.target('A note').runs[0].source!.bindingId, before: 'A note', after: 'Call us!' }];
-    assert.ok(draftRefusal(draft.artifact, 'Anything else.', typed, typed));
-    assert.equal(draftRefusal(draft.artifact, 'Rendering timed out after 30 seconds.', typed, typed), undefined, 'that is about no text');
+    assert.ok(draftRefusal(draft.artifact, 'Anything else.', typed));
+    assert.equal(draftRefusal(draft.artifact, 'Rendering timed out after 30 seconds.', typed), undefined, 'that is about no text');
   } finally { await draft.cleanup(); }
 });
 

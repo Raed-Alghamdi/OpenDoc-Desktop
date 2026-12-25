@@ -97,9 +97,9 @@ const allowance = /(?:at most|up to|\d–)\s*(\d+)(?: supplied)? (characters|lin
 /**
  * A draft that gives no pages at all: the document's own code refuses a text, such as a heading left empty or a field that is too
  * long. Its words are for agents. They name the field by its path or the block by its ID; failing both, it is a text of the kind
- * they are about, or simply the likely one: the first of `latest`, those typed since the draft last gave pages.
+ * they are about, or simply the likely one. `values` begin with that.
  */
-export function draftRefusal(saved: RenderArtifact, message: string, values: DraftValue[], latest: DraftValue[]): TextMisfit | undefined {
+export function draftRefusal(saved: RenderArtifact, message: string, values: DraftValue[]): { value: DraftValue; misfit: TextMisfit } | undefined {
   // About no text, and in plain words already.
   if (/^Render(?:ing timed out| worker exited)/.test(message)) return undefined;
   const [, most, unit] = allowance.exec(message) ?? [], tooLong = /\btoo long\b/.test(message);
@@ -108,23 +108,20 @@ export function draftRefusal(saved: RenderArtifact, message: string, values: Dra
   const isRefused = (value: DraftValue) => isLong(value) || isEmpty(value) && /\bnon-?empty\b|\bneeds a short\b/.test(message);
   const targets = (value: DraftValue) => (saved.textTargets ?? []).filter(target => holds(target, value));
 
-  const likely = [...latest, ...[...values].reverse()];
   const paths = message.match(/[\w$]+(?:\.[\w$-]+|\[\d+\])+/g) ?? [], id = /\b(?:List item|[A-Z]\w+) ([\w.-]+)/.exec(message)?.[1];
-  const inBlock = likely.filter(value => targets(value).some(({ blockId }) => blockId === id || blockId.startsWith(`${id}-`)));
+  const inBlock = values.filter(value => targets(value).some(({ blockId }) => blockId === id || blockId.startsWith(`${id}-`)));
   const value = values.find(({ field }) => field && isNamed(paths, field))
     ?? inBlock.find(isRefused) ?? (tooLong ? inBlock.sort((a, b) => b.after.length - a.after.length)[0] : undefined)
-    ?? likely.find(value => isRefused(value) && /\btitle\b/.test(message) && value.before.trim() === saved.meta.title.trim())
-    ?? likely.find(isRefused) ?? likely[0];
+    ?? values.find(value => isRefused(value) && /\btitle\b/.test(message) && value.before.trim() === saved.meta.title.trim())
+    ?? values.find(isRefused) ?? values[0];
   const target = value && targets(value)[0];
   if (!target) return undefined;
   const page = target.lines[0]?.page ?? 1, place = `on ${saved.format === 'presentation' ? 'slide' : 'page'} ${page}`, was = quotedText(value.before), now = quotedText(value.after);
   const least = isLong(value) ? ` to ${unit === 'lines' && most === '1' ? 'one line' : `${most} ${unit}`}` : '';
-  return {
-    message: isEmpty(value) ? `The text that said ${was} ${place} cannot be left empty. Type something there, then save.`
-      : least || tooLong ? `${now} does not fit its place ${place}. Shorten it${least}, then save.`
-      : `The document cannot be shown with ${now} in place of ${was} ${place}. Change it, then save.`,
-    page, blockId: target.blockId, targetId: target.id,
-  };
+  const sentence = isEmpty(value) ? `The text that said ${was} ${place} cannot be left empty. Type something there, then save.`
+    : least || tooLong ? `${now} does not fit its place ${place}. Shorten it${least}, then save.`
+    : `The document cannot be shown with ${now} in place of ${was} ${place}. Change it, then save.`;
+  return { value, misfit: { message: sentence, page, blockId: target.blockId, targetId: target.id } };
 }
 
 /** Refuses a preview or a save. The page shows `misfit`; the message may be the renderer's own, for whoever else asks. */

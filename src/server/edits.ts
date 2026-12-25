@@ -32,8 +32,8 @@ export class TextEditService {
   private records = new Map<string, UndoRecord>();
   private queues = new Map<string, Promise<unknown>>();
   private previews = new Map<string, PreviewRecord>();
-  /** What was typed in the last draft that gave pages. */
-  private shown = new Map<string, DraftValue[]>();
+  /** For each document what was typed in the last draft that gave pages, and the text that stopped the drafts since. */
+  private drafts = new Map<string, { shown: DraftValue[]; stopped?: string }>();
   constructor(private root: string) {}
 
   /** Keep folder operations from racing an in-flight Save or Undo. */
@@ -158,15 +158,15 @@ export class TextEditService {
       const result = await renderOnce(this.root, id, 30_000, prepared.overrides, true);
       const misfit = draftMisfit(saved, result.artifact, prepared.values);
       keepPlaces(saved, result.artifact);
-      this.shown.set(id, prepared.values);
+      this.drafts.set(id, { shown: prepared.values });
       return { ...result, misfit };
     } catch (error) {
-      // As long as none did, all but the last one count as shown.
-      const { message } = error as Error, shown = this.shown.get(id) ?? prepared.values.slice(0, -1);
-      this.shown.set(id, shown);
-      const latest = prepared.values.filter(value => !shown.some(item => item.bindingId === value.bindingId && item.after === value.after));
-      const misfit = draftRefusal(saved, message, prepared.values, latest);
-      throw misfit ? new MisfitError(misfit, message) : error;
+      const { message } = error as Error, { shown, stopped } = this.drafts.get(id) ?? { shown: [] };
+      // Likely it is still the text that stopped the draft before, or else the last one typed since it gave pages.
+      const likely = ({ bindingId, after }: DraftValue) => bindingId === stopped ? 2 : shown.some(item => item.bindingId === bindingId && item.after === after) ? 0 : 1;
+      const refusal = draftRefusal(saved, message, [...prepared.values].reverse().sort((a, b) => likely(b) - likely(a)));
+      this.drafts.set(id, { shown, stopped: refusal?.value.bindingId });
+      throw refusal ? new MisfitError(refusal.misfit, message) : error;
     }
   }
 

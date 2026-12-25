@@ -100,8 +100,8 @@ const allowance = /(?:at most|up to|\d–)\s*(\d+)(?: supplied)? (characters|lin
  * they are about, or simply the likely one. `values` begin with that.
  */
 export function draftRefusal(saved: RenderArtifact, message: string, values: DraftValue[]): { value: DraftValue; misfit: TextMisfit } | undefined {
-  // About no text, and in plain words already.
-  if (/^Render(?:ing timed out| worker exited)/.test(message)) return undefined;
+  // OpenDoc's own words, plain already: another text would not help.
+  if (/^(?:Rendering timed out|Render worker exited|The document does not declare a data parser)/.test(message)) return undefined;
   const [, most, unit] = allowance.exec(message) ?? [], tooLong = /\btoo long\b/.test(message);
   const isEmpty = ({ after }: DraftValue) => !after.trim();
   const isLong = ({ after }: DraftValue) => !!most && (unit === 'lines' ? after.trim().split(/\r\n|\r|\n/) : after.trim()).length > Number(most);

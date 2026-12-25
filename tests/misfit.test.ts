@@ -132,6 +132,21 @@ export default function Proof(){return <Document title={meta.title}><Pages title
   } finally { await draft.cleanup(); }
 });
 
+test('a refusal that no other text would cure keeps its own words', async () => {
+  const draft = await draftOf(`import {Document,Pages,Paragraph,TextSlot} from '../../src/document';
+import data from './data.json';
+export const meta={title:'Garden offer',description:'',theme:'neutral'};
+export const provenance={dataFile:'documents/proof/data.json'};
+export default function Proof(){return <Document title={meta.title}><Pages title={meta.title}><Paragraph id="note"><TextSlot slot="note" field={['note']}>{data.note}</TextSlot></Paragraph></Pages></Document>}`, undefined, { note: 'A note' });
+  const plain = (words: RegExp) => (error: MisfitError) => { assert.equal(error.misfit, undefined); assert.match(error.message, words); return true; };
+  try {
+    await assert.rejects(draft.preview({ 'A note': 'Another note' }), plain(/^The document does not declare a data parser .+ Ask your agent to change it\.$/));
+    const typed = [{ bindingId: draft.target('A note').runs[0].source!.bindingId, before: 'A note', after: 'Another note' }];
+    assert.ok(draftRefusal(draft.artifact, 'Anything else.', typed));
+    assert.equal(draftRefusal(draft.artifact, 'Rendering timed out after 30 seconds.', typed), undefined);
+  } finally { await draft.cleanup(); }
+});
+
 test('a field of a data file is named by its place there, and a refusal that explains nothing is put down to the text at which it began', async () => {
   const draft = await draftOf(`import {Document,Pages,Paragraph,TextSlot} from '../../src/document';
 import {validateTemplateInput} from '../../src/template'; import input from './data.json';
@@ -165,9 +180,6 @@ export default function Proof(){return <Document title={meta.title}><Pages title
     await refused({ 'Client name': '', days: '' }, 'days', 'The text that said “days” on page 1 cannot be left empty. Type something there, then save.');
     await refused({ 'Client name': 'Client\nname', days: 'weeks' }, 'Client name', '“Client name” does not fit its place on page 1. Shorten it to one line, then save.');
     await refused({ '2026-09-22': 'In September', days: 'weeks' }, '2026-09-22', 'The document cannot be shown with “In September” in place of “2026-09-22” on page 1. Change it, then save.');
-    const typed = [{ bindingId: draft.target('A note').runs[0].source!.bindingId, before: 'A note', after: 'Call us!' }];
-    assert.ok(draftRefusal(draft.artifact, 'Anything else.', typed));
-    assert.equal(draftRefusal(draft.artifact, 'Rendering timed out after 30 seconds.', typed), undefined, 'that is about no text');
   } finally { await draft.cleanup(); }
 });
 

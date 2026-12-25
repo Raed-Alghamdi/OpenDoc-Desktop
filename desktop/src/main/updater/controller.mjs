@@ -133,7 +133,7 @@ export class UpdateController {
     return () => this.hooks.delete(callback);
   }
 
-  /** Resolves when every dialog and hook started in the background has finished (for tests). */
+  /** Resolves when the user has answered what start() had to say (that the app was updated, or could not be), and nothing else runs in the background. */
   async idle() {
     while (this.background.size) await Promise.allSettled([...this.background]);
   }

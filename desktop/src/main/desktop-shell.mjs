@@ -189,11 +189,11 @@ export class DesktopShell {
     if (early?.closed || this.stopped) return; // The window was closed meanwhile, and the app is quitting.
     if (!result?.ok && !(await chosen())) await this.showPicker(result);
     if (interrupted) void ask('showMessageBox', this.#parent(), { type: 'info', title: 'A restore was interrupted', message: interrupted.message, detail: interrupted.detail, buttons: ['OK'], noLink: true });
-    // The agent command (AppImage launcher, macOS refresh) is set up once a window is up, and never holds the app back.
-    // Then the user hears, once, if their shell runs another opendoc.
-    void this.commandLine.launch().then(launched => this.commandLine.warnIfHidden(launched));
     // The updater checks only while the app is open: at launch, then daily. It never holds the app back or throws.
-    void this.updates.start();
+    const told = this.updates.start().then(() => this.updates.idle());
+    // The agent command (AppImage launcher, macOS refresh) is set up once a window is up, and never holds the app back.
+    // Then the user hears, once, if their shell runs another opendoc. After an update they hear of that first.
+    void this.commandLine.launch().then(async launched => { await told; await this.commandLine.warnIfHidden(launched); });
     // Keeps what the user connected in step with this app's files; a no-op when nothing is connected.
     void this.#refreshIntegrations();
   }

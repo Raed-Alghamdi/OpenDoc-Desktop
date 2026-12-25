@@ -130,14 +130,15 @@ export class DesktopShell {
 
   /** What Restart to Update needs of the shell to install a package (install-flow.mjs). */
   #installHost() {
+    let was = null; // the workspace that was closed for it, which opens again as it was
     return {
       busy: () => this.creating ? 'A workspace is being created.' : this.opening ? 'A workspace is opening.' : this.restore.busy ? 'A backup is being restored.'
         : this.switching || this.closingWorkspace || this.current?.window?.asking ? 'The workspace is closing.'
           : this.current?.supervisor?.transport.exporting ? 'An export is running.'
             : asking() ? 'OpenDoc Desktop waits for your answer in another window.' : null,
-      root: () => this.current?.root ?? null,
+      root: () => this.current?.root ?? (this.returning?.reopen ? this.returning.root : null), // the picker may wait for a folder to come back
       leave: async left => {
-        const { current } = this;
+        const current = was = this.current;
         if (this.stopped || this.ending) return false;
         void this.#refreshMenu(); // Quit alone, from the click on
         return this.#leaveCurrent(() => current.window.quits ? undefined : left()); // the user can quit while Leave or Stay is asked
@@ -151,7 +152,7 @@ export class DesktopShell {
       back: async root => {
         this.switching = false; // the window that opens now ends the app when it is closed, like any other
         this.#progress(root ? 'Opening the workspace…' : 'Please wait…', 'The update was not installed');
-        const opened = root ? await this.openWorkspace(root) : undefined;
+        const opened = root ? await this.openWorkspace(root, { was }) : undefined;
         if (!opened?.ok && !this.stopped && !this.ending) await this.showPicker(opened);
         this.#progress(null);
         return !this.stopped && !this.ending;
@@ -330,13 +331,14 @@ export class DesktopShell {
 
   /**
    * Open a workspace. Resolves { ok: true }, { ok: false, canceled: true } or { ok: false, code, message, path }.
+   * `was`: the same workspace as it was open a moment ago, to go on from there.
    */
-  openWorkspace(input, { fromRestore = false, justRestored = false } = {}) {
+  openWorkspace(input, { fromRestore = false, justRestored = false, was = null } = {}) {
     if (this.restore.busy && !fromRestore) return Promise.resolve({ ok: false, message: 'A backup is being restored. Wait a moment.' });
     if (this.opening) return Promise.resolve({ ok: false, message: 'Another workspace is opening. Wait a moment.' });
     if (this.creating && resolve(input) !== this.creating.target) this.creating.abort.abort(); // the user chose another one
     if (this.stopped || this.install.active) return Promise.resolve({ ok: false, canceled: true }); // that window says what is happening
-    const opening = { abort: new AbortController(), lock: null, created: null, justRestored };
+    const opening = { abort: new AbortController(), lock: null, created: null, justRestored, was };
     this.opening = opening;
     const task = this.#open(input, opening).finally(() => { if (this.opening === opening) this.opening = null; });
     this.openTask = task;
@@ -367,7 +369,7 @@ export class DesktopShell {
       if (this.runtimeProblem) return { ok: false, code: 'runtime-unavailable', message: this.runtimeProblem, path: root };
       const runtime = await readRuntimeInfo(this.runtime);
       if (!runtime.ok) return { ok: false, code: 'no-runtime', message: runtime.message, path: root };
-      let upgradeAnswer = null;
+      let upgradeAnswer = opening.was?.readOnly ? { choice: 'readonly' } : null;
       if (again) {
         const question = await upgradeQuestion(root, runtime);
         const answer = question && await this.#workspaceUi(root, opening).askUpgrade({ ...question, offerRemember: !(await upgradesWithoutAsking(this.config)) });
@@ -448,14 +450,16 @@ export class DesktopShell {
       await current.window.ready;
       const { window } = current.window;
       current.window.drafts = createDraftKeeper({ dataDir: this.dataDir, root, read: () => window.webContents.executeJavaScript(readDraftsScript) });
-      await current.window.drafts.load();
+      const place = opening.was?.window.place;
+      await current.window.drafts.load(place?.entries);
       current.window.closed.then(() => this.#windowClosed(current));
       // A pack that waits goes to the page each time the workspace page has loaded (also after a reload).
       current.window.window.webContents.on('did-finish-load', () => this.#deliverPack());
       // The page that comes (a reload, the crash screen) offers its own commands, or none.
       current.window.window.webContents.on('did-start-navigation', details => { if (details.isMainFrame && !details.isSameDocument) this.#setCommands(current, []); });
       current.window.window.webContents.on('render-process-gone', (_event, details) => void this.#pageGone(current, details.reason));
-      await this.#load(current);
+      await this.#load(current, place?.address);
+      if (place) void current.window.drafts.keep(); // "Leave" removed the copy on disk
       this.#watchFolder(current, await workspaceFile(root));
       // The offer of the AI apps, the notes and the updater's dialogs below belong to this window: it is on screen first.
       await whenShown(current.window.window);
@@ -486,11 +490,11 @@ export class DesktopShell {
     }
   }
 
-  /** `address`: the page of the workspace to come back to; its first page when there is none. */
-  async #load(current, address = `${serviceOrigin}/`) {
+  /** `address`: the page to come back to, when it is one of the workspace; else its first page. */
+  async #load(current, address) {
     const window = current.window?.window;
     if (!window || window.isDestroyed()) return;
-    try { await window.loadURL(address); } catch (error) { console.error('Could not load the workspace window:', error.message); }
+    try { await window.loadURL(originOf(address) === serviceOrigin ? address : `${serviceOrigin}/`); } catch (error) { console.error('Could not load the workspace window:', error.message); }
     if (!window.isDestroyed()) window.webContents.navigationHistory.clear(); // A mouse's Back button must not lead to the app's page that was here before.
   }
 
@@ -559,10 +563,7 @@ export class DesktopShell {
     current.pageDied = Date.now();
     console.error(`The workspace page stopped (${reason}).`);
     if (again) await this.#showCrash(current, 'the page stopped twice within a minute', { page: true });
-    else {
-      const address = current.window.window.webContents.getURL(); // the document that was open, when it was one
-      await this.#reload(current, originOf(address) === serviceOrigin ? address : undefined);
-    }
+    else await this.#reload(current, current.window.window.webContents.getURL()); // the document that was open, when it was one
   }
 
   /** The workspace page again after its process died: unsaved edits its storage may have lost come back from the copy on disk. */
@@ -623,7 +624,7 @@ export class DesktopShell {
     if (window.isDestroyed() || await current.window.asking) { this.#quit(); return; }
     await this.showPicker({ ok: false, code: 'gone', path: current.root, message: folderGoneMessage(current.root) });
     if (!window.isDestroyed()) window.destroy();
-    const gone = { reopen: true };
+    const gone = { reopen: true, root: current.root };
     this.returning = gone;
     gone.stop = whenWorkspaceFile(file, 'there', () => {
       if (gone.reopen && !this.current && !this.opening && !this.creating && this.picker) void this.#report(this.openWorkspace(current.root));

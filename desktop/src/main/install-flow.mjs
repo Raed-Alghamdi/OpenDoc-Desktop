@@ -9,7 +9,7 @@ const patience = 60_000; // an installer that takes longer probably waits for an
 export class InstallFlow {
   /**
    * @param host.busy() why the workspace cannot be closed now, as a sentence, or null
-   * @param host.root() the open workspace, or null
+   * @param host.root() the open workspace, or the one whose folder the picker waits for, or null
    * @param host.leave(left) close the open workspace, asking about unsaved edits; false when the user stays or the app is quitting.
    *   `left` runs once its window is closed, before its service is stopped
    * @param host.wait() put up the waiting window, and take every other window away

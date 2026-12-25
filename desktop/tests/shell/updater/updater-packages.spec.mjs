@@ -4,11 +4,11 @@
 // refused. Also "what changed", shown once.
 import { expect, test } from '@playwright/test';
 import { existsSync } from 'node:fs';
-import { readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createBackup } from '../../../src/main/workspace/backup.mjs';
 import { newWorkspace, readConfig, spawnApp } from '../support/app.mjs';
-import { hostPid, libraryReady, waitFor, waitForExit } from '../support/helpers.mjs';
+import { hostPid, libraryReady, slow, waitFor, waitForExit } from '../support/helpers.mjs';
 import { newHold } from '../support/hold.mjs';
 import { unpackedDir, workDir } from '../support/paths.mjs';
 import { commandLine, processAlive, processTree } from '../support/processes.mjs';
@@ -332,6 +332,68 @@ done
       }
       expect(existsSync(made)).toBe(false);
       expect(await messages(run)).toEqual([ready, edits]);
+    } finally { await run.app.close().catch(() => {}); }
+  });
+
+  test('after Cancel the workspace is as it was: its document, the words that were left and a comment that was not sent', async () => {
+    const { run, page } = await unsaved('Leave');
+    try {
+      await writeFile(join(tools.bin, 'pkexec'), '#!/bin/sh\nexit 126\n');
+      const field = async view => {
+        await view.locator('button[data-text-target][aria-label^="Paragraph: Bring your idea"]').first().click(slow);
+        await view.getByRole('button', { name: 'Comment on selection' }).click();
+        return view.getByLabel('Comment', { exact: true });
+      };
+      await (await field(page)).fill('A comment that is not sent yet.');
+      const address = page.url();
+      await restartToUpdate(run.app);
+      await run.waitForDialog('Update cancelled');
+      const back = await pageAt(run.app, 'app://opendoc/');
+      expect(back.url()).toBe(address);
+      await expect(back.getByText('1 unsaved change').first()).toBeVisible(slow);
+      await expect(await field(back)).toHaveValue('A comment that is not sent yet.');
+      // Also for a crash or a log out: "Leave" had removed that copy.
+      const drafts = join(run.home, '.local', 'share', 'opendoc-desktop', 'drafts');
+      await waitFor(async () => (await Promise.all((await readdir(drafts)).map(name => readFile(join(drafts, name), 'utf8')))).some(text => text.includes('A tiny local place')), { what: 'the words on disk' });
+    } finally { await run.app.close().catch(() => {}); }
+  });
+
+  test('a workspace that is open read-only for want of an upgrade is not asked about again after Cancel', async () => {
+    await publish(feed, { version: '0.6.1', build: 8, files: [deb], signWith: key });
+    const workspace = await newWorkspace('updater-older'), manifest = join(workspace, 'package.json');
+    await writeFile(manifest, (await readFile(manifest, 'utf8')).replace(/(opendoc@)0\.6\.1/, '$10.5.0'));
+    const older = 'is on OpenDoc 0\\.5\\.0';
+    const run = await updaterApp({ config: { updateFeed: feed.url, defaultWorkspace: workspace }, resources, path: [tools.bin], env: { FAKE_PKEXEC_EXIT: '126' }, answers: [[ready, 'Later'], [older, 'Open read-only']] });
+    try {
+      await run.waitForDialog(older);
+      await workspaceWindow(run.app);
+      await run.setAnswers([[ready, 'Later'], [older, 'Cancel']]);
+      await restartToUpdate(run.app);
+      await run.waitForDialog('Update cancelled');
+      await expect((await workspaceWindow(run.app)).locator('.read-only-banner')).toBeVisible();
+      expect((await messages(run)).filter(message => new RegExp(older).test(message))).toHaveLength(1);
+    } finally { await run.app.close().catch(() => {}); }
+  });
+
+  test('a workspace whose folder is back when the installer is cancelled opens by itself, as the picker said', async () => {
+    await publish(feed, { version: '0.6.1', build: 8, files: [deb], signWith: key });
+    const pkexec = await unanswered();
+    const workspace = await newWorkspace('updater-away');
+    const run = await updaterApp({ config: { updateFeed: feed.url, lastWorkspace: workspace }, resources, path: [tools.bin], answers: [[ready, 'Later']] });
+    try {
+      await workspaceWindow(run.app);
+      await offered(run.app);
+      await rename(workspace, `${workspace}-away`);
+      await waitFor(async () => /^app:\/\/shell\/picker\.html[^,]*$/.test((await windows(run.app)).join()), { what: 'the picker alone' }); // until then the workspace is closing
+      await restartToUpdate(run.app);
+      await waitFor(async () => await pkexec.asked() === 1, { what: 'the question for the password' });
+      await rename(`${workspace}-away`, workspace);
+      await new Promise(accept => setTimeout(accept, 3000)); // longer than the app takes to see it
+      expect(await windows(run.app)).toEqual([statusPage]);
+      await (await waitingWindow(run.app)).getByRole('button', { name: 'Cancel' }).click();
+      await run.waitForDialog('Update cancelled');
+      await workspaceWindow(run.app);
+      expect(await windows(run.app)).toHaveLength(1);
     } finally { await run.app.close().catch(() => {}); }
   });
 

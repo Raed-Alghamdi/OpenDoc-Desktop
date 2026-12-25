@@ -247,7 +247,7 @@ What the app does next depends on how it was installed:
 - **deb, rpm, pacman file:**
   - Installing a system package needs administrator rights, so the password prompt (polkit `pkexec`) cannot be avoided.
   - A release without a signature for the file is not installed. The app says so, and asks for no password. You can download the file from the release page and install it by hand.
-  - When you cancel the prompt, or the installation fails, the workspace opens again and the update stays on offer.
+  - When you cancel the prompt, or the installation fails, the workspace opens again as it was: the same document, with the text edits you had not saved, also after **Leave**, and a comment you had not sent. The update stays on offer.
   - **Cancel** in the small window does the same as cancelling the prompt, and so does closing it. Once you have given your password the installer cannot be stopped: the app waits for it, also when you quit.
   - While another program is installing software, some systems wait until it is done. After a minute the small window says that this may be the reason.
   - While a backup is restored, an export runs or a question of the app waits for your answer, the app says so and installs nothing. Choose **Restart to Update** again when that is done.

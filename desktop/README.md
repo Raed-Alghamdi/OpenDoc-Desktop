@@ -529,7 +529,7 @@ The file is downloaded in the background and "Restart to Update" is offered (a d
 2. Letting go of the workspace, as for another one: unsaved edits are asked about, the window closes and the service stops. After **Stay** nothing is installed, and nothing is said. From the click on no workspace, picker or restore starts, because it would run beside the installer, and the menu has Quit and nothing else.
 3. The status window, "Installing the update", is the only one from here on.
 4. One asynchronous `pkexec` call, so that window never freezes behind the password prompt.
-5. Installed: the app restarts. Cancelled or failed: the workspace opens again (the picker, if none was open), and then the app says what happened.
+5. Installed: the app restarts. Cancelled or failed: the workspace opens again as it was (the picker, if none was open), and then the app says what happened. For that the app keeps the page's address and its session storage in memory while the window is closed, so the same document is open, and unsaved edits, also after **Leave**, and a comment that was not sent are there. Only what the page could not store is lost.
 
 Until the password is given, `pkexec` belongs to the user, and Cancel in that window, closing it or a quit ends it with a signal. From then on it is root's and the system refuses the signal: Cancel is gone, and a quit waits for the installer. Then the app restarts if the update was installed, and ends if it was not. A package manager can wait for another one that is running, for as long as that takes and without a word, so after a minute the window says that this may be the reason.
 

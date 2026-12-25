@@ -111,7 +111,8 @@ function confirmLeaveNow(window) {
 }
 
 const answerMs = 5000; // how long the page may take to say whether it has unsaved edits, before it counts as not answering
-const draftsScript = "(() => { try { return Object.keys(sessionStorage).some(key => key.startsWith('opendoc:text-draft:')); } catch { return false; } })()";
+// Where the page is and all that it keeps: unsaved edits, a typed comment, an open editor (src/app/documentKey.ts).
+const placeScript = "({ address: location.href, entries: (() => { try { return Object.entries(sessionStorage); } catch { return []; } })() })";
 
 /**
  * The window that shows one workspace (and, in the same window, the crash screen).
@@ -124,6 +125,7 @@ export class WorkspaceWindow {
     this.checked = false; // The next close event has been through the draft check.
     this.asking = null;
     this.quits = false; // The user closed the window or quit: the app ends, also when it was closing the window for something else.
+    this.place = null; // { address, entries } of the page as it was closed, for a window that goes on from there
     this.closed = new Promise(accept => { this.onClosed = accept; });
     this.ready = this.#create(session);
   }
@@ -178,9 +180,11 @@ export class WorkspaceWindow {
     if (!window || window.isDestroyed()) return false;
     let timer;
     const silence = new Promise(accept => { timer = setTimeout(accept, answerMs, null); });
-    try { return await Promise.race([window.webContents.executeJavaScript(draftsScript).then(answer => answer === true), silence]); }
-    catch { return false; }
-    finally { clearTimeout(timer); }
+    this.place = null;
+    try {
+      this.place = await Promise.race([window.webContents.executeJavaScript(placeScript), silence]);
+      return this.place && this.place.entries.some(([key]) => key.startsWith('opendoc:text-draft:'));
+    } catch { return false; } finally { clearTimeout(timer); }
   }
 
   /** Ask if needed, then close the window. Resolves true when the window closed, false when the user stayed. */

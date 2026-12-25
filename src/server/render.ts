@@ -18,17 +18,18 @@ export async function documentEntry(root: string, id: string) {
   return path;
 }
 
-export async function renderOnce(root: string, id: string, timeoutMs = 30_000, sourceOverrides?: SourceOverride[]): Promise<{ artifact: RenderArtifact; directory: string }> {
+/** With `draft`, a text that does not fit is an issue of the artifact, beside the pages, and not a failure. */
+export async function renderOnce(root: string, id: string, timeoutMs = 30_000, sourceOverrides?: SourceOverride[], draft = false): Promise<{ artifact: RenderArtifact; directory: string }> {
   const entry = await documentEntry(root, id);
-  return renderEntry(root, entry, id, timeoutMs, sourceOverrides);
+  return renderEntry(root, entry, id, timeoutMs, sourceOverrides, draft);
 }
 
 /** Render another workspace entry through the same isolated PDF worker. */
-export async function renderEntry(root: string, entry: string, label: string, timeoutMs = 30_000, sourceOverrides?: SourceOverride[]): Promise<{ artifact: RenderArtifact; directory: string }> {
+export async function renderEntry(root: string, entry: string, label: string, timeoutMs = 30_000, sourceOverrides?: SourceOverride[], draft = false): Promise<{ artifact: RenderArtifact; directory: string }> {
   const directory = await runtimeFolder(root, 'renders', `${label}-${randomUUID()}`);
   try {
     await new Promise<void>((accept, reject) => {
-      const child = fork(runtimeSource('server/worker.ts'), [entry, directory, ...(sourceOverrides ? ['--source-overrides'] : [])], {
+      const child = fork(runtimeSource('server/worker.ts'), [entry, directory, ...(sourceOverrides ? ['--source-overrides', ...(draft ? ['--draft'] : [])] : [])], {
         cwd: root, execArgv: ['--import', runtimeResolve('tsx')], stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
       });
       let stderr = '', failure: string | undefined, issues: ReviewIssue[] = [], signaled = false;

@@ -14,6 +14,7 @@ import './fill-in.css';
 
 const projectDefault = '__project_default__';
 export const dataNote = 'You can change the wording, but not add or remove rows. Amounts, totals and other calculated text stay as they are: ask your agent to change them.';
+export const picturesNote = 'Its picture places stay empty: only your agent can put pictures in.';
 
 /** A template, and what the entry point already knows about where the new document goes. */
 export type FillPreset = CreatePreset & { template: NonNullable<CreatePreset['template']>; hand: HandSupport };
@@ -114,6 +115,7 @@ export function FillTemplateDialog({ preset, onClose, finalFocus, projects, them
         <Dialog.Title>Fill it in yourself</Dialog.Title>
         <Dialog.Description>A new {noun} from <bdi dir="auto" lang={textLang(template.name)}>{template.name}</bdi>. You then replace its text on the page.</Dialog.Description>
         {hand.data && <p className="fill-data-note">{dataNote}</p>}
+        {hand.picturePlaces && <p className="fill-data-note">{picturesNote}</p>}
         <form onSubmit={event => void create(event)} aria-busy={busy}>
           <div className="create-field"><label htmlFor="fill-name">Name</label>
             <Input ref={nameField} id="fill-name" aria-describedby={leftToRight ? 'fill-name-note' : undefined} value={name} required maxLength={TITLE_MAX_LENGTH} autoComplete="off" readOnly={busy} aria-invalid={nameError || undefined}

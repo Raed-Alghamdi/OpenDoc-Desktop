@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DocumentState } from '../shared/types';
-import type { TextEditPreview } from '../shared/selection';
-import { api, failureMessage } from './api';
+import type { TextEditPreview, TextMisfit } from '../shared/selection';
+import { api, ApiError, failureMessage } from './api';
 import {
   createSession, createSessionStore, materializeTarget, pendingEdits,
   rebaseSession, redo, sessionForDocument, undo, updateComponent, type EditSession,
@@ -26,6 +26,9 @@ function keepReceipt(id: string, receipt?: SaveReceipt) {
   void desktopBridge()?.draftsChanged?.();
 }
 
+/** The text that does not fit, where that is why the service refused the draft. */
+const misfitIn = (failure: unknown) => failure instanceof ApiError ? failure.details?.misfit as TextMisfit | undefined : undefined;
+
 /** Draft PDFs and source saves deliberately have separate lifetimes. */
 export function useTextEditing(state: DocumentState, connected: boolean, onState: (state: DocumentState) => void) {
   const key = () => documentKey(state);
@@ -35,12 +38,17 @@ export function useTextEditing(state: DocumentState, connected: boolean, onState
   const [preview, setPreview] = useState<TextEditPreview | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [error, setError] = useState('');
+  // As the last preview or save said it: it stays until the next one says otherwise.
+  const [misfit, setMisfit] = useState<TextMisfit | undefined>();
+  /** Raised when a save took the place of a preview and was refused: the page has not shown what was typed yet. */
+  const [owed, setOwed] = useState(0);
   const [saving, setSaving] = useState(() => !!readReceipt(key()));
   const [savedId, setSavedId] = useState<string | null>(() => readReceipt(key())?.id ?? null);
   const [undoing, setUndoing] = useState(false);
   const [saved, setSaved] = useState(false);
   const requestVersion = useRef(0);
   const previewAbort = useRef<AbortController | null>(null);
+  /** Set until the page has the answer. */
   const previewTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const busy = useRef(!!readReceipt(key()));
   const submitted = useRef<SaveReceipt | null>(readReceipt(key()) ?? null);
@@ -64,7 +72,7 @@ export function useTextEditing(state: DocumentState, connected: boolean, onState
     const version = ++requestVersion.current;
     const controller = new AbortController();
     previewAbort.current = controller;
-    if (!count) { setPreview(null); setPreviewing(false); return; }
+    if (!count) { setPreview(null); setPreviewing(false); setMisfit(undefined); return; }
     if (stale || !connected || savedId) { setPreviewing(false); return; }
     setPreviewing(true);
     const timer = previewTimer.current = setTimeout(() => {
@@ -72,13 +80,15 @@ export function useTextEditing(state: DocumentState, connected: boolean, onState
         method: 'POST', body: JSON.stringify({ revision: session!.revision, hash: session!.hash, edits: changes }), signal: controller.signal,
       }).then(next => {
         if (version !== requestVersion.current) return;
-        setPreview(next); setError('');
+        setPreview(next); setMisfit(next.misfit); setError('');
       }).catch((failure: Error) => {
-        if (!controller.signal.aborted && version === requestVersion.current) setError(failure.message);
-      }).finally(() => { if (version === requestVersion.current) setPreviewing(false); });
+        if (controller.signal.aborted || version !== requestVersion.current) return;
+        const found = misfitIn(failure);
+        if (found) { setMisfit(found); setError(''); } else setError(failure.message);
+      }).finally(() => { if (version === requestVersion.current) { previewTimer.current = undefined; setPreviewing(false); } });
     }, 450);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [previewKey, stale, connected, savedId, state.id]);
+  }, [previewKey, stale, connected, savedId, state.id, owed]);
 
   useEffect(() => {
     if (!savedId || (!restoredSave.current && state.revision <= (submitted.current?.revision ?? -1)) || state.status === 'rendering') return;
@@ -132,6 +142,7 @@ export function useTextEditing(state: DocumentState, connected: boolean, onState
     const draft = current.current;
     if (!draft || !pendingEdits(draft).length || busy.current || !connected || stale || state.status !== 'ready') return false;
     busy.current = true; setSaving(true); setSaved(false); setError(''); ++requestVersion.current;
+    const unseen = previewTimer.current !== undefined;
     clearTimeout(previewTimer.current); previewAbort.current?.abort(); setPreviewing(false);
     try {
       const next = await api<DocumentState>(`/api/documents/${state.id}/edits`, {
@@ -142,7 +153,11 @@ export function useTextEditing(state: DocumentState, connected: boolean, onState
       keepReceipt(key(), submitted.current);
       setSavedId(next.manualEdit.id); onState(next);
       return true;
-    } catch (failure) { setError(failureMessage(failure, 'Your draft is kept here; save again once it reconnects.')); setSaving(false); busy.current = false; return false; }
+    } catch (failure) {
+      const found = misfitIn(failure);
+      if (found) { setMisfit(found); if (unseen) setOwed(owed => owed + 1); } else setError(failureMessage(failure, 'Your draft is kept here; save again once it reconnects.'));
+      setSaving(false); busy.current = false; return false;
+    }
   }
   async function undoSaved() {
     if (!state.manualEdit?.canUndo || busy.current || !connected || (count && !savedId)) return false;
@@ -154,7 +169,8 @@ export function useTextEditing(state: DocumentState, connected: boolean, onState
     finally { busy.current = false; setUndoing(false); }
   }
 
-  return { session, preview, previewing, error, count, stale, saving, savedId, undoing, saved, persistenceFailed, dismissError: () => setError(''),
+  // Gone while a save asks again: it comes back when the answer is the same.
+  return { session, preview, previewing, error, misfit: saving || stale || !count ? undefined : misfit, count, stale, saving, savedId, undoing, saved, persistenceFailed, dismissError: () => setError(''),
     canUndo: !!session?.past.length, canRedo: !!session?.future.length,
     target, change, discard, undoDraft, redoDraft, refresh, save, undoSaved };
 }

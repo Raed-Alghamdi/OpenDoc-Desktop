@@ -23,6 +23,7 @@ test('each shipped template says from its own files whether it can be filled in 
     assert.equal(items.length, (await readdir(resolve(f.root, 'templates'))).filter(name => !name.startsWith('_') && !name.includes('.')).length);
     assert.deepEqual(where(item => item.hand?.data), ['business-proposal', 'invoice', 'monthly-report', 'quotation']);
     assert.deepEqual(where(item => item.hand?.pictures), ['image-story']);
+    assert.deepEqual(where(item => item.hand?.picturePlaces), ['brand-guidelines', 'company-profile', 'pitch-deck', 'proposal-deck']);
     // The PDF of these four calls itself an example, with dates and amounts that no click can change.
     const offered = where(item => canFillByHand(item.hand!));
     for (const id of ['business-proposal', 'invoice', 'monthly-report', 'quotation', 'image-story']) assert.ok(!offered.includes(id), id);
@@ -36,7 +37,7 @@ test('a copy of the invoice is an example too, until its data file says that it 
     const folder = resolve(f.root, 'templates/own-invoice'), data = resolve(folder, 'data.json');
     await cp(resolve(f.root, 'templates/invoice'), folder, { recursive: true });
     const own = async () => { const item = (await new TemplateCatalog(f.root).list()).find(item => item.id === 'own-invoice')!; assert.equal(item.error, undefined); return item.hand!; };
-    assert.deepEqual(await own(), { data: true, pictures: false, sample: true });
+    assert.deepEqual(await own(), { data: true, pictures: false, picturePlaces: false, sample: true });
     const sample = await readFile(data, 'utf8');
     // The mark is the file's own: a line item that happens to have one says nothing about the rest.
     for (const text of [sample.replace('"synthetic": true', '"synthetic": false'), sample.replace('"synthetic": true,', ''), '{ "pricing": { "synthetic": true } }', '{ "synthetic": "true" }',
@@ -44,11 +45,11 @@ test('a copy of the invoice is an example too, until its data file says that it 
       '{ "synthetic": true', '', 'null', '[]']) {
       assert.notEqual(text, sample);
       await writeFile(data, text);
-      assert.deepEqual(await own(), { data: true, pictures: false, sample: false }, text.slice(0, 60));
+      assert.deepEqual(await own(), { data: true, pictures: false, picturePlaces: false, sample: false }, text.slice(0, 60));
       assert.equal(canFillByHand(await own()), true);
     }
     await rm(data);
-    assert.deepEqual(await own(), { data: false, pictures: false, sample: false });
+    assert.deepEqual(await own(), { data: false, pictures: false, picturePlaces: false, sample: false });
   } finally { await f.cleanup(); }
 });
 
@@ -61,8 +62,26 @@ test('a template of the user’s own is judged the same way, and so is the Image
     await writeFile(starter, (await readFile(starter, 'utf8')).replace(/opendoc-needs-pictures:[^\n]*\n\s*/, ''));
     await writeFile(resolve(folder, 'starter.tsx'), `// opendoc-needs-pictures\n${await readFile(resolve(folder, 'starter.tsx'), 'utf8')}`);
     const items = await new TemplateCatalog(f.root).list();
-    assert.deepEqual(items.find(item => item.id === 'own-letter')!.hand, { data: true, pictures: true, sample: true });
+    assert.deepEqual(items.find(item => item.id === 'own-letter')!.hand, { data: true, pictures: true, picturePlaces: false, sample: true });
     assert.equal(items.find(item => item.id === 'image-story')!.hand!.pictures, true);
+  } finally { await f.cleanup(); }
+});
+
+test('picture places are known in the copies that workspaces already have, and in a template of the user’s own that says so', async () => {
+  const f = await catalog();
+  try {
+    const four = ['brand-guidelines', 'company-profile', 'pitch-deck', 'proposal-deck'];
+    for (const id of four) {
+      const starter = resolve(f.root, 'templates', id, 'starter.tsx'), text = await readFile(starter, 'utf8');
+      assert.match(text, /^\/\/ opendoc-picture-places:.*\n/m, id);
+      await writeFile(starter, text.replace(/^\/\/ opendoc-picture-places:.*\n/m, ''));
+    }
+    const own = resolve(f.root, 'templates/executive-brief/starter.tsx');
+    await writeFile(own, `// opendoc-picture-places\n${await readFile(own, 'utf8')}`);
+    const items = await new TemplateCatalog(f.root).list(), found = items.filter(item => item.hand?.picturePlaces);
+    assert.deepEqual(found.map(item => item.id).sort(), [...four, 'executive-brief'].sort());
+    // It says so, and is offered all the same.
+    assert.ok(found.every(item => canFillByHand(item.hand!)));
   } finally { await f.cleanup(); }
 });
 

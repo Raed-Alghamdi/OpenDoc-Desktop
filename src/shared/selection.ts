@@ -106,6 +106,16 @@ export interface ManualEditSummary {
   count?: number;
 }
 
+/** What one Save or preview takes. Far more than anybody fills in by hand: only a request gone wrong is refused. */
+export const maxTextEdits = 5_000;
+export const maxTextEditCharacters = 2_000_000;
+/** Room for both as the page sends them: up to three bytes a letter, and the place of each change. */
+export const maxTextEditBytes = maxTextEditCharacters * 3 + maxTextEdits * 500;
+export const tooManyTextEdits = 'These are too many changes for one save. Undo the last ones, save, and then make them again.';
+
+/** What keeps a draft from being saved, in words for whoever typed it, and where that is on the pages of the draft. */
+export interface TextMisfit { message: string; page: number; blockId?: string; targetId?: string }
+
 export interface TextEditChange {
   targetId: string;
   start: number;

@@ -10,6 +10,7 @@ export const provenance = { template: 'templates/brand-guidelines/index.tsx' };
 
 // This entire skeleton belongs to the instance. Omit/reorder slides and adapt compositions.
 // Keep IDs stable. Replace every bracketed brief with approved brand content.
+// opendoc-picture-places: these stay empty until an agent puts pictures in.
 // Artwork: import document media, then add image={{item:'your-media-id'}} to an Image.
 // Shared marks: bind the logo first, then add logo={{variation:'approved-variation'}}.
 // Choose the variation for the actual PDF background. Image slots never recolor artwork.

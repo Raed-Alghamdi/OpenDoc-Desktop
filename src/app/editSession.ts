@@ -234,7 +234,10 @@ export function createSessionStore(storage: SessionStorage | (() => SessionStora
       }
     },
     write(documentId: string, session: EditSession): boolean {
-      try { access().setItem(key(documentId), JSON.stringify({ version: 1, session: { ...session, group: undefined, past: session.past.slice(-HISTORY_LIMIT), future: session.future.slice(-HISTORY_LIMIT) } })); return true; }
+      const put = (past: DraftTextEdit[][], future: DraftTextEdit[][]) => access().setItem(key(documentId), JSON.stringify({ version: 1, session: { ...session, group: undefined, past, future } }));
+      try { put(session.past.slice(-HISTORY_LIMIT), session.future.slice(-HISTORY_LIMIT)); return true; }
+      catch { /* Each undo step is a copy of all changes: the changes themselves may still fit. */ }
+      try { put([], []); return true; }
       catch { return false; }
     },
     clear(documentId: string): boolean {

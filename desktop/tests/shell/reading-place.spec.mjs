@@ -130,6 +130,60 @@ test.describe.serial('the reading place', () => {
     expect(await box().evaluate(field => field.selectionEnd - field.selectionStart)).toBe(0);
   });
 
+  test('the first digit replaces the number whatever is selected by then, and the caret is left to whoever puts it there', async () => {
+    const enter = async leads => { await page.keyboard.press('Enter'); await named(leads); await frames(page); };
+    const paste = async text => { await app.evaluate(({ clipboard }, value) => clipboard.writeText(value), text); await page.keyboard.press('Control+V'); };
+    // What a page that moves, or another program, does to the selection between the click and the digit.
+    const deselect = () => box().evaluate(field => field.setSelectionRange(field.value.length, field.value.length));
+    // The keyboard is in the box already, from the number before: the click is still the first one.
+    await goTo(1);
+    await box().click();
+    await deselect();
+    await page.keyboard.type('15');
+    await enter(15);
+    await deselect();
+    await paste('12');
+    await enter(12);
+    // Backspace takes all of it too, and not one digit of a number that nobody typed.
+    await deselect();
+    await page.keyboard.press('Backspace');
+    await expect(box()).toHaveValue('');
+    await page.keyboard.type('14');
+    await enter(14);
+    // A digit typed after a pasted one is added to it.
+    await paste('2');
+    await page.keyboard.type('3');
+    await expect(box()).toHaveValue('23');
+    await enter(23);
+    // With the caret in it, by an arrow key or a second click, a digit is a digit more.
+    await goTo(1);
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.type('6');
+    await enter(16);
+    await goTo(2);
+    await page.locator('.reader-scroll').focus();
+    await box().click();
+    await box().click();
+    await deselect();
+    await page.keyboard.type('5');
+    await enter(25);
+  });
+
+  test('thirty times in a row, from the zoom box and while the pages still move, the number typed is the number meant', async () => {
+    const { x, y, width, height } = await box().boundingBox();
+    for (let round = 0; round < 30; round++) {
+      const number = 10 + (round * 7) % 20;
+      await page.getByRole('combobox', { name: 'Zoom' }).focus();
+      if (round % 3 === 1) { await page.mouse.move(600, 500); await page.mouse.wheel(0, 900); }
+      await page.mouse.click(x + width / 2, y + height / 2);
+      await page.keyboard.type(String(number));
+      await page.keyboard.press('Enter');
+      // Read at once: the next round begins while the pages are on their way.
+      expect(await box().inputValue(), `round ${round + 1}`).toBe(String(number));
+    }
+    await named(10 + (29 * 7) % 20);
+  });
+
   test('zoom, the wheel, a narrower window and the comments panel leave page 15 where it was', async () => {
     await goTo(15);
     await page.locator('.reader-scroll').evaluate(element => { element.scrollTop += 300; });

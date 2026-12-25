@@ -7,6 +7,7 @@ export const meta = { title, description: 'A client proposal skeleton. Replace a
 export const provenance = { template: 'templates/proposal-deck/index.tsx' };
 
 // All copy lives in this instance. Omit, reorder or adapt slides to the actual decision.
+// opendoc-picture-places: these stay empty until an agent puts pictures in.
 // Add reviewed document-owned media via image={{item:'your-image'}}. Never invent case results or commercial terms.
 export default function Proposal() {
   return <ProposalDeck title={title} theme={theme}>

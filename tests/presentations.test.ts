@@ -138,7 +138,7 @@ test('draft edits, saves, comments, and export share slide validation and surviv
     assert.equal(draft.artifact.pages.length,2);
     assert.match(draft.artifact.blocks.body.text,/A revised sentence/);
     assert.equal(await readFile(f.entry,'utf8'),original);
-    await assert.rejects(service.preview('proof',input('Overflowing text. '.repeat(200)),state),/[Ss]lide/);
+    assert.match((await service.preview('proof',input('Overflowing text. '.repeat(200)),state)).misfit!.message,/slide 1/);
     await assert.rejects(service.apply('proof',input('Overflowing text. '.repeat(200)),state),/[Ss]lide/);
     assert.equal(await readFile(f.entry,'utf8'),original);
     await service.apply('proof',input('A revised sentence.'),state);

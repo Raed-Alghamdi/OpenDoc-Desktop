@@ -1,3 +1,7 @@
+import { textExcerpt } from '../shared/quoted';
+
+export { textExcerpt };
+
 export interface ComponentBox {
   x: number;
   y: number;
@@ -163,14 +167,6 @@ export function componentKindLabel(kind: string | undefined) {
   if (!kind) return 'Component';
   const label = kindLabels[kind] ?? kind.replace(/[-_]+/g, ' ');
   return label.charAt(0).toUpperCase() + label.slice(1);
-}
-
-export function textExcerpt(text: string, limit = 60) {
-  const value = text.replace(/\s+/g, ' ').trim();
-  if (value.length <= limit) return value;
-  const cut = value.slice(0, limit);
-  const space = cut.lastIndexOf(' ');
-  return `${(space > limit * 0.6 ? cut.slice(0, space) : cut).replace(/[\s.,;:\u2013\u2014-]+$/u, '')}…`;
 }
 
 /**

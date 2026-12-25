@@ -7,6 +7,7 @@ export const meta = { title, description:'A venture pitch. Replace all prompts w
 export const provenance = {template:'templates/pitch-deck/index.tsx'};
 
 // This is your editable story, not a required slide order. Keep stable IDs when reordering.
+// opendoc-picture-places: these stay empty until an agent puts pictures in.
 // Add managed image={{item:'your-media-id'}} to a PitchImage after importing and reviewing media.
 // Sources, dates and assumptions belong beside the relevant evidence. Move detail to explicit appendix slides.
 export default function Deck() {

@@ -11,7 +11,7 @@ import type { MediaUse } from '../shared/media';
 import type { AssetUse, DocumentAssets } from '../shared/assets';
 import { readDocumentAssetsAt, resolveThemeAssets } from '../assets/files';
 import type { LayoutInfo, ElementInfo } from '@formepdf/core';
-import type { BlockInfo, DocumentMeta, DocumentProvenance, RenderArtifact, Fragment, DocumentFormat, SlideInfo } from '../shared/types';
+import type { BlockInfo, DocumentMeta, DocumentProvenance, RenderArtifact, ReviewIssue, Fragment, DocumentFormat, SlideInfo } from '../shared/types';
 import { RenderFailure } from './render-error';
 import { inspectLayout, assertLayoutSafe, assertSlideLayout, missingGlyphIssues } from './preflight';
 import { inspectPresentationCompatibility } from './pptx-compatibility';
@@ -23,7 +23,7 @@ import { exitWithParent } from './parent-watch';
 
 exitWithParent();
 
-const [inputEntry, destination, overrideFlag] = process.argv.slice(2);
+const [inputEntry, destination, overrideFlag, draftFlag] = process.argv.slice(2);
 const entry = realpathSync(inputEntry);
 const root = process.cwd();
 const sourceOverrides = overrideFlag ? await new Promise<SourceOverride[]>(accept => process.once('message', (message: { sourceOverrides: SourceOverride[] }) => accept(message.sourceOverrides))) : [];
@@ -167,7 +167,9 @@ try {
     block.text = block.text.trim();
     if (block.source) block.source.file = relative(root, block.source.file);
   }
-  if (capture.format === 'presentation') assertSlideLayout(result.layout, capture.slides, capture.blocks);
+  // What somebody types is shown as it is, also where it does not fit: an issue says so, and only Save refuses it.
+  const misfits: ReviewIssue[] | undefined = draftFlag ? [] : undefined;
+  if (capture.format === 'presentation') assertSlideLayout(result.layout, capture.slides, capture.blocks, misfits);
   const { issues, outline } = inspectLayout(result.layout, capture.blocks);
   issues.push(...missingGlyphIssues(result.warnings.filter(message => message.startsWith('Missing glyphs:')), result.layout, capture.blocks));
   if (capture.format === 'presentation') {
@@ -179,7 +181,7 @@ try {
     }
   }
   for (const message of result.warnings) if (!message.startsWith('Missing glyphs:')) issues.push({ code: 'renderer-warning', severity: 'warning', message });
-  assertLayoutSafe(issues);
+  if (misfits) issues.push(...misfits); else assertLayoutSafe(issues);
   if (capture.format === 'presentation') issues.push(...inspectPresentationCompatibility(result.doc, result.layout, capture.slides, capture.blocks));
   const artifact: RenderArtifact = { meta: capture.meta, format: capture.format, ...(capture.format === 'presentation' ? { slides: capture.slides } : {}), media: capture.media ?? [], assets, assetBindings: capture.assetBindings, assetDependencies, textTargets, blocks: capture.blocks, pages, provenance, issues, outline, hash: createHash('sha256').update(result.pdf).digest('hex'), renderedAt: new Date().toISOString() };
   await writeFile(resolve(destination, 'document.pdf'), result.pdf);

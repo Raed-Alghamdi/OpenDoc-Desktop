@@ -123,6 +123,16 @@ test.describe.serial('a whole template by hand', () => {
     await editor().fill('Short again');
     await page.keyboard.press('Escape');
     await expect(misfit()).toHaveCount(0, slow);
+
+    // Without its title the deck gives no new pages at all. It is said in the same way, and Undo brings the title back.
+    const title = all.find(target => target.id.startsWith('company-name'));
+    await go(1);
+    await place(title).click();
+    await editor().fill('');
+    await page.keyboard.press('Escape');
+    await expect(misfit().getByText(`The text that said “${title.text}” on slide 1 cannot be left empty. Type something there, then save.`)).toBeVisible(slow);
+    await page.keyboard.press('Control+z');
+    await expect(misfit()).toHaveCount(0, slow);
     await save();
     expect(await source()).toContain('Short again');
     expect(await source()).toContain('Typed at once');

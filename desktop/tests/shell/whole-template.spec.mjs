@@ -112,7 +112,8 @@ test.describe.serial('a whole template by hand', () => {
 
     await misfit().getByRole('button', { name: 'Show' }).click();
     await expect(box()).toHaveValue('3');
-    await expect(place(claim)).toBeFocused();
+    await expect(place(claim)).toHaveAttribute('aria-pressed', 'true');
+    await expect(place(claim)).toBeInViewport();
     await page.getByRole('button', { name: 'Edit selected text' }).click();
     await expect(editor()).toHaveValue(long);
     await editor().fill('Short again');

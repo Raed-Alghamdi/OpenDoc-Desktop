@@ -10,13 +10,14 @@ export interface DraftValue { bindingId?: string; before: string; after: string 
 
 const holds = (target: TextTarget, value: DraftValue) => !!value.bindingId && target.runs.some(run => run.source?.bindingId === value.bindingId);
 const targetIn = (artifact: RenderArtifact, id: string) => artifact.textTargets?.find(target => target.id === id);
-/** The room a text takes: down over all of its lines, across by the widest. */
-const size = (target: TextTarget | undefined, across: boolean) => {
-  const lines = target?.lines ?? [];
-  return across ? Math.max(0, ...lines.map(line => line.width)) : lines.reduce((sum, line) => sum + line.height, 0);
-};
-/** One that is longer than the rest of its page loses its beginning there, and with it all of its lines. */
+/** One that is longer than the rest of its page has no lines there: its beginning is gone, and what stood above it in the same place. */
 const isLost = (target: TextTarget) => !target.lines.length && !!target.text.trim();
+/** How much more room a text takes than before: down over all of its lines, or across by the widest. */
+function growth(target: TextTarget, before: TextTarget | undefined, across: boolean) {
+  if (isLost(target)) { const letters = target.text.length - (before?.text.length ?? 0); return letters > 0 ? 1e6 + letters : 0; }
+  const size = (lines: TextTarget['lines']) => across ? Math.max(0, ...lines.map(line => line.width)) : lines.reduce((sum, line) => sum + line.height, 0);
+  return size(target.lines) - size(before?.lines ?? []);
+}
 
 /**
  * The text that is to be shortened. The issue has the line that is out of its place, and that is often not the text that takes
@@ -30,9 +31,13 @@ function tooLong(issue: ReviewIssue, saved: RenderArtifact, draft: RenderArtifac
   const place = clip ?? { x: 0, y: 0, ...draft.pages[(issue.page ?? 1) - 1] };
   const across = Math.max(bounds.x + bounds.width - place.x - place.width, place.x - bounds.x) > Math.max(0, bounds.y + bounds.height - place.y - place.height);
   const flowed = issue.code === 'slide-page-count', slide = (id: string | undefined) => id && draft.blocks[id]?.slideId;
-  const near = changed.filter(target => target === out || slide(target.blockId) === slide(issue.blockId) && (flowed || (isLost(target) ? targetIn(saved, target.id) : target)?.lines.some(line => line.page === issue.page
-    && (line.y < bounds.y + bounds.height || isLost(target)) && line.y > place.y - 1 && line.x > place.x - 1 && line.x < place.x + place.width)));
-  const grown = near.map(target => ({ target, by: isLost(target) ? Infinity : size(target, across) - size(targetIn(saved, target.id), across) })).filter(item => item.by > 0.5);
+  const near = (target: TextTarget) => {
+    if (target === out) return true;
+    if (slide(target.blockId) !== slide(issue.blockId)) return false;
+    const lost = isLost(target), lines = lost ? targetIn(saved, target.id)?.lines ?? [] : target.lines;
+    return flowed || lines.some(line => line.page === issue.page && line.x > place.x - 1 && line.x < place.x + place.width && line.y > place.y - 1 && (lost || line.y < bounds.y + bounds.height));
+  };
+  const grown = changed.filter(near).map(target => ({ target, by: growth(target, targetIn(saved, target.id), across) })).filter(item => item.by > 0.5);
   return grown.sort((a, b) => b.by - a.by)[0]?.target ?? out;
 }
 

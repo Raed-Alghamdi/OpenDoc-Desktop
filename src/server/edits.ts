@@ -1,22 +1,29 @@
-import { readFile, realpath, rm, writeFile } from 'node:fs/promises';
-import { readFileSync, realpathSync, renameSync } from 'node:fs';
+import { access, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { constants, readFileSync, realpathSync, renameSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { DocumentState, TextEditPreview } from '../shared/types';
-import type { ManualEditSummary, TextEditBatchInput, TextEditChange, TextEditInput, TextSourceValue } from '../shared/selection';
-import { containedFile } from './files';
-import { documentEntry, renderOnce } from './render';
+import { had } from '../shared/origin';
+import { maxTextEditCharacters, maxTextEdits, tooManyTextEdits, type ManualEditSummary, type TextEditBatchInput, type TextEditChange, type TextEditInput, type TextSourceValue } from '../shared/selection';
+import { containedFile, unwritable } from './files';
+import { documentEntry, renderOnce, validId } from './render';
 import { Conflict } from './comments';
 import { serializeSourceValue, textDigest, validateTextSyntax } from './text-source';
 import type { SourceOverride } from './source-overrides';
+import { draftMisfit, keepPlaces, MisfitError, refusal, refusedText, type DraftValue } from './misfit';
+import { folderMade, originOf, readOrigins, trashMade } from './document-made';
 
 type EditInput = TextEditInput | TextEditBatchInput;
 interface FileChange { path: string; file: string; before: string; after: string; beforeDigest: string; afterDigest: string }
-interface UndoRecord { summary: ManualEditSummary; files: FileChange[] }
-interface Prepared { files: FileChange[]; overrides: SourceOverride[]; summary: Omit<ManualEditSummary, 'id' | 'at' | 'canUndo'>; entry: string }
+interface UndoRecord { summary: ManualEditSummary; files: FileChange[]; made?: number; /** The later document with the ID, which it is not for. */ later?: number }
+interface Prepared { files: FileChange[]; overrides: SourceOverride[]; values: DraftValue[]; summary: Omit<ManualEditSummary, 'id' | 'at' | 'canUndo'>; entry: string }
 interface PreviewRecord { id: string; directory: string; at: number; pages: number }
 
+const notSaved = () => new Conflict('Could not save: this folder cannot be written. Your edits are kept.');
+
 function current(state: DocumentState, input: Pick<TextEditInput, 'revision' | 'hash'>, id: string) {
+  // A source that does not render is not one that changed: the draft may still fit it once it does.
+  if (state.id === id && state.status === 'error' && state.artifact?.hash === input.hash) throw new Conflict('This draft can’t be saved until the document renders again. Your edits are kept.');
   if (state.id !== id || state.status !== 'ready' || !state.artifact || state.revision !== input.revision || state.artifact.hash !== input.hash) throw new Conflict('This document changed. Your unsaved edits are still available; refresh or discard them before saving.');
 }
 
@@ -25,6 +32,8 @@ export class TextEditService {
   private records = new Map<string, UndoRecord>();
   private queues = new Map<string, Promise<unknown>>();
   private previews = new Map<string, PreviewRecord>();
+  /** For each document what was typed in the last draft that gave pages, and the text that was found to stop the drafts since. */
+  private drafts = new Map<string, { shown: DraftValue[]; stopped?: DraftValue }>();
   constructor(private root: string) {}
 
   /** Keep folder operations from racing an in-flight Save or Undo. */
@@ -43,6 +52,12 @@ export class TextEditService {
   async summary(id: string): Promise<ManualEditSummary | undefined> {
     const record = this.records.get(id);
     if (!record) return undefined;
+    const made = await folderMade(this.root, id);
+    if (made && record.made && made !== record.made) {
+      // A later document with the ID gets none of it: it names words of the earlier one, which is in Trash or was removed by hand.
+      if (record.later === made || !had({ id, origin: originOf(await readOrigins(this.root), id, made) }, { id, made: record.made }) || (await trashMade(this.root)).get(id)?.includes(record.made)) { record.later = made; return undefined; }
+      record.made = made;
+    }
     let canUndo = record.summary.canUndo;
     if (canUndo) {
       try {
@@ -59,19 +74,20 @@ export class TextEditService {
   private async prepare(id: string, input: EditInput, state: DocumentState): Promise<Prepared> {
     const batch = !!input && typeof input === 'object' && 'edits' in input;
     const changes: TextEditChange[] = batch ? (input as TextEditBatchInput).edits : [input as TextEditInput];
-    if (!input || !Number.isInteger(input.revision) || typeof input.hash !== 'string' || !Array.isArray(changes) || !changes.length || changes.length > 100) throw new Error('Save between 1 and 100 text edits from the current document.');
+    if (!input || !Number.isInteger(input.revision) || typeof input.hash !== 'string' || !Array.isArray(changes) || !changes.length) throw new Error(`Save between 1 and ${maxTextEdits} text edits from the current document.`);
+    if (changes.length > maxTextEdits) throw new Error(tooManyTextEdits);
     let length = 0;
     for (const change of changes) {
       if (!change || typeof change.targetId !== 'string' || !Number.isInteger(change.start) || !Number.isInteger(change.end) || change.start < 0 || change.end <= change.start || typeof change.replacement !== 'string' || change.replacement.length > 8_000) throw new Error('Select one text range and enter a correction of up to 8,000 characters.');
       length += change.replacement.length;
     }
-    if (length > 128_000) throw new Error('Save a smaller group of text edits.');
+    if (length > maxTextEditCharacters) throw new Error(tooManyTextEdits);
     current(state, input, id);
     const entry = await documentEntry(this.root, id);
     const workspaceRoot = await realpath(this.root);
     const comments = await realpath(resolve(dirname(entry), 'comments.json')).catch(() => '');
     const files = new Map<string, FileChange>();
-    const groups = new Map<string, { source: TextSourceValue; file: FileChange; edits: { start: number; end: number; replacement: string }[] }>();
+    const groups = new Map<string, { source: TextSourceValue; file: FileChange; edits: { start: number; end: number; replacement: string }[]; value?: string }>();
     let first: Prepared['summary'] | undefined;
     for (const change of changes) {
       const target = state.artifact!.textTargets?.find(target => target.id === change.targetId);
@@ -117,7 +133,7 @@ export class TextEditService {
         let value = group.source.value;
         for (const edit of group.edits.sort((a, b) => b.start - a.start)) value = value.slice(0, edit.start) + edit.replacement + value.slice(edit.end);
         const token = serializeSourceValue(group.source, value, file.before.slice(group.source.start, group.source.end));
-        tokens.push(token);
+        tokens.push(token); group.value = value;
         replacements.push({ start: group.source.start, end: group.source.end, tokenLength: token.length, value });
       }
       for (let index = changes.length - 1; index >= 0; index--) {
@@ -130,7 +146,44 @@ export class TextEditService {
       count += changes.length;
     }
     if (!count || !first) throw new Error('Change some text before saving.');
-    return { entry, files: [...files.values()].filter(file => file.afterDigest), overrides, summary: { ...first, count } };
+    const values = [...groups.values()].flatMap(({ source, file, value }): DraftValue[] => value === undefined ? [] : [{ bindingId: source.bindingId, before: source.value, after: value,
+      ...(source.kind === 'json-string' ? { field: { text: file.before, start: source.start, end: source.end } } : {}) }]);
+    return { entry, files: [...files.values()].filter(file => file.afterDigest), overrides, values, summary: { ...first, count } };
+  }
+
+  /** Renders the document with the changes. One that does not fit is no failure here: the pages come with a word about it. */
+  private async render(id: string, prepared: Prepared, input: EditInput, state: DocumentState) {
+    const saved = state.artifact!;
+    try {
+      const result = await renderOnce(this.root, id, 30_000, prepared.overrides, true);
+      const misfit = draftMisfit(saved, result.artifact, prepared.values);
+      keepPlaces(saved, result.artifact);
+      this.drafts.set(id, { shown: prepared.values });
+      return { ...result, misfit };
+    } catch (error) {
+      const { message } = error as Error, value = refusedText(saved, message, prepared.values) ?? await this.stoppedBy(id, message, prepared, input, state);
+      throw value ? new MisfitError(refusal(saved, message, value), message) : error;
+    }
+  }
+
+  /**
+   * The text that keeps a draft from giving pages when the failure names none. It may be about none: a folder that cannot be
+   * written, a file that an agent just broke, a worker that was stopped. So the one that was changed last is only named if the
+   * rest can be shown without it, and still not with it.
+   */
+  private async stoppedBy(id: string, message: string, { values, overrides }: Prepared, input: EditInput, state: DocumentState) {
+    // In plain words already, and no other text would help.
+    if (/^(?:Rendering timed out|The document does not declare a data parser)/.test(message)) return undefined;
+    const { shown, stopped } = this.drafts.get(id) ?? { shown: [] };
+    const has = (list: DraftValue[], value: DraftValue) => list.some(item => item.bindingId === value.bindingId && item.after === value.after);
+    const known = stopped && values.find(value => has([stopped], value)), last = values.filter(value => !has(shown, value)).at(-1);
+    if (known || !last) return known;
+    const rest = 'edits' in input ? input.edits.filter(edit => !state.artifact!.textTargets!.find(target => target.id === edit.targetId)?.runs.some(run => run.source?.bindingId === last.bindingId)) : [];
+    const render = async (overrides?: SourceOverride[]) => rm((await renderOnce(this.root, id, 30_000, overrides, true)).directory, { recursive: true, force: true });
+    try { await render(rest.length ? (await this.prepare(id, { ...input, edits: rest }, state)).overrides : undefined); } catch { return undefined; }
+    if (await render(overrides).then(() => true, () => false)) return undefined;
+    this.drafts.set(id, { shown, stopped: last });
+    return last;
   }
 
   /** Stage everything before replacement; rollback only bytes written by this operation. */
@@ -141,7 +194,9 @@ export class TextEditService {
       for (const file of files) {
         const temporary = `${file.path}.${randomUUID()}.tmp`;
         staged.push({ file, temporary });
-        await writeFile(temporary, file.after);
+        await writeFile(temporary, file.after).catch(error => {
+          throw unwritable(error) ? notSaved() : error;
+        });
       }
       check();
       // No awaits between the final checks and renames, so our own watcher cannot
@@ -179,16 +234,18 @@ export class TextEditService {
     current(state, input, id);
   }
 
-  preview(id: string, input: TextEditBatchInput, state: DocumentState): Promise<TextEditPreview> {
+  /** One that was given up while it waited is skipped: the page asks again after each change, and the last one and Save wait in this line. */
+  preview(id: string, input: TextEditBatchInput, state: DocumentState, signal?: AbortSignal): Promise<TextEditPreview> {
     return this.serialize(id, async () => {
+      signal?.throwIfAborted();
       const prepared = await this.prepare(id, input, state);
-      const result = await renderOnce(this.root, id, 30_000, prepared.overrides);
+      const result = await this.render(id, prepared, input, state);
       try {
         await this.verifySources(prepared, input, state, id);
         const key = randomUUID();
         this.previews.set(key, { id, directory: result.directory, at: Date.now(), pages: result.artifact.pages.length });
         await this.prunePreviews();
-        return { artifact: result.artifact, pdfUrl: `/api/documents/${id}/edits/previews/${key}/pdf` };
+        return { artifact: result.artifact, pdfUrl: `/api/documents/${id}/edits/previews/${key}/pdf`, misfit: result.misfit };
       } catch (error) { await rm(result.directory, { recursive: true, force: true }); throw error; }
     });
   }
@@ -216,13 +273,18 @@ export class TextEditService {
 
   apply(id: string, input: EditInput, state: DocumentState): Promise<ManualEditSummary> {
     return this.serialize(id, async () => {
+      // Asked first: taking the permission away starts a render, and a Save pressed during it is not a changed document.
+      if (validId(id)) await access(resolve(this.root, 'documents', id), constants.W_OK).catch(error => { if (unwritable(error)) throw notSaved(); });
       const prepared = await this.prepare(id, input, state);
-      const result = await renderOnce(this.root, id, 30_000, prepared.overrides);
+      // Said here, in words about saving: the validation render would be the first to run into it.
+      for (const file of prepared.files) await access(dirname(file.path), constants.W_OK).catch(error => { throw unwritable(error) ? notSaved() : error; });
+      const result = await this.render(id, prepared, input, state);
       await rm(result.directory, { recursive: true, force: true });
+      if (result.misfit) throw new MisfitError(result.misfit);
       await this.verifySources(prepared, input, state, id);
       await this.commit(prepared.files, () => current(state, input, id));
       const summary: ManualEditSummary = { ...prepared.summary, id: randomUUID(), at: new Date().toISOString(), canUndo: true };
-      this.records.set(id, { summary, files: prepared.files });
+      this.records.set(id, { summary, files: prepared.files, made: await folderMade(this.root, id) });
       return { ...summary };
     });
   }

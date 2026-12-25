@@ -4,3 +4,4 @@ vendor/formepdf/*.patch -whitespace
 documents/**/media/**/*.svg -whitespace
 assets/**/OFL.txt -whitespace
 assets/fonts/*-LICENSE.* -whitespace
+desktop/src/renderer/fonts/**/OFL.txt -whitespace

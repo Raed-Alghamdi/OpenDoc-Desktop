@@ -74,8 +74,8 @@ test('a clean patch: the mirror follows, the merge sits on a candidate branch wi
   assert.equal(result.upstreamSha, upstreamSha);
   assert.equal(ref(w.origin, 'refs/heads/main'), upstreamSha, 'main mirrors upstream');
   assert.equal(result.mirrorBranch, 'main');
-  assert.equal(result.candidateBranch, 'watch/v0.6.2-r11');
-  assert.equal(ref(w.origin, 'refs/heads/watch/v0.6.2-r11'), result.candidateSha);
+  assert.equal(result.candidateBranch, 'watch/v0.6.2-r11-1');
+  assert.equal(ref(w.origin, 'refs/heads/watch/v0.6.2-r11-1'), result.candidateSha);
   assert.equal(ref(w.origin, 'refs/heads/roadmap'), roadmap, 'roadmap itself does not move');
   const parents = git(w.origin, 'rev-list', '--parents', '-n', '1', result.candidateSha).split(' ').slice(1);
   assert.equal(parents.length, 1, 'the last commit is the version bump');
@@ -163,6 +163,32 @@ test('an open issue for that version holds the run back; a retry goes on', () =>
   assert.equal(prepare(options(w, { issues, retry: true })).action, 'check');
 });
 
+test('a stranger’s issue under the waiting title holds nothing back, from the command line either', () => {
+  const w = world();
+  upstreamRelease(w, '0.6.2');
+  const issue = { number: 5, title: '[upstream-watch] OpenDoc 0.6.2: hello', author: { is_bot: false, login: 'stranger' } };
+  writeFileSync(path.join(w.dir, 'issues.json'), JSON.stringify([issue]));
+  const cli = path.join(desktop, 'release', 'prepare.mjs');
+  const run = (owner) => spawnSync(process.execPath, [cli, '--repo', w.work, '--target', 'roadmap', '--upstream-url', w.upstream, '--run-id', '77', '--issues', path.join(w.dir, 'issues.json'), '--owner', owner, '--no-push'], { encoding: 'utf8' });
+  assert.match(run('stranger').stdout, /"action":"waiting"/, 'the owner’s own issue counts');
+  const other = run('owner');
+  assert.equal(other.status, 0, other.stderr);
+  assert.match(other.stdout, /"action":"check"/);
+});
+
+test('Re-run all jobs: the same run’s next try pushes a candidate of its own, beside the first one’s', () => {
+  const w = world();
+  upstreamRelease(w, '0.6.2');
+  const first = prepare(options(w));
+  // The first try's merge stays; a later one has another time, so another commit.
+  git(w.work, 'commit', '--quiet', '--allow-empty', '-m', 'the branch moved');
+  git(w.work, 'push', '--quiet', 'origin', 'roadmap');
+  const second = prepare(options(w, { attempt: '2' }));
+  assert.deepEqual([second.action, second.candidateBranch], ['check', 'watch/v0.6.2-r11-2']);
+  assert.equal(ref(w.origin, 'refs/heads/watch/v0.6.2-r11-1'), first.candidateSha);
+  assert.equal(ref(w.origin, 'refs/heads/watch/v0.6.2-r11-2'), second.candidateSha);
+});
+
 test('a mirror that someone committed to is not overwritten: the run stops', () => {
   const w = world();
   write(w.work, 'stray.txt', 'x\n');
@@ -241,6 +267,8 @@ test('a rehearsal never writes main or a real tag: fake upstream patch, minor an
   const patch = run('patch');
   assert.deepEqual([patch.action, patch.kind, patch.version, patch.rehearsal, patch.tag, patch.mirrorBranch], ['check', 'patch', '0.6.2', true, 'dryrun-desktop-v0.6.2-1', rehearsalMirror('91')]);
   assert.equal(ref(w.origin, `refs/heads/${rehearsalMirror('91')}`), git(w.origin, 'rev-parse', 'refs/heads/test/fake-upstream-patch'));
+  // Named apart from a real run's candidate, so that the tidying of one never reaches the other.
+  assert.equal(patch.candidateBranch, 'watch-rehearsal/v0.6.2-r91-1');
   const minor = run('minor');
   assert.deepEqual([minor.action, minor.kind, minor.version], ['check', 'minor', '0.7.0']);
   const conflict = run('conflict');
@@ -267,7 +295,7 @@ test('the command line writes the workflow outputs', () => {
   assert.equal(result.status, 0, result.stderr);
   const lines = Object.fromEntries(readFileSync(outputs, 'utf8').trim().split('\n').map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
   assert.deepEqual([lines.action, lines.kind, lines.version, lines.build, lines.tag, lines.rehearsal, lines.candidate_branch, lines.minor_published],
-    ['check', 'patch', '0.6.2', '1', 'desktop-v0.6.2-1', 'false', 'watch/v0.6.2-r77', 'true']);
+    ['check', 'patch', '0.6.2', '1', 'desktop-v0.6.2-1', 'false', 'watch/v0.6.2-r77-1', 'true']);
   assert.match(lines.candidate_sha, /^[0-9a-f]{40}$/);
 });
 

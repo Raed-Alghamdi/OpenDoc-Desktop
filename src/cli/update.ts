@@ -95,7 +95,7 @@ async function assertServerStopped(root: string) {
     if (error instanceof InvalidOwnerRecord) throw new Error([error.message, error.advice].filter(Boolean).join(' '));
     throw new Error(`OpenDoc could not confirm that its local server has stopped. Check .opendoc/server.json. ${stopInstruction}`);
   }
-  if (owner.mode === 'desktop') throw new Error(`This workspace is open in opendoc-desktop. Update the app instead. ${desktopRecordAdvice}`);
+  if (owner.mode === 'desktop') throw new Error(`This workspace is open in OpenDoc Desktop. Update the app instead. ${desktopRecordAdvice}`);
   if (owner.mode === 'service') throw new Error(`OpenDoc is still running. ${stopInstruction}`);
 }
 

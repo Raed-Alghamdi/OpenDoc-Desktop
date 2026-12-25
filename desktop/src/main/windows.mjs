@@ -1,10 +1,13 @@
 // Windows: their security settings, the rules every page in them obeys, the guard for unsaved text edits and the
 // remembered size and position of the workspace window.
-import { BrowserWindow, app, dialog, screen } from 'electron';
+import { BrowserWindow, Menu, app, dialog, nativeTheme, screen } from 'electron';
 import { fileURLToPath } from 'node:url';
+import { backgroundFor } from './appearance.mjs';
+import { contextTemplate } from './context-menu.mjs';
 import { displayName } from './identity.mjs';
-import { classifyNavigation, classifyWindowOpen, originOf } from './policy.mjs';
+import { classifyNavigation, classifyWindowOpen, isPdfViewerFrame, originOf } from './policy.mjs';
 import { openExternal } from './session-policy.mjs';
+import { forgetRestart } from './updater/restart.mjs';
 import { showWhenReady } from './window-show.mjs';
 import { defaultSize, loadWindowState, minimumSize, restoreBounds, saveWindowState } from './window-state.mjs';
 
@@ -28,6 +31,17 @@ export function whenShown(window, limitMs = 2000) {
     const timer = setTimeout(accept, limitMs);
     void shown.then(() => { clearTimeout(timer); accept(); });
   });
+}
+
+/** The page's title ends in the product's name, as a browser tab needs it: the window says it once. */
+export function windowTitle(title) {
+  const page = String(title ?? '').replace(/(^| · )OpenDoc$/, '');
+  return page && page !== displayName ? `${page} · ${displayName}` : displayName;
+}
+
+/** Open windows take the new background when the theme changes, whether the app's choice or the system's changed. */
+export function followTheme() {
+  nativeTheme.on('updated', () => { for (const window of BrowserWindow.getAllWindows()) window.setBackgroundColor(backgroundFor(nativeTheme)); });
 }
 
 export function secureWebPreferences(extra = {}) {
@@ -54,6 +68,11 @@ export function secureWebPreferences(extra = {}) {
 export function guardAllContents(allowedOrigins) {
   app.on('web-contents-created', (_event, contents) => {
     contents.on('will-attach-webview', event => event.preventDefault());
+    // Not sent for a page that handles the right click itself, as the presenter does.
+    contents.on('context-menu', (_event, params) => {
+      const template = contextTemplate(params);
+      if (template.length) Menu.buildFromTemplate(template).popup({ window: BrowserWindow.fromWebContents(contents) ?? undefined });
+    });
 
     const navigation = (event, url) => {
       const verdict = classifyNavigation(url, allowedOrigins(), contents.getURL());
@@ -62,7 +81,7 @@ export function guardAllContents(allowedOrigins) {
       if (verdict === 'external') openExternal(url);
     };
     // will-frame-navigate covers every frame, the main one included (will-navigate would repeat it for the main frame).
-    contents.on('will-frame-navigate', event => navigation(event, event.url));
+    contents.on('will-frame-navigate', event => { if (!isPdfViewerFrame(event.url, event.isMainFrame)) navigation(event, event.url); });
     contents.on('will-redirect', navigation);
 
     contents.setWindowOpenHandler(({ url }) => {
@@ -72,7 +91,7 @@ export function guardAllContents(allowedOrigins) {
       // A file the service serves (an exported PDF, a specimen) opens in a small window with Chromium's viewer.
       return {
         action: 'allow',
-        overrideBrowserWindowOptions: { width: 1000, height: 900, parent: BrowserWindow.fromWebContents(contents) ?? undefined, autoHideMenuBar: true, webPreferences: secureWebPreferences({ preload: undefined }) },
+        overrideBrowserWindowOptions: { width: 1000, height: 900, parent: BrowserWindow.fromWebContents(contents) ?? undefined, autoHideMenuBar: true, backgroundColor: backgroundFor(nativeTheme), webPreferences: secureWebPreferences({ preload: undefined }) },
       };
     });
   });
@@ -91,6 +110,7 @@ function confirmLeaveNow(window) {
   return dialog.showMessageBoxSync(window, leaveOptions) === 0;
 }
 
+const answerMs = 5000; // how long the page may take to say whether it has unsaved edits, before it counts as not answering
 const draftsScript = "(() => { try { return Object.keys(sessionStorage).some(key => key.startsWith('opendoc:text-draft:')); } catch { return false; } })()";
 
 /**
@@ -103,6 +123,7 @@ export class WorkspaceWindow {
     this.approved = false; // The user chose Leave, so the page's own prompt is not asked again.
     this.checked = false; // The next close event has been through the draft check.
     this.asking = null;
+    this.quits = false; // The user closed the window or quit: the app ends, also when it was closing the window for something else.
     this.closed = new Promise(accept => { this.onClosed = accept; });
     this.ready = this.#create(session);
   }
@@ -110,21 +131,27 @@ export class WorkspaceWindow {
   async #create(session) {
     const saved = restoreBounds(await loadWindowState(this.stateFile), screen.getAllDisplays().map(display => display.workArea));
     const { maximized, ...bounds } = saved;
-    const window = new BrowserWindow({ ...defaultSize, ...bounds, minWidth: minimumSize.width, minHeight: minimumSize.height, show: false, title: displayName, backgroundColor: '#ffffff', webPreferences: secureWebPreferences({ session }) });
+    // The page's clock keeps time while the window is hidden or minimised, so it can say when work is back (notices.mjs).
+    const webPreferences = secureWebPreferences({ session, backgroundThrottling: false });
+    const window = new BrowserWindow({ ...defaultSize, ...bounds, minWidth: minimumSize.width, minHeight: minimumSize.height, show: false, title: displayName, backgroundColor: backgroundFor(nativeTheme), webPreferences });
     this.window = window;
     if (maximized) window.maximize();
     showHidden(window);
-    window.webContents.on('page-title-updated', (event, title) => { event.preventDefault(); window.setTitle(title && title !== displayName ? `${title} - ${displayName}` : displayName); });
+    window.webContents.on('page-title-updated', (event, title) => { event.preventDefault(); window.setTitle(windowTitle(title)); });
     // Answer the page's own beforeunload prompt (the page registers one only when it could not store a draft):
     // without an answer, Electron ignores close and quit while the page holds one. preventDefault means leave.
     window.webContents.on('will-prevent-unload', event => {
-      if (this.approved || confirmLeaveNow(window)) event.preventDefault();
+      if (this.approved || confirmLeaveNow(window)) {
+        event.preventDefault();
+        void this.drafts?.forget();
+      } else forgetRestart(); // "Stay": a later quit is not the restart an update asked for
     });
     window.on('close', event => {
       this.#remember();
       if (this.checked) { this.checked = false; return; }
       event.preventDefault();
-      void this.requestClose();
+      this.quits = true;
+      void this.requestClose().then(closed => { this.quits = closed; });
     });
     let timer;
     const later = () => { clearTimeout(timer); timer = setTimeout(() => this.#remember(), 400); };
@@ -141,19 +168,34 @@ export class WorkspaceWindow {
     void saveWindowState(this.stateFile, { x, y, width, height, maximized: window.isMaximized() }).catch(() => {});
   }
 
+  /** True or false; null when the page does not answer, as one that hangs or has died does not. */
   async hasUnsavedDrafts() {
     const window = this.window;
     if (!window || window.isDestroyed()) return false;
-    try { return await window.webContents.executeJavaScript(draftsScript) === true; } catch { return false; }
+    let timer;
+    const silence = new Promise(accept => { timer = setTimeout(accept, answerMs, null); });
+    try { return await Promise.race([window.webContents.executeJavaScript(draftsScript).then(answer => answer === true), silence]); }
+    catch { return false; }
+    finally { clearTimeout(timer); }
   }
 
   /** Ask if needed, then close the window. Resolves true when the window closed, false when the user stayed. */
   requestClose() {
     if (this.asking) return this.asking;
     const pending = (async () => {
-      if (await this.hasUnsavedDrafts()) {
-        if (!(await confirmLeave(this.window))) return false;
+      const unsaved = await this.hasUnsavedDrafts();
+      if (unsaved === null) {
+        // Such a page answers neither a question nor close(), so the window goes. The copy of its unsaved edits on disk
+        // stays (drafts.mjs), and they are back when the workspace is next opened.
+        this.#remember();
+        this.asking = null; // no answer is waited for any more, and the quit that this leads to is not held up by it
+        if (!this.window.isDestroyed()) this.window.destroy();
+        return true;
+      }
+      if (unsaved) {
+        if (!(await confirmLeave(this.window))) { forgetRestart(); return false; }
         this.approved = true;
+        await this.drafts?.forget();
       }
       if (this.window.isDestroyed()) return true;
       this.checked = true;
@@ -172,7 +214,7 @@ export class WorkspaceWindow {
 
 /** The small window for choosing a workspace (also shown when nothing is open). */
 export function createPickerWindow(session) {
-  const window = new BrowserWindow({ width: 760, height: 660, minWidth: 480, minHeight: 420, show: false, title: displayName, backgroundColor: '#ffffff', webPreferences: secureWebPreferences({ session }) });
+  const window = new BrowserWindow({ width: 760, height: 660, minWidth: 480, minHeight: 420, show: false, title: displayName, backgroundColor: backgroundFor(nativeTheme), webPreferences: secureWebPreferences({ session }) });
   showHidden(window);
   return window;
 }
@@ -182,7 +224,7 @@ export function createPickerWindow(session) {
  * It belongs to `parent` when there is one, so it stays in front of it.
  */
 export function createShellWindow(session, { width = 640, height = 560, title = displayName, parent } = {}) {
-  const window = new BrowserWindow({ width, height, minWidth: 420, minHeight: 300, show: false, title, backgroundColor: '#ffffff', parent: parent && !parent.isDestroyed() ? parent : undefined, webPreferences: secureWebPreferences({ session }) });
+  const window = new BrowserWindow({ width, height, minWidth: 420, minHeight: 300, show: false, title, backgroundColor: backgroundFor(nativeTheme), parent: parent && !parent.isDestroyed() ? parent : undefined, webPreferences: secureWebPreferences({ session }) });
   window.setMenuBarVisibility(false);
   showHidden(window);
   return window;

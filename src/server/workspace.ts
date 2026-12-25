@@ -1,8 +1,10 @@
 import { EventEmitter } from 'node:events';
+import { existsSync } from 'node:fs';
 import { access, readdir, rm } from 'node:fs/promises';
 import { relative, resolve, sep } from 'node:path';
 import { renderOnce, validId, documentEntry } from './render';
-import { atomicWrite } from './files';
+import { savedTitle } from './document-listing';
+import { atomicWrite, runtimeFolder } from './files';
 import { historyFolder } from './history-paths';
 import { themePaths, readThemePaths } from './themes';
 import { readProjects } from './projects';
@@ -11,9 +13,13 @@ import { readComments } from './comments';
 import { documentDependencies, includesDependency, type DocumentDependencies, isRenderRuntimePath, isThemeAssetDefaultsPath } from './dependencies';
 import { readMedia, mediaFreshness } from '../media/files';
 import { readAssetHead, readAssetRevision, readDocumentAssets, readThemeAssetDefaults } from '../assets/files';
+import { folderMade, originOf, readOrigins, trashMade } from './document-made';
 import { documentName, getBlock, type DocumentState, type WorkspaceContext, type RenderArtifact } from '../shared/types';
 import { getEditableSelection, getTextTarget, resolveCommentStatus } from '../shared/anchors';
 import type { ManualEditSummary } from '../shared/selection';
+
+/** How long a document stays listed while its folder is there but its `index.tsx` is not. */
+export const rewriteGraceMs = 10 * 60_000;
 
 export class Workspace extends EventEmitter {
   states = new Map<string, DocumentState>();
@@ -25,28 +31,71 @@ export class Workspace extends EventEmitter {
   private scheduled = new Set<string>();
   private dependencies = new Map<string, DocumentDependencies>();
   private debounce?: ReturnType<typeof setTimeout>;
+  /** Listed documents that have lost their `index.tsx` but not their folder, and since when. */
+  private rewriting = new Map<string, number>();
+  private rewriteTimer?: ReturnType<typeof setTimeout>;
   private contextWrites = Promise.resolve();
+  /** Looks at the folder that are going on. Each may end with a write of the context, so closing waits for them. */
+  private looking = 0;
+  private looked: Promise<unknown> = Promise.resolve();
   private closed = false;
-  constructor(public root: string, public timeoutMs = 30_000) { super(); }
+  private hadManifest: boolean;
+  constructor(public root: string, public timeoutMs = 30_000, public graceMs = rewriteGraceMs) { super(); this.hadManifest = existsSync(resolve(root, 'package.json')); }
+  /** Still the folder that was opened? A drive that is taken out can leave the folder it was mounted on, empty. */
+  present() { return existsSync(this.root) && (!this.hadManifest || existsSync(resolve(this.root, 'package.json'))); }
   list() { return [...this.states.values()].sort((a, b) => documentName(a).localeCompare(documentName(b))); }
+  /** One look after the other: an older one that ended last would take a file for missing that a newer one has found again. */
   async discover() {
+    this.looking++;
+    const look = this.looked.then(() => this.look());
+    this.looked = look.catch(() => {});
+    try { return await look; } finally { this.looking--; }
+  }
+  private async look() {
     const manifest = await readProjects(this.root);
     const entries = await readdir(resolve(this.root, 'documents'), { withFileTypes: true }).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
     const found = new Set<string>();
+    const rewriting = new Map<string, number>();
+    const now = Date.now();
+    let trash: ReturnType<typeof trashMade> | undefined, origins: ReturnType<typeof readOrigins> | undefined;
     for (const dir of entries) {
       if (!dir.isDirectory() || !validId(dir.name)) continue;
-      try { await access(resolve(this.root, 'documents', dir.name, 'index.tsx')); await documentEntry(this.root, dir.name); } catch { continue; }
+      try { await access(resolve(this.root, 'documents', dir.name, 'index.tsx')); await documentEntry(this.root, dir.name); }
+      catch (error) {
+        // An agent may rewrite a file by deleting it and adding it again once it has thought of the new text, a minute or
+        // more later. Whoever deletes a document takes the folder away. So while the folder is there, the document is
+        // being rewritten: it keeps its place, its last render and whoever is reading it, for a while.
+        const since = this.rewriting.get(dir.name) ?? now;
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT' && this.states.has(dir.name) && now - since < this.graceMs) rewriting.set(dir.name, since);
+        continue;
+      }
       found.add(dir.name);
+      // Asked before the document is listed, so that it is never listed without.
+      const made = await folderMade(this.root, dir.name);
+      const changed = made && made !== this.states.get(dir.name)?.made;
+      const trashed = changed ? (await (trash ??= trashMade(this.root))).get(dir.name) : undefined;
+      const origin = changed ? originOf(await (origins ??= readOrigins(this.root)), dir.name, made) : undefined;
       if (!this.states.has(dir.name)) this.states.set(dir.name, { id: dir.name, status: 'rendering', revision: 0 });
       const state = this.states.get(dir.name)!;
+      if (made && made !== state.made) Object.assign(state, { made, trashed, origin });
       const format = manifest.formats && Object.hasOwn(manifest.formats, dir.name) ? manifest.formats[dir.name] : 'document';
       const formatChanged = state.format !== undefined && state.format !== format;
       state.format = format;
       if (formatChanged) this.invalidate(dir.name);
       this.states.get(dir.name)!.projectId = Object.hasOwn(manifest.assignments, dir.name) ? manifest.assignments[dir.name] : null;
       this.states.get(dir.name)!.name = manifest.names && Object.hasOwn(manifest.names, dir.name) ? manifest.names[dir.name] : undefined;
+      // Until the first render says what it is called, the saved files do.
+      const listed = this.states.get(dir.name)!;
+      if (!listed.artifact) listed.title = await savedTitle(this.root, dir.name);
     }
-    for (const id of this.states.keys()) if (!found.has(id)) {
+    for (const id of rewriting.keys()) if (!this.rewriting.has(id)) { this.stale(id); this.pending.delete(id); }
+    this.rewriting = rewriting;
+    clearTimeout(this.rewriteTimer);
+    if (rewriting.size && !this.closed) {
+      this.rewriteTimer = setTimeout(() => { void this.refreshProjects().catch(error => this.emit('workspace-error', error)); }, Math.max(0, Math.min(...rewriting.values()) + this.graceMs - now));
+      this.rewriteTimer.unref();
+    }
+    for (const id of this.states.keys()) if (!found.has(id) && !rewriting.has(id)) {
       this.states.delete(id); this.pending.delete(id); this.scheduled.delete(id); this.dependencies.delete(id);
       for (const out of this.outputs.get(id) ?? []) await rm(out.directory, { recursive: true, force: true });
       this.outputs.delete(id);
@@ -205,7 +254,9 @@ export class Workspace extends EventEmitter {
         choices => ({ file: `themes/${themeId}/assets.json`, choices, appliesTo: 'new-documents' }),
         error => ({ file: `themes/${themeId}/assets.json`, error: (error as Error).message, appliesTo: 'new-documents' }),
       ) : undefined;
-      await atomicWrite(resolve(this.root, '.opendoc/current.json'), JSON.stringify({
+      if (!this.present() && existsSync(this.root)) return;
+      const current = resolve(await runtimeFolder(this.root), 'current.json');
+      await atomicWrite(current, JSON.stringify({
         ...this.context, updatedAt: new Date().toISOString(),
         projectId: project?.id ?? null, project: project && { ...project, themeDefaults: projectThemeDefaults(project) },
         themeId, theme: theme ? { ...theme, assetDefaults } : null,
@@ -233,14 +284,14 @@ export class Workspace extends EventEmitter {
         renderedAssets: state?.artifact ? { uses: state.artifact.assets ?? [], bindings: state.artifact.assetBindings ?? null, current: state.status === 'ready', renderHash: state.artifact.hash } : null,
         materials: state ? { media: `documents/${state.id}/media`, usedMedia: state.artifact?.media ?? [] } : null,
         pendingComments: comments, commentsError,
-      }, null, 2) + '\n');
+      }, null, 2) + '\n', { folder: false });
     });
     return this.contextWrites;
   }
   async close() {
-    this.closed = true; clearTimeout(this.debounce); this.pending.clear(); this.scheduled.clear();
-    while (this.running.size) await new Promise(r => setTimeout(r, 30));
-    await this.contextWrites;
+    this.closed = true; clearTimeout(this.debounce); clearTimeout(this.rewriteTimer); this.pending.clear(); this.scheduled.clear();
+    while (this.running.size || this.looking) await new Promise(r => setTimeout(r, 30));
+    await this.contextWrites.catch(() => {}); // Already reported; a workspace that is gone must still close.
     await Promise.all([...this.outputs.values()].flat().map(output => rm(output.directory, { recursive: true, force: true })));
     this.outputs.clear();
   }

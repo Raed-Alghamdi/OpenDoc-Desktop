@@ -245,8 +245,9 @@ test.describe.serial('the app writes the AppImage command at launch', () => {
   const bin = () => join(home, '.local', 'bin', 'opendoc');
   const launch = async (appImage, { onPath = false, profile } = {}) => {
     const shell = join(home, 'stub-shell');
-    await writeFile(shell, '#!/bin/sh\nshift; exec env PATH=/usr/bin:/bin /bin/sh "$@"\n', { mode: 0o755 });
     const path = onPath ? `${join(home, '.local', 'bin')}:/usr/bin:/bin` : '/usr/bin:/bin';
+    // The stand-in shell has the same PATH as the app: with ~/.local/bin on it, the app's command comes before any this computer has.
+    await writeFile(shell, `#!/bin/sh\nshift; exec env PATH='${path}' /bin/sh "$@"\n`, { mode: 0o755 });
     return launchApp({ profile, env: { HOME: home, XDG_DATA_HOME: join(home, '.local', 'share'), XDG_CONFIG_HOME: join(home, '.config'), APPIMAGE: appImage, SHELL: shell, PATH: path } });
   };
 

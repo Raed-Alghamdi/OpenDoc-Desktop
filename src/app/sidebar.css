@@ -13,6 +13,9 @@
 .sidebar-brand-row { display: flex; align-items: center; justify-content: space-between; min-height: 48px; padding-inline: 10px; margin-bottom: 8px; flex-shrink: 0; }
 .sidebar-brand { display: flex; align-items: center; min-height: 40px; }
 .brand-wordmark { display: block; width: 112px; height: auto; filter: var(--wordmark-filter); }
+.workspace-name { flex-shrink: 0; margin: -6px 0 10px; padding-inline: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--caption-size); line-height: 18px; font-weight: 500; color: var(--ink); }
+/* The name cuts itself off, in its own direction: a long Arabic one then keeps its first words. Short ones stay at the left. */
+.workspace-name bdi { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .workspace-nav { flex-shrink: 0; gap: 2px; }
 .workspace-nav a, .sidebar-project-row a { min-height: 32px; padding: 5px 12px; font-size: 12.5px; line-height: 18px; font-weight: 400; color: var(--muted); }
 .workspace-nav a > span:first-of-type { flex: 1; }
@@ -33,8 +36,8 @@
 .sidebar-project-row .project-settings-shortcut { min-width: 28px; min-height: 28px; width: 28px; height: 28px; margin: 2px; padding: 6px; color: var(--muted); opacity: 0; }
 .sidebar-project-row:hover .project-settings-shortcut, .sidebar-project-row:focus-within .project-settings-shortcut { opacity: 1; }
 .sidebar-empty { color: var(--muted); font-size: var(--caption-size); line-height: 1.6; padding: 8px 12px; }
-.sidebar-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 0 0; font-size: var(--tag-size); color: var(--muted); flex-shrink: 0; }
-.sidebar-footer-actions { display: flex; align-items: center; gap: 2px; }
+.sidebar-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 0 0; font-size: var(--tag-size); color: var(--muted); flex-shrink: 0; }
+.sidebar-footer-actions { display: flex; align-items: center; gap: 2px; margin-inline-start: auto; }
 .workspace-status { display: flex; align-items: center; gap: 2px; min-width: 0; white-space: nowrap; }
 .mobile-workspace-header { display: none; }
 .sidebar-drawer { position: fixed; inset: 0 auto 0 0; width: min(300px, calc(100vw - 40px)); height: 100dvh; z-index: 61; display: flex; flex-direction: column; padding: 12px; background: var(--surface); border: 0; outline: 0; box-shadow: var(--shadow-panel-right); transition: transform 160ms ease; }

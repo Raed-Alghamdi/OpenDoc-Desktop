@@ -4,12 +4,16 @@ import { setTimeout } from 'node:timers/promises';
 import { dirname, resolve, relative, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
-export async function atomicWrite(file: string, contents: string | Uint8Array) {
-  await mkdir(dirname(file), { recursive: true });
+/** `folder: false` writes only where the folder is still there, for a place that may be deleted meanwhile and must not come back. */
+export async function atomicWrite(file: string, contents: string | Uint8Array, { folder = true } = {}) {
+  if (folder) await mkdir(dirname(file), { recursive: true });
   const temp = `${file}.${randomUUID()}.tmp`;
   try { await writeFile(temp, contents); await rename(temp, file); }
   finally { await rm(temp, { force: true }); }
 }
+/** A folder, a file or a disk that cannot be written. The system's own words name files nobody asked about. */
+export const unwritable = (error: unknown) => ['EACCES', 'EPERM', 'EROFS'].includes((error as NodeJS.ErrnoException)?.code ?? '');
+
 export async function readJSON<T>(file: string, fallback: T): Promise<T> {
   try { return JSON.parse(await readFile(file, 'utf8')); }
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return fallback; throw error; }
@@ -41,10 +45,19 @@ function releaseDeadLock(lock: string) {
   }
 }
 
+/** `.opendoc/` or a folder in it, never the workspace folder above it: a folder that was moved or lost gets nothing made at its old path. */
+export async function runtimeFolder(workspace: string, ...inside: string[]) {
+  let folder = workspace;
+  for (const name of ['.opendoc', ...inside]) {
+    folder = resolve(folder, name);
+    await mkdir(folder).catch(error => { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; });
+  }
+  return folder;
+}
+
 /** Serialize browser and CLI changes to one small workspace manifest through `.opendoc/<name>`. */
 export async function withLocalLock<T>(workspace: string, name: string, busy: () => Error, action: () => Promise<T>): Promise<T> {
-  const runtime = resolve(workspace, '.opendoc');
-  await mkdir(runtime, { recursive: true });
+  const runtime = await runtimeFolder(workspace);
   const lock = resolve(runtime, name);
   let handle;
   const started = Date.now();

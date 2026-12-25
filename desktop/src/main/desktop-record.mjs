@@ -19,7 +19,7 @@ export async function readDesktopRecord(root) {
 
 export async function writeDesktopRecord(root, { version, build, readOnly = null }) {
   const file = desktopRecordFile(root);
-  await mkdir(dirname(file), { recursive: true });
+  await mkdir(dirname(file)).catch(error => { if (error.code !== 'EEXIST') throw error; }); // not `recursive`: a folder that went away stays away
   const record = { pid: process.pid, startedAt: new Date().toISOString(), version, build, ...(readOnly ? { readOnly: { reason: readOnly.reason, message: readOnly.message } } : {}) };
   const temporary = `${file}.${process.pid}.tmp`;
   await writeFile(temporary, JSON.stringify(record, null, 2) + '\n');
@@ -27,10 +27,14 @@ export async function writeDesktopRecord(root, { version, build, readOnly = null
   return record;
 }
 
-/** Remove the record only when it is ours: another app instance may own the workspace now. */
-export async function removeDesktopRecord(root, pid = process.pid) {
+/**
+ * Remove the record only when it is ours: another app instance may own the workspace now, or this one opened it again (`own`, what
+ * writeDesktopRecord returned, is one open's). False when there is no record, as when the folder went away with it.
+ */
+export async function removeDesktopRecord(root, own = { pid: process.pid }) {
   const record = await readDesktopRecord(root).catch(() => null);
-  if (record && record.pid === pid) await rm(desktopRecordFile(root), { force: true });
+  if (record?.pid === own.pid && (!own.startedAt || record.startedAt === own.startedAt)) await rm(desktopRecordFile(root), { force: true });
+  return Boolean(record);
 }
 
 /** `none`, `live` (another opendoc-desktop has the workspace) or `stale` (a leftover to remove). */

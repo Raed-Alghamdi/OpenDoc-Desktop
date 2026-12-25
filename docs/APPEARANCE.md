@@ -1,6 +1,14 @@
 # App appearance
 
-OpenDoc supports **Light**, **Dark**, and **System** through the sidebar footer and the **Appearance** submenu of the reader's **Skills and appearance** menu (the book in its toolbar, as for the sidebar's Skills). Appearance is an app setting, so it stays out of the document's options menu. System is the default. The browser saves an explicit choice under `opendoc-appearance`, synchronizes it between workspace tabs, and applies it before the first paint. If storage is unavailable, the current session still works. System follows live device appearance changes.
+OpenDoc supports **Light**, **Dark**, and **System** through the sidebar footer and the **Appearance** submenu of the reader's **Skills, shortcuts and appearance** menu (the book in its toolbar, as for the sidebar's Skills). Appearance is an app setting, so it stays out of the document's options menu. System is the default. The browser saves an explicit choice under `opendoc-appearance`, synchronizes it between workspace tabs, and applies it before the first paint. If storage is unavailable, the current session still works. System follows live device appearance changes.
+
+## One choice in the desktop app
+
+OpenDoc Desktop keeps one choice for the whole app, not one for each workspace: `appearance` in its `config.json` (`system`, `light` or `dark`; system when absent). The app gives it to Electron as `nativeTheme.themeSource` before the first window opens, so the workspace, the app's own windows (choosing a workspace, upgrade progress and result, the crash page, backups, AI apps, Settings) all follow, and a new window starts on that theme's background instead of white. On macOS the menus and native dialogs follow too. On Linux a message box or a file dialog is drawn by the desktop's own GTK theme, which this choice does not change. [Settings](DESKTOP.md#settings) has the same three-way choice.
+
+Choosing Light, Dark or System in the workspace changes it for every window at once. When a workspace page starts, the app's choice is written into the page's storage before the first paint, so a workspace that had stored something else opens in the app's choice without a flash. If nobody has chosen yet, the first workspace that has a stored choice makes it the app's. The browser edition has no app around it and works as described above.
+
+The app's own windows use a copy of the workspace's colors and fonts; after changing `src/app/colors.css`, `ui/ui.css`, `ui/fonts.css` or the UI fonts, run `node desktop/scripts/shell-look.mjs` (see [the design record](../desktop/DESIGN.md)).
 
 ## Source of truth
 

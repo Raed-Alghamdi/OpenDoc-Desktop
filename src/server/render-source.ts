@@ -4,16 +4,20 @@ import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { resolveAllSources } from '../rendering/resolve-sources';
 import { applyScriptFallback } from '../rendering/script-fallback';
+import { withReadableText } from '../rendering/pdf-text-strings';
 import { renderPdfWithLayout } from '@formepdf/core';
 import type { FormeDocument } from '@formepdf/react';
 import { bundleSourceOverrides, type SourceOverride } from './source-overrides';
+import { unwritable } from './files';
 
 /** One serialization and asset resolution supplies both the PDF and editable exports. */
 export async function renderDocumentSource(source: string, entry: string, overrides = new Map<string, SourceOverride>(), root = process.cwd()) {
   const directory = dirname(entry);
   const code = await bundleSourceOverrides(`${source}\nexport { serialize as __serialize } from '@formepdf/react';`, entry, overrides);
   const temporary = resolve(directory, `.forme-render-${randomUUID()}.mjs`);
-  await writeFile(temporary, code, { flag: 'wx' });
+  await writeFile(temporary, code, { flag: 'wx' }).catch(error => {
+    throw unwritable(error) ? new Error('This document’s folder cannot be written, so it cannot be rendered or saved. Check the folder’s permissions.') : error;
+  });
   let doc: FormeDocument;
   try {
     const module = await import(pathToFileURL(temporary).href);
@@ -25,5 +29,5 @@ export async function renderDocumentSource(source: string, entry: string, overri
   const result = await renderPdfWithLayout(JSON.stringify(doc));
   // Generic engine defect notes stay internal; characters that no font in a
   // fontFamily list can draw are reported, since they print as question marks.
-  return { ...result, doc, scriptFallback, warnings: result.warnings.filter(message => message.startsWith('Missing glyphs:')) };
+  return { ...result, pdf: withReadableText(result.pdf), doc, scriptFallback, warnings: result.warnings.filter(message => message.startsWith('Missing glyphs:')) };
 }

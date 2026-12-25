@@ -6,6 +6,7 @@ import { Button, IconButton } from './ui';
 import { Icon } from './ui/Icon';
 import { CommentHandoff } from './CommentHandoff';
 import { CommentTime } from './CommentTime';
+import { ResolvedComments } from './ResolvedComments';
 import './comment-dock.css';
 
 /** One of the places a comment covers, in page order. */
@@ -37,6 +38,8 @@ export interface CommentDockProps {
   filtered?: boolean;
   /** Open comments across the document, which the agent prompt asks to apply. */
   openCount?: number;
+  /** The prompt was copied or sent: those comments are now with the agent. */
+  onHandedOver?: () => void;
   agentPrompt?: string;
   heading: string;
   items: CommentDockItem[];
@@ -49,6 +52,8 @@ export interface CommentDockProps {
   onSaveEdit: (comment: Comment) => void | Promise<void>;
   onCancelEdit: () => void;
   onDelete: (comment: Comment) => void | Promise<void>;
+  /** Resolve an open comment, or open a resolved one again. */
+  onStatus: (comment: Comment, status: 'open' | 'resolved') => void | Promise<void>;
   /** Without a target, jump to the comment's first place. */
   onJump: (comment: Comment, target?: CommentTarget) => void;
   /** Return from one component's comments to the whole document's. */
@@ -68,17 +73,24 @@ function commentName(text: string) {
 /** The Comments tab of the side panel. The reader owns selection, drafts, and writes; this list only presents them. */
 export function CommentDock({
   pageLabel = 'Page',
-  filtered = false, openCount = 0, agentPrompt,
+  filtered = false, openCount = 0, agentPrompt, onHandedOver,
   heading, items, error, connected, changing, editing,
-  onEdit, onEditText, onSaveEdit, onCancelEdit, onDelete, onJump, onShowAll, onClose,
+  onEdit, onEditText, onSaveEdit, onCancelEdit, onDelete, onStatus, onJump, onShowAll, onClose,
   footer,
 }: CommentDockProps) {
   const editField = useRef<HTMLTextAreaElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const busy = changing !== null;
+  const open = items.filter(item => item.comment.status === 'open');
+  const resolved = items.filter(item => item.comment.status !== 'open');
 
   useEffect(() => { headingRef.current?.focus({ preventScroll: true }); }, [filtered]);
-  useEffect(() => { if (editing) editField.current?.focus({ preventScroll: true }); }, [editing?.id]);
+  const edited = useRef('');
+  useEffect(() => {
+    if (editing) { edited.current = editing.id; editField.current?.focus({ preventScroll: true }); return; }
+    // Cancel and Escape take the field away with the keyboard in it: it goes back to that comment's Edit button.
+    if (edited.current && document.activeElement === document.body) document.querySelector<HTMLElement>(`[data-comment-id="${CSS.escape(edited.current)}"] [aria-label="Edit comment"]`)?.focus({ preventScroll: true });
+  }, [editing?.id]);
 
   useEffect(() => {
     const dismiss = (event: KeyboardEvent) => {
@@ -92,20 +104,7 @@ export function CommentDock({
     return () => document.removeEventListener('keydown', dismiss);
   }, [editing, onCancelEdit, onClose]);
 
-  return <section className="comment-popover comment-dock-panel" aria-labelledby="comment-dock-heading" onKeyDown={event => {
-    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-      const form = (event.target as HTMLElement).closest('form');
-      if (form) { event.preventDefault(); if (!busy) form.requestSubmit(); }
-    }
-  }}>
-    {/* The Comments tab already names the whole list, so its heading is only read aloud there. */}
-    <div className={`reader-panel-heading${filtered ? '' : ' sr-only'}`}>
-      {filtered && <IconButton label="All comments" className="reader-panel-back" onClick={onShowAll}><Icon name="left" size={15} /></IconButton>}
-      <h2 id="comment-dock-heading" ref={headingRef} tabIndex={-1}>{heading}</h2>
-    </div>
-    <div className="comment-dock-content">
-      {error && <p className="comment-error" role="alert">{error}</p>}
-      {items.length ? items.map(({ comment, page, kind, canJump, quote, textChanged, places }) => <article className={`comment-card ${comment.status}`} key={comment.id} data-comment-id={comment.id}>
+  const card = ({ comment, page, kind, canJump, quote, textChanged, places }: CommentDockItem) => <article className={`comment-card ${comment.status}`} key={comment.id} data-comment-id={comment.id}>
         {editing?.id === comment.id ? <form onSubmit={event => {
           event.preventDefault();
           if (!connected || busy || !editing.text.trim() || editing.text.trim() === comment.text) return;
@@ -134,8 +133,9 @@ export function CommentDock({
             <span className="comment-text" id={`${cardId(comment.id)}-text`} dir="auto" lang={textLang(comment.text)}>{comment.text}</span>
           </Button>
           <div className="comment-row-actions">
+            <IconButton label={comment.status === 'open' ? changing === comment.id ? 'Resolving comment…' : 'Resolve comment' : changing === comment.id ? 'Reopening comment…' : 'Reopen comment'} className="comment-status-toggle" disabled={!connected || busy} onClick={() => { void onStatus(comment, comment.status === 'open' ? 'resolved' : 'open'); }}><Icon name={comment.status === 'open' ? 'check' : 'undo'} size={15} /></IconButton>
             <IconButton label="Edit comment" disabled={!connected || busy} onClick={() => onEdit(comment)}><Icon name="edit" size={15} /></IconButton>
-            <IconButton label={changing === comment.id ? 'Deleting comment…' : 'Delete comment'} className="delete-comment" disabled={!connected || busy} onClick={() => { void onDelete(comment); }}><Icon name="trash" size={15} /></IconButton>
+            <IconButton label="Delete comment" className="delete-comment" disabled={!connected || busy} onClick={() => { void onDelete(comment); }}><Icon name="trash" size={15} /></IconButton>
           </div>
         </div>}
         {places && editing?.id !== comment.id && <ul className="comment-places" aria-label={`${places.length} places in this comment`}>
@@ -146,12 +146,30 @@ export function CommentDock({
             </Button>
           </li>)}
         </ul>}
-      </article>) : <div className="no-comments">
+      </article>;
+
+  return <section className="comment-popover comment-dock-panel" aria-labelledby="comment-dock-heading" onKeyDown={event => {
+    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+      const form = (event.target as HTMLElement).closest('form');
+      if (form) { event.preventDefault(); if (!busy) form.requestSubmit(); }
+    }
+  }}>
+    {/* The Comments tab already names the whole list, so its heading is only read aloud there. */}
+    <div className={`reader-panel-heading${filtered ? '' : ' sr-only'}`}>
+      {filtered && <IconButton label="All comments" className="reader-panel-back" onClick={onShowAll}><Icon name="left" size={15} /></IconButton>}
+      <h2 id="comment-dock-heading" ref={headingRef} tabIndex={-1}>{heading}</h2>
+    </div>
+    <div className="comment-dock-content">
+      {error && <p className="comment-error" role="alert">{error}</p>}
+      {open.map(card)}
+      {!items.length && <div className="no-comments">
         <p><strong>{filtered ? 'No comments here yet' : 'No comments yet'}</strong></p>
         <p>{filtered ? 'Choose Comment in the selection bar to add one.' : `Select a component on the ${pageLabel.toLowerCase()}, or drag across words to choose a phrase, then choose Comment in the selection bar. Shift-click, or Shift-drag a box, to include several components in one comment.`} Your agent applies open comments and marks them resolved.</p>
       </div>}
+      {!open.length && resolved.length > 0 && <div className="no-comments"><p><strong>{filtered ? 'No open comments here' : 'No open comments'}</strong></p></div>}
+      <ResolvedComments count={resolved.length} hold={resolved.some(item => item.comment.id === editing?.id)}>{resolved.map(card)}</ResolvedComments>
       {footer}
     </div>
-    {openCount > 0 && agentPrompt && <CommentHandoff openCount={openCount} prompt={agentPrompt} />}
+    {openCount > 0 && agentPrompt && <CommentHandoff openCount={openCount} prompt={agentPrompt} connected={connected} onHandedOver={onHandedOver} />}
   </section>;
 }

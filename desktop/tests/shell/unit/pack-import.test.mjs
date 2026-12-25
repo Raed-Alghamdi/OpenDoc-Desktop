@@ -5,7 +5,8 @@ import { mkdir, mkdtemp, realpath, rm, symlink, truncate, writeFile } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { createPackInbox, packPathsFromArguments, packSizeLimit, readPackFile, revealablePackPath } from '../../../src/main/pack-import.mjs';
+import { outputFile } from '../../../src/main/output-files.mjs';
+import { createPackInbox, packPathsFromArguments, packSizeLimit, readPackFile } from '../../../src/main/pack-import.mjs';
 
 const folders = [];
 const scratch = async () => { const folder = await realpath(await mkdtemp(join(tmpdir(), 'opendoc-pack-import-'))); folders.push(folder); return folder; };
@@ -123,41 +124,41 @@ async function workspaceWithPack() {
   return { folder, root, packs, pack };
 }
 
-test('Show in folder: a file the app saved in output/packs is accepted, as its real path', async () => {
+test('Show in folder: a pack the app saved in output/packs is accepted, as its real path', async () => {
   const { root, pack } = await workspaceWithPack();
-  assert.equal(await revealablePackPath(root, pack), pack);
+  assert.equal(await outputFile(root, pack), pack);
 });
 
 test('Show in folder: a path through a workspace that is itself reached by a link is accepted', async () => {
   const { folder, root, pack } = await workspaceWithPack();
   const alias = join(folder, 'alias');
   await symlink(root, alias);
-  assert.equal(await revealablePackPath(alias, join(alias, 'output', 'packs', 'civic-1.0.0.opendoc.zip')), pack);
+  assert.equal(await outputFile(alias, join(alias, 'output', 'packs', 'civic-1.0.0.opendoc.zip')), pack);
 });
 
 test('Show in folder: refuses a relative path, an empty value, a non-string and a NUL byte', async () => {
   const { root } = await workspaceWithPack();
-  for (const value of ['output/packs/civic-1.0.0.opendoc.zip', '', undefined, null, 42, {}, ['/x'], `${root}/output/packs/a\0b`]) assert.equal(await revealablePackPath(root, value), null, String(value));
+  for (const value of ['output/packs/civic-1.0.0.opendoc.zip', '', undefined, null, 42, {}, ['/x'], `${root}/output/packs/a\0b`]) assert.equal(await outputFile(root, value), null, String(value));
 });
 
-test('Show in folder: refuses ".." that climbs out of output/packs', async () => {
+test('Show in folder: refuses ".." that climbs out of output', async () => {
   const { root, folder, packs } = await workspaceWithPack();
   await writeFile(join(root, 'secret.txt'), 'x');
   await writeFile(join(folder, 'outside.txt'), 'x');
-  assert.equal(await revealablePackPath(root, join(packs, '..', '..', 'secret.txt')), null);
-  assert.equal(await revealablePackPath(root, `${packs}/../../../outside.txt`), null);
-  assert.equal(await revealablePackPath(root, join(packs, '..', 'packs', 'civic-1.0.0.opendoc.zip')), join(packs, 'civic-1.0.0.opendoc.zip'), '.. that stays inside is the same file');
+  assert.equal(await outputFile(root, join(packs, '..', '..', 'secret.txt')), null);
+  assert.equal(await outputFile(root, `${packs}/../../../outside.txt`), null);
+  assert.equal(await outputFile(root, join(packs, '..', 'packs', 'civic-1.0.0.opendoc.zip')), join(packs, 'civic-1.0.0.opendoc.zip'), '.. that stays inside is the same file');
 });
 
-test('Show in folder: refuses a link inside output/packs that leads out, and a link to a folder', async () => {
+test('Show in folder: refuses a link inside output that leads out, and a link to a folder', async () => {
   const { root, folder, packs } = await workspaceWithPack();
   await writeFile(join(folder, 'elsewhere.txt'), 'x');
   await symlink(join(folder, 'elsewhere.txt'), join(packs, 'link.opendoc.zip'));
-  assert.equal(await revealablePackPath(root, join(packs, 'link.opendoc.zip')), null);
+  assert.equal(await outputFile(root, join(packs, 'link.opendoc.zip')), null);
   await mkdir(join(folder, 'other-dir'));
   await writeFile(join(folder, 'other-dir', 'p.opendoc.zip'), 'zip');
   await symlink(join(folder, 'other-dir'), join(packs, 'dir-link'));
-  assert.equal(await revealablePackPath(root, join(packs, 'dir-link', 'p.opendoc.zip')), null);
+  assert.equal(await outputFile(root, join(packs, 'dir-link', 'p.opendoc.zip')), null);
 });
 
 test('Show in folder: refuses output/packs itself being a link out of the workspace', async () => {
@@ -168,32 +169,34 @@ test('Show in folder: refuses output/packs itself being a link out of the worksp
   await mkdir(real);
   await writeFile(join(real, 'p.opendoc.zip'), 'zip');
   await symlink(real, join(root, 'output', 'packs'));
-  assert.equal(await revealablePackPath(root, join(root, 'output', 'packs', 'p.opendoc.zip')), null);
-  assert.equal(await revealablePackPath(root, join(real, 'p.opendoc.zip')), null);
+  assert.equal(await outputFile(root, join(root, 'output', 'packs', 'p.opendoc.zip')), null);
+  assert.equal(await outputFile(root, join(real, 'p.opendoc.zip')), null);
 });
 
-test('Show in folder: refuses other folders of the workspace, another workspace\'s packs, the folder itself, and a missing file', async () => {
+test('Show in folder: accepts other files under output; refuses the rest of the workspace, another workspace, folders and a missing file', async () => {
   const { root, folder, packs } = await workspaceWithPack();
   await mkdir(join(root, 'output', 'documents'), { recursive: true });
+  await writeFile(join(root, 'output', 'report.pdf'), 'pdf');
   await writeFile(join(root, 'output', 'documents', 'report.pdf'), 'pdf');
   await writeFile(join(root, 'package.json'), '{}');
-  assert.equal(await revealablePackPath(root, join(root, 'output', 'documents', 'report.pdf')), null);
-  assert.equal(await revealablePackPath(root, join(root, 'package.json')), null);
-  assert.equal(await revealablePackPath(root, packs), null, 'the packs folder itself is not a pack');
-  assert.equal(await revealablePackPath(root, join(packs, 'missing.opendoc.zip')), null);
-  assert.equal(await revealablePackPath(root, '/etc/passwd'), null);
-  assert.equal(await revealablePackPath(root, '/'), null);
+  for (const path of [join(root, 'output', 'report.pdf'), join(root, 'output', 'documents', 'report.pdf')]) assert.equal(await outputFile(root, path), path);
+  assert.equal(await outputFile(root, join(root, 'package.json')), null);
+  assert.equal(await outputFile(root, packs), null, 'a folder is not a file');
+  assert.equal(await outputFile(root, join(root, 'output')), null);
+  assert.equal(await outputFile(root, join(packs, 'missing.opendoc.zip')), null);
+  assert.equal(await outputFile(root, '/etc/passwd'), null);
+  assert.equal(await outputFile(root, '/'), null);
   const second = join(folder, 'second');
   await mkdir(join(second, 'output', 'packs'), { recursive: true });
   await writeFile(join(second, 'output', 'packs', 'p.opendoc.zip'), 'zip');
-  assert.equal(await revealablePackPath(root, join(second, 'output', 'packs', 'p.opendoc.zip')), null);
-  // A folder whose name only starts like output/packs.
-  await mkdir(join(root, 'output', 'packs-extra'), { recursive: true });
-  await writeFile(join(root, 'output', 'packs-extra', 'p.opendoc.zip'), 'zip');
-  assert.equal(await revealablePackPath(root, join(root, 'output', 'packs-extra', 'p.opendoc.zip')), null);
+  assert.equal(await outputFile(root, join(second, 'output', 'packs', 'p.opendoc.zip')), null);
+  // A folder whose name only starts like output.
+  await mkdir(join(root, 'output-extra'), { recursive: true });
+  await writeFile(join(root, 'output-extra', 'p.pdf'), 'pdf');
+  assert.equal(await outputFile(root, join(root, 'output-extra', 'p.pdf')), null);
 });
 
 test('Show in folder: a workspace that does not exist refuses everything', async () => {
   const folder = await scratch();
-  assert.equal(await revealablePackPath(join(folder, 'no-workspace'), join(folder, 'no-workspace', 'output', 'packs', 'p.opendoc.zip')), null);
+  assert.equal(await outputFile(join(folder, 'no-workspace'), join(folder, 'no-workspace', 'output', 'packs', 'p.opendoc.zip')), null);
 });

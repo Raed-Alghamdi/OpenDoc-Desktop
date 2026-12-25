@@ -4,7 +4,7 @@
 // two after this process has exited and open the new one. No Electron import: every system call comes in through `run`.
 import { execFile, spawn } from 'node:child_process';
 import { constants, readdirSync } from 'node:fs';
-import { access, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { access, lstat, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -39,20 +39,28 @@ export function decideMacInstall(state) {
 export const waitSteps = 300;
 
 /**
+ * Removes a whole app, in the shell. The runtime in it is read-only, its folders too (runtime/mac-signing.mjs), and a folder that cannot
+ * be written to cannot be emptied. (Electron's own fs would also take the app.asar in it for a folder.)
+ */
+const removeFunction = 'remove() { chmod -R u+w "$1" 2>/dev/null; rm -rf "$1"; }';
+const removeApp = path => execFileAsync('/bin/sh', ['-c', `${removeFunction}; remove "$1"`, 'sh', path]);
+
+/**
  * The helper: wait for the app to exit (at most $7 steps of 0.2 s, then give up and swap nothing), move the old bundle aside, move the
  * new one in (undoing the first move if the second fails), open it, and delete what is left. $1 the bundle, $2 where the old one goes,
  * $3 the new bundle, $4 the staging folder, $5 a log file, $6 the app's pid, $7 the wait limit in steps.
  */
-export const swapScript = `waited=0
+export const swapScript = `${removeFunction}
+waited=0
 while kill -0 "$6" 2>/dev/null; do
   waited=$((waited + 1))
-  if [ "$waited" -gt "\${7:-300}" ]; then echo "$(date '+%Y-%m-%d %H:%M:%S') gave up: the app (pid $6) did not quit in time, nothing was swapped" >> "$5"; rm -rf "$4"; exit 1; fi
+  if [ "$waited" -gt "\${7:-300}" ]; then echo "$(date '+%Y-%m-%d %H:%M:%S') gave up: the app (pid $6) did not quit in time, nothing was swapped" >> "$5"; remove "$4"; exit 1; fi
   sleep 0.2
 done
-mv "$1" "$2" && mv "$3" "$1" || { [ -e "$2" ] && [ ! -e "$1" ] && mv "$2" "$1"; echo "swap failed" >> "$5"; exit 1; }
-rm -rf "$4"
+mv "$1" "$2" && mv "$3" "$1" || { [ -e "$2" ] && [ ! -e "$1" ] && mv "$2" "$1"; echo "swap failed" >> "$5"; remove "$4"; exit 1; }
+remove "$4"
 open "$1"
-rm -rf "$2"
+remove "$2"
 echo "swapped" >> "$5"`;
 
 export const swapArguments = ({ bundle, old, fresh, stage, helperLog, pid, steps = waitSteps }) => ['-c', swapScript, 'sh', bundle, old, fresh, stage, helperLog, String(pid), String(steps)];
@@ -82,6 +90,29 @@ export async function readHelperLogs({ folder = tmpdir(), fs = { readdir, readFi
     await fs.rm(file, { force: true }).catch(() => {});
   }
   return lines;
+}
+
+const running = pid => { try { process.kill(pid, 0); return true; } catch (error) { return error.code !== 'ESRCH'; } };
+const cutOff = 10 * 60_000; // a staging folder this old belongs to no install that is still going on
+
+/**
+ * Once after an update: what earlier updates left beside the app. That is the old copy, `<app>.old-<pid>`, which the helper of the versions
+ * up to 0.6.1 could not empty, and the staging folder of an install that was cut off. Only folders under the names this file gives them
+ * are touched, and only when nothing can still be using them. Resolves the names that are gone.
+ */
+export async function removeLeftovers({ bundle, now = Date.now(), alive = running }) {
+  const folder = dirname(bundle);
+  const removed = [];
+  for (const name of await readdir(folder).catch(() => [])) {
+    const path = join(folder, name);
+    const info = await lstat(path).catch(() => null);
+    if (!info?.isDirectory()) continue;
+    const pid = name.startsWith(`${basename(bundle)}.old-`) ? name.slice(basename(bundle).length + 5) : '';
+    const oldCopy = /^\d+$/.test(pid) && !alive(Number(pid)) && (await readdir(path).catch(() => ['?'])).every(entry => entry === 'Contents');
+    const staged = /^\.opendoc-desktop-update-[A-Za-z0-9]{6}$/.test(name) && now - info.mtimeMs >= cutOff;
+    if (oldCopy || staged) await removeApp(path).then(() => removed.push(name), () => {});
+  }
+  return removed;
 }
 
 const defaultRun = async (command, args) => (await execFileAsync(command, args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })).stdout;
@@ -123,7 +154,7 @@ export async function installMacUpdate({ zipFile, state, expected = null, pid = 
     await start('/bin/sh', swapArguments({ bundle: state.bundle, old: `${state.bundle}.old-${pid}`, fresh, stage, helperLog, pid }));
     return { info, helperLog };
   } catch (error) {
-    await rm(stage, { recursive: true, force: true }).catch(() => {});
+    await removeApp(stage).catch(() => {});
     throw error;
   }
 }

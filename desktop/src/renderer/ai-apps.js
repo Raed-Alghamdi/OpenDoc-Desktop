@@ -1,12 +1,17 @@
 // "Connect your AI apps": a list of AI apps that opens at once (nothing on it runs a vendor command), a page for each app, and a page
 // for any other app. An app's page runs the read-only vendor check for that app only, lists its settings folders with a tick box for
 // each that can be connected, and shows every result with its steps under "Details". Claude Code can have several folders.
-const first = new URLSearchParams(location.search).get('first') === '1';
+const query = new URLSearchParams(location.search);
+const first = query.get('first') === '1'; // offered by itself after the first workspace: a step of the first start
 const get = id => document.getElementById(id);
 const [title, lede, back, list, page, other, checking, problem, results, connect, close, recheck, targets, where, tryBox] =
   ['title', 'lede', 'back', 'apps', 'page', 'other', 'checking', 'problem', 'results', 'connect', 'close', 'recheck', 'targets', 'where', 'try'].map(get);
+const [none, listResults] = ['none', 'list-results'].map(get);
 const listTitle = title.textContent;
 const listLede = lede.textContent;
+const noneTitle = 'Get an AI app';
+const noneLede = 'OpenDoc shows, checks and exports documents. An AI app writes them: a program on your computer that you tell what you need. None was found on this computer.';
+let showAll = false; // the whole list, although none of the apps is here
 const selected = new Set();
 let view = 'list'; // 'list', an app id, or 'other'
 let overview = null; // the list's data
@@ -15,6 +20,7 @@ let busy = false; // an action (connect, disconnect...) is running: the page's b
 let token = 0; // the newest request; an answer to an older one is dropped
 
 close.textContent = first ? 'Skip' : 'Close';
+get('step').hidden = !query.has('new'); // only a workspace that was just created is on its way to a first document
 
 function make(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -35,7 +41,7 @@ function working(text) {
 
 function syncButtons() {
   connect.disabled = busy || selected.size === 0;
-  for (const node of targets.querySelectorAll('button, input')) node.disabled = busy;
+  for (const node of [...targets.querySelectorAll('button, input'), ...list.querySelectorAll('button')]) node.disabled = busy;
   back.disabled = busy;
   recheck.disabled = busy;
 }
@@ -65,8 +71,17 @@ function listRow(app) {
   open.setAttribute('aria-label', `${app.name}: ${app.badges.map(entry => entry.text).join(', ')}. Open its page.`);
   open.addEventListener('click', () => void openApp(app.id));
   item.append(open);
+  // One click for the folder the app's command uses; other settings folders are on the app's page.
+  const target = app.canConnect && !connectedTo(app) ? app.targets.find(entry => entry.id === app.id && entry.state === 'available') : null;
+  if (target) {
+    const press = button(`Connect ${app.name}`, 'Connect', () => connectFromList(app, target.id));
+    press.className = 'connect-app';
+    item.append(press);
+  }
   return item;
 }
+
+const connectedTo = app => app.targets.some(target => target.state === 'connected');
 
 function otherRow() {
   const item = make('li', { className: 'app' });
@@ -79,20 +94,36 @@ function otherRow() {
   return item;
 }
 
+/** With none of the apps on this computer, the list says what one is and where to get it instead of naming six that are missing. */
 function renderList() {
-  list.replaceChildren(...overview.apps.map(listRow), otherRow());
+  const nothing = !showAll && !overview.apps.some(app => app.installed || app.targets.some(target => target.managed));
+  const here = [...overview.apps].sort((a, b) => Number(b.installed) - Number(a.installed));
+  list.replaceChildren(...here.map(listRow), otherRow());
+  list.hidden = nothing;
+  none.hidden = !nothing;
+  title.textContent = nothing ? noneTitle : listTitle;
+  lede.textContent = nothing ? noneLede : listLede;
+  const connected = overview.apps.some(connectedTo);
+  if (first) {
+    close.textContent = connected ? 'Continue' : nothing ? 'Continue without one' : 'Skip';
+    close.classList.toggle('primary', connected);
+    if (!connected) list.querySelector('.connect-app')?.classList.add('primary');
+  }
   say(overview.problem);
+  syncButtons();
 }
 
 async function loadOverview({ fresh = false } = {}) {
   const mine = ++token;
+  if (view === 'list' && (fresh || !overview)) working('Looking for AI apps on this computer…');
   try {
     const next = await window.opendocShell.aiAppsOverview({ fresh });
     if (mine !== token) return;
+    working('');
     overview = next;
     if (view === 'list') renderList();
     if (view === 'other') renderOther();
-  } catch (error) { if (mine === token) say(`The AI apps could not be listed: ${error.message}`); }
+  } catch (error) { if (mine === token) { working(''); say(`The AI apps could not be listed: ${error.message}`); } }
 }
 
 // ---- moving between the list and the pages ----
@@ -100,6 +131,8 @@ async function loadOverview({ fresh = false } = {}) {
 function show(next, heading, text) {
   view = next;
   list.hidden = next !== 'list';
+  none.hidden = true;
+  listResults.replaceChildren();
   page.hidden = next === 'list' || next === 'other';
   other.hidden = next !== 'other';
   back.hidden = next === 'list';
@@ -150,6 +183,8 @@ async function checkApp({ fresh }) {
     if (mine !== token) return;
     if (!answer.ok) { say(answer.message); return; }
     row = answer.app;
+    // Going back shows this until the list has loaded again, never what it said before a connect or disconnect.
+    overview.apps = overview.apps.map(app => app.id === id ? row : app);
     say(answer.problem);
     renderPage();
   } catch (error) { if (mine === token) say(`${row.name} could not be checked: ${error.message}`); }
@@ -161,7 +196,7 @@ async function checkApp({ fresh }) {
 function whereView() {
   const nodes = [];
   if (row.installed) {
-    nodes.push(make('p', {}, row.executable ? 'Installed at ' : '', ...(row.executable ? [make('span', { className: 'mono', textContent: row.executable }), '.'] : [row.reason])));
+    nodes.push(make('p', {}, row.executable ? 'Installed at ' : '', ...(row.executable ? [pathText(make('span', { className: 'mono' }), row.executable), '.'] : [row.reason])));
     if (row.installer) nodes.push(make('p', { className: 'hint', textContent: `Installed with ${row.installer}.` }));
   } else {
     nodes.push(make('p', { textContent: `${row.name} is not installed on this computer.` }));
@@ -183,8 +218,8 @@ function targetRow(target) {
     const box = make('input', { type: 'checkbox', id: `tick-${noteId}`, checked: selected.has(target.id) });
     box.setAttribute('aria-describedby', noteId);
     box.addEventListener('change', () => { if (box.checked) selected.add(target.id); else selected.delete(target.id); syncButtons(); });
-    line.append(box, make('label', { htmlFor: box.id, className: 'name mono', textContent: target.label }));
-  } else line.append(make('span', { className: 'name mono', textContent: target.label }));
+    line.append(box, pathText(make('label', { htmlFor: box.id, className: 'name mono' }), target.label));
+  } else line.append(pathText(make('span', { className: 'name mono' }), target.label));
   line.append(badge(target.state, stateText[target.state]));
   if (target.stale && target.state === 'connected') line.append(badge('stale', 'Update available'));
   const where = multiple ? ` in ${target.label}` : '';
@@ -207,7 +242,8 @@ function renderPage() {
   get('targets-heading').hidden = shown.length === 0;
   targets.replaceChildren(...shown.map(targetRow));
   targets.hidden = shown.length === 0;
-  connect.hidden = !row.canConnect;
+  // With every folder connected there is nothing left to tick: a button that could never be pressed is not shown.
+  connect.hidden = !row.canConnect || !shown.some(target => target.state === 'available');
   tryBox.hidden = !row.targets.some(target => target.state === 'connected');
   get('try-text').textContent = `Start a new session of ${row.name} in any folder and paste this prompt.`;
   get('prompt').textContent = overview.tryPrompt;
@@ -218,13 +254,12 @@ function renderPage() {
 
 function renderOther() {
   const { skillFolder, skillFolderExists, command } = overview.other;
-  get('other-skill').textContent = skillFolder;
+  pathText(get('other-skill'), skillFolder, skillFolderExists ? '' : ' (not found)');
   get('copy-skill').disabled = !skillFolderExists;
   get('other-command-text').textContent = command ? 'The command your agent runs. It is on this computer at:' : 'The opendoc command was not found on this computer\'s search path. Your agent needs it: see the opendoc command in the OpenDoc desktop guide.';
   get('other-command').hidden = !command;
-  get('other-command').textContent = command ?? '';
+  pathText(get('other-command'), command ?? '');
   get('copy-command').hidden = !command;
-  if (!skillFolderExists) get('other-skill').textContent = `${skillFolder} (not found)`;
 }
 
 // ---- results ----
@@ -234,7 +269,7 @@ function stepView(step) {
   const view = make('div', { className: `step ${status}` });
   view.append(make('strong', { textContent: step.label }), make('span', { className: 'step-status', textContent: step.skipped ? ' (nothing to run)' : step.ok ? ' (worked)' : ' (failed)' }));
   if (step.command) view.append(make('div', { className: 'mono command', textContent: step.command }));
-  if (step.output) view.append(make('pre', { textContent: step.output }));
+  if (step.output) view.append(make('pre', { dir: 'auto', textContent: step.output }));
   return view;
 }
 
@@ -258,7 +293,7 @@ function resultView(item) {
   return view;
 }
 
-function showResults(outcome) {
+function showResults(outcome, results) {
   results.replaceChildren(make('h2', { textContent: 'Result' }));
   if (outcome.copy && outcome.copy.ok === false) results.append(make('p', { className: 'error', textContent: outcome.copy.summary }));
   results.append(...outcome.results.map(resultView));
@@ -266,16 +301,25 @@ function showResults(outcome) {
 }
 
 /** Run a connect or disconnect, show its result, then look at this app again (only this app: nothing else changed). */
-async function act(working_, call) {
+async function act(working_, call, results = get('results')) {
+  const from = document.activeElement;
   ++token;
   setBusy(true, working_);
   results.replaceChildren();
-  try { showResults(await call()); }
+  try { showResults(await call(), results); }
   catch (error) { results.replaceChildren(make('p', { className: 'error', textContent: `Something went wrong: ${error.message}` })); }
   finally { setBusy(false); }
-  await checkApp({ fresh: false });
+  // The buttons that had the keyboard were disabled or drawn again: it goes to what happened.
+  // (Unless it was moved elsewhere in the meantime.)
+  if (document.activeElement === document.body || document.activeElement === from) {
+    const outcome = results.querySelector('h2, p');
+    if (outcome) { outcome.tabIndex = -1; outcome.focus(); }
+  }
+  if (view === 'list') await loadOverview();
+  else await checkApp({ fresh: false });
 }
 
+const connectFromList = (app, id) => act(`Connecting ${app.name}. This can take a minute…`, () => window.opendocShell.aiAppsConnect([id]), listResults);
 const connectTargets = (ids, verb = 'Connecting') => act(`${verb}. This can take a minute…`, () => window.opendocShell.aiAppsConnect(ids));
 const disconnectTargets = (ids, forget) => act(forget ? 'Dropping the record…' : 'Disconnecting…', () => window.opendocShell.aiAppsDisconnect(ids, { forget }));
 
@@ -289,12 +333,19 @@ async function copy(kind, note) {
 
 connect.addEventListener('click', () => { const ids = [...selected]; selected.clear(); void connectTargets(ids); });
 back.addEventListener('click', () => void showList(view));
+get('show-all').addEventListener('click', () => { showAll = true; renderList(); list.querySelector('button')?.focus(); });
 recheck.addEventListener('click', () => {
   if (view === 'list') void loadOverview({ fresh: true });
   else if (view === 'other') void loadOverview({ fresh: true });
   else void checkApp({ fresh: true });
 });
 close.addEventListener('click', () => void window.opendocShell.aiAppsClose());
+// Escape goes one step back: from an app's page to the list, from the list out of the window.
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || event.defaultPrevented || busy) return;
+  if (view === 'list') close.click();
+  else back.click();
+});
 get('copy-prompt').addEventListener('click', () => void copy('prompt', get('copied')));
 get('copy-skill').addEventListener('click', () => void copy('skill-folder', get('copied-skill')));
 get('copy-command').addEventListener('click', () => void copy('command', get('copied-command')));

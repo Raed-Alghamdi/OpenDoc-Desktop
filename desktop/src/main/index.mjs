@@ -60,9 +60,13 @@ async function run() {
   });
   app.on('window-all-closed', () => { if (!shell.keepAlive) app.quit(); });
   // The service stops in will-quit, never before-quit: a cancelled quit would leave a window whose calls fail.
+  // A second quit waits for the first one, which lets go of the workspace. One that comes much later ends an app that hangs.
+  let since = 0;
   app.on('will-quit', event => {
-    if (shell.stopped) return;
+    if (since && Date.now() - since > 20_000) return;
     event.preventDefault();
+    if (since) return;
+    since = Date.now();
     void shell.shutdown().finally(() => app.exit(0));
   });
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => app.quit());

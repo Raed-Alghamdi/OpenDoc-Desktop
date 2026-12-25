@@ -84,6 +84,7 @@ function makeDist(scratch, options = {}) {
     "const target = 'squashfs-root/' + process.argv[3];",
     "fs.mkdirSync(require('path').dirname(target), { recursive: true });",
     "fs.writeFileSync(target, files[process.argv[3]]);",
+    ...(options.fuse2 ? ['// libfuse.so.2'] : []),
     '',
   ].join('\n'));
   chmodSync(appImage, 0o755);
@@ -137,11 +138,19 @@ test('a dist with no .rpm passes without --require-rpm and every installer that 
   });
 });
 
+test('an AppImage that needs libfuse2 is refused: it does not start on a stock Ubuntu 24.04', { skip }, () => {
+  withDist({ fuse2: true }, (scratch) => {
+    const result = run(scratch);
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /^FAIL {2}AppImage: the AppImage needs libfuse2/m);
+  });
+});
+
 test('--require-rpm turns a missing .rpm back into a failure, in every check that reads it', { skip }, () => {
   withDist({}, (scratch) => {
     const result = run(scratch, '--require-rpm');
     assert.equal(result.status, 1);
-    for (const label of ['rpm', 'rpm update files', 'rpm file type', 'rpm menu name', 'rpm update prompt', 'latest-linux.yml']) assert.match(result.stdout, new RegExp(`^FAIL {2}${label}: `, 'm'), label);
+    for (const label of ['rpm', 'rpm update files', 'rpm file type', 'rpm menu name', 'rpm update prompt', 'rpm update scripts', 'latest-linux.yml']) assert.match(result.stdout, new RegExp(`^FAIL {2}${label}: `, 'm'), label);
     assert.match(result.stdout, /^ok {4}deb: /m);
   });
 });
@@ -218,4 +227,31 @@ test('a package whose update prompt is wrong fails: a policy that differs, a hel
     if (process.getuid?.() === 0) return; // as root the files are root-owned anyway
     assert.match(checked.stdout, /^FAIL {2}deb update prompt: the (policy|helper) must be a root-owned/m);
   });
+});
+
+// An .rpm in dist and a stand-in for `rpm` that prints these answers, each to the call with that option: no machine that runs these
+// tests needs rpm.
+const withRpm = (answers, body) => withDist({}, (scratch) => {
+  writeFileSync(path.join(makeDist.last.dist, `opendoc-desktop-${version}-${build}.x86_64.rpm`), 'x');
+  mkdirSync(path.join(scratch, 'tools'));
+  const stand = path.join(scratch, 'tools', 'rpm');
+  writeFileSync(stand, `#!${process.execPath}\nconst answers = ${JSON.stringify(answers)};\nconst option = process.argv.find((one) => one in answers);\nif (!option) process.exit(1);\nprocess.stdout.write(answers[option]);\n`);
+  chmodSync(stand, 0o755);
+  body(run(scratch).stdout);
+});
+
+test('an .rpm whose scripts do not make the command’s link again after an update fails', { skip }, () => {
+  const posttrans = readFileSync(path.join(desktop, 'resources', 'rpm-posttrans.sh'), 'utf8');
+  const before = 'postinstall scriptlet (using /bin/sh):\n#!/bin/bash\n  update-alternatives --install /usr/bin/opendoc-desktop opendoc-desktop /opt/opendoc-desktop/opendoc-desktop 100\npostuninstall scriptlet (using /bin/sh):\nrm -f /usr/bin/opendoc-desktop\n';
+  for (const [scripts, line] of [[before, /^FAIL {2}rpm update scripts: no posttrans script/m], [`${before}posttrans scriptlet (using /bin/sh):\n${posttrans}`, /^ok {4}rpm update scripts: posttrans makes/m]]) {
+    withRpm({ '--scripts': scripts }, (stdout) => assert.match(stdout, line));
+  }
+});
+
+// What rpm 6 makes of the same small package, unless told and with `_rpmformat 4`.
+test('an .rpm of format 6 fails, which older systems read only with limits', { skip }, () => {
+  const files = ['usr/share/icons/hicolor/scalable/apps/opendoc-desktop.svg', 'usr/share/icons/hicolor/symbolic/apps/opendoc-desktop-symbolic.svg', 'usr/share/mime/packages/opendoc-desktop.xml', 'opt/opendoc-desktop/resources/integrations/claude/.claude-plugin/marketplace.json', 'opt/opendoc-desktop/resources/integrations/codex/.agents/plugins/marketplace.json'];
+  const answers = (requires) => ({ '-qip': `Name        : opendoc-desktop\nVersion     : ${version}\nRelease     : ${build}\n`, '-qlp': files.map((file) => `/${file}\n`).join(''), '--requires': `gtk3\n${requires}` });
+  withRpm(answers('rpmlib(LargeFiles) <= 4.12.0-1\n'), (stdout) => assert.match(stdout, /^FAIL {2}rpm: the package has format 6/m));
+  withRpm(answers('rpmlib(CompressedFileNames) <= 3.0.4-1\nrpmlib(PayloadFilesHavePrefix) <= 4.0-1\n'), (stdout) => assert.match(stdout, new RegExp(`^ok {4}rpm: ${version}-${build}$`, 'm')));
 });

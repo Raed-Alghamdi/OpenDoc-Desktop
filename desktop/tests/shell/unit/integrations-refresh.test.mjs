@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmod, mkdir, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, readdir, readlink, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createIntegrations, defaultSourceDirectory } from '../../../src/main/integrations/index.mjs';
@@ -241,4 +241,79 @@ test('without an explicit data folder the app\'s own rules decide it: XDG_DATA_H
   assert.equal(createIntegrations({ home: world.home, env, platform: 'linux', sourceDirectory: world.source }).copyDirectory, join(world.home, '.local', 'share', 'opendoc-desktop', 'integrations'));
   assert.equal(createIntegrations({ home: world.home, env: { ...env, XDG_DATA_HOME: join(world.root, 'xdg') }, platform: 'linux', sourceDirectory: world.source }).copyDirectory, join(world.root, 'xdg', 'opendoc-desktop', 'integrations'));
   assert.equal(createIntegrations({ home: world.home, env, platform: 'darwin', sourceDirectory: world.source }).copyDirectory, join(world.home, 'Library', 'Application Support', 'opendoc-desktop', 'integrations'));
+});
+
+/** Cursor connected, with a note, a link and a folder of the user's own in the skill folder. */
+async function cursorWithOwnFiles() {
+  const world = await setup();
+  await mkdir(join(world.home, '.cursor'));
+  await world.integrations.connect(['cursor']);
+  const folder = join(world.home, '.cursor', 'skills', 'opendoc');
+  await writeFile(join(folder, 'my-notes.md'), 'mine');
+  await symlink('/nowhere', join(folder, 'my-link'));
+  await mkdir(join(folder, 'refs', 'empty'), { recursive: true });
+  await writeFile(join(folder, 'refs', 'style.md'), 'short words');
+  const own = async () => [await readFile(join(folder, 'my-notes.md'), 'utf8'), await readlink(join(folder, 'my-link')), await readFile(join(folder, 'refs', 'style.md'), 'utf8'), await readdir(join(folder, 'refs', 'empty'))];
+  world.manifest = async () => JSON.parse(await readFile(world.integrations.manifestFile, 'utf8'));
+  return { world, folder, own, beside: () => readdir(join(folder, '..')) };
+}
+const ownFiles = ['mine', '/nowhere', 'short words', []];
+
+test('files of the user\'s own in the Cursor skill folder: still connected, kept by an update and by Disconnect', async () => {
+  const { world, folder, own, beside } = await cursorWithOwnFiles();
+  const status = async () => (await world.integrations.checkApp('cursor')).status.connected;
+  assert.equal(await status(), true);
+  await updateSource(world, 'The next version.');
+  const refreshed = await world.integrations.refresh();
+  assert.deepEqual(refreshed.results.map(item => [item.app, item.code]), [['cursor', 'refreshed']]);
+  assert.match(await readFile(join(folder, 'SKILL.md'), 'utf8'), /The next version\./);
+  assert.deepEqual(await own(), ownFiles);
+  assert.deepEqual(await beside(), ['opendoc'], 'no second skill beside it');
+  assert.equal(await status(), true);
+  const removed = await world.integrations.disconnect(['cursor']);
+  assert.equal(removed.ok, true, removed.results[0].summary);
+  assert.deepEqual(await own(), ownFiles);
+  await assert.rejects(stat(join(folder, 'SKILL.md')), { code: 'ENOENT' });
+});
+
+for (const [what, block] of [
+  ['a name clashes with a new file', async ({ world }) => { await writeFile(join(world.source, 'skills', 'opendoc', 'my-notes.md'), 'the app\'s'); }],
+  ['an entry cannot be moved', async ({ folder }) => { await chmod(join(folder, 'refs', 'empty'), 0o555); await mkdir(join(folder, 'stuck')); await chmod(join(folder, 'stuck'), 0o555); }],
+]) {
+  test(`an update of the Cursor skill where ${what} leaves the folder and the record as they were, and says so`, async () => {
+    const made = await cursorWithOwnFiles();
+    const { world, folder, own, beside } = made;
+    const skill = await readFile(join(folder, 'SKILL.md'), 'utf8');
+    const record = (await world.manifest()).apps.cursor;
+    await block(made);
+    await updateSource(world, 'The next version.');
+    const refreshed = await world.integrations.refresh();
+    assert.equal(refreshed.ok, false);
+    assert.match(refreshed.results[0].summary, /left as it was/);
+    assert.equal(await readFile(join(folder, 'SKILL.md'), 'utf8'), skill);
+    assert.deepEqual(await own(), ownFiles);
+    assert.deepEqual(await beside(), ['opendoc']);
+    assert.deepEqual((await world.manifest()).apps.cursor, record);
+  });
+}
+
+test('a skill put there by hand counts with a file of the user\'s beside it; a linked folder is replaced, and nothing is taken from where it led', async () => {
+  const world = await setup();
+  const folder = join(world.home, '.cursor', 'skills', 'opendoc');
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, 'SKILL.md'), await readFile(world.skillFile, 'utf8'));
+  await writeFile(join(folder, 'my-notes.md'), 'mine');
+  assert.equal((await world.integrations.checkApp('cursor')).status.connected, true, 'recognised with nothing connected');
+  assert.match((await world.integrations.connect(['cursor'])).results[0].summary, /put there by hand/);
+
+  await rm(folder, { recursive: true });
+  await world.integrations.connect(['cursor']);
+  const dotfiles = join(world.root, 'dotfiles-skill');
+  await rename(folder, dotfiles);
+  await writeFile(join(dotfiles, 'my-notes.md'), 'mine');
+  await symlink(dotfiles, folder);
+  await updateSource(world, 'The next version.');
+  assert.equal((await world.integrations.refresh()).ok, true);
+  assert.equal(await readFile(join(dotfiles, 'my-notes.md'), 'utf8'), 'mine');
+  assert.match(await readFile(join(folder, 'SKILL.md'), 'utf8'), /The next version\./);
 });

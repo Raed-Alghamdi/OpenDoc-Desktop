@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSession, createSessionStore, materializeTarget, pendingEdits, rebaseSession, redo, sessionForDocument, sourceIdentity, undo, updateComponent } from '../src/app/editSession';
+import { createSession, createSessionStore, draftConflict, materializeTarget, pendingEdits, rebaseSession, redo, sessionForDocument, sourceIdentity, undo, updateComponent } from '../src/app/editSession';
 import type { EditSession } from '../src/app/editSession';
 import { numberSourceError, type TextSourceValue, type TextTarget } from '../src/shared/selection';
 
@@ -76,6 +76,30 @@ test('sequential formatted value edits use shifted draft ranges but submit origi
   assert.equal(invalid.session, second);
   assert.ok(updateComponent(second, 'body:text', 'Plain stronger finish [2]').error);
   assert.equal(undo(second).pending.length, 1, 'Different source values are separate undo groups.');
+});
+
+test('a change across a line with several values is refused with the names of its parts, as they stand in the draft', () => {
+  const line = createSession(baseline([target('body:text', ['No. ', source('SAMPLE-INV-001', 100), ' · Reference: ', source('SAMPLE-Q-001', 200)])]));
+  const refusal = (session: EditSession, text = 'My own words') => { const result = updateComponent(session, 'body:text', text); assert.equal(result.session, session); return result.error; };
+  assert.equal(refusal(line), 'Change one part of this line at a time: “SAMPLE-INV-001” or “SAMPLE-Q-001”. The other words need an agent.');
+  const second = update(line, 'body:text', 'No. SAMPLE-INV-001 · Reference: Offer 12');
+  assert.equal(refusal(second), 'Change one part of this line at a time: “SAMPLE-INV-001” or “Offer 12”. The other words need an agent.');
+  assert.equal(refusal(update(line, 'body:text', 'No.  · Reference: SAMPLE-Q-001')), 'Change one part of this line at a time: “SAMPLE-Q-001”. The other words need an agent.', 'A part that is empty now has no name.');
+
+  const several = (...values: string[]) => refusal(createSession(baseline([target('body:text', values.flatMap((value, index) => [source(value, 100 + index * 1000), ' · ']))])));
+  assert.equal(several('One', 'Two', 'Three'), 'Change one part of this line at a time: “One”, “Two” or “Three”.');
+  assert.equal(several('One', 'Two', 'Three', 'Four'), 'Change one part of this line at a time: “One”, “Two”, “Three” or another.');
+  assert.equal(several('Scope note', 'Illustrative services only. Replace the sample with the actual goods.'), 'Change one part of this line at a time: “Scope note” or “Illustrative services only. Replace the…”.');
+  assert.equal(several('العرض', 'السعر', 'Total'), 'Change one part of this line at a time: “\u2068العرض\u2069”, “\u2068السعر\u2069” or “Total”.');
+
+  // One name for both would not say which is meant, and there is no word of the line that needs an agent.
+  assert.equal(several('10', '10'), 'This line has “10” more than once. Change one of them at a time.');
+  assert.equal(several('10', '10', 'Total'), 'Change one part of this line at a time: “10” or “Total”.');
+
+  // With one value, or none, there is nothing to choose from.
+  for (const parts of [['No. ', source('12')], ['Calculated']]) {
+    assert.equal(refusal(createSession(baseline([target('body:text', parts)]))), 'Change one text value at a time. Formatting and generated content need an agent.');
+  }
 });
 
 test('a source repeated in one component changes every occurrence and can refresh safely', () => {
@@ -156,6 +180,26 @@ test('session persistence retains history, scopes documents and classifies drift
   assert.equal(store.read('document one'), undefined);
 });
 
+test('a draft too large for the storage is kept without its undo steps before it is called lost', () => {
+  const count = 200, targets = Array.from({ length: count }, (_, index) => target(`text-${index}:text`, [source(`Original ${index}`, 100 + index * 100)]));
+  let session = createSession(baseline(targets));
+  for (let index = 0; index < count; index++) session = update(session, `text-${index}:text`, `What somebody typed over number ${index}`, index * 1_000);
+  assert.equal(session.past.length, 50);
+  const storage = memoryStorage(), whole = memoryStorage();
+  createSessionStore(whole).write('deck', session);
+  let room = [...whole.values.values()][0].length - 1;
+  const store = createSessionStore({ ...storage, setItem: (key, value) => { if (value.length > room) throw Error('quota'); storage.setItem(key, value); } });
+  assert.equal(store.write('deck', session), true);
+  const kept = store.read('deck')!.session;
+  assert.deepEqual(kept.pending, session.pending);
+  assert.deepEqual([kept.past, kept.future], [[], []]);
+  assert.equal(materializeTarget(kept, 'text-199:text')!.text, 'What somebody typed over number 199');
+  // Not even the changes fit: that is said, and what was there stays.
+  room = 100;
+  assert.equal(store.write('deck', session), false);
+  assert.deepEqual(store.read('deck')!.session.pending, session.pending);
+});
+
 test('malformed storage and invalid source, snapshot and history descriptors are safely rejected', () => {
   const cases: ((value: any) => void)[] = [
     value => { value.version = 2; },
@@ -208,6 +252,17 @@ test('refresh rebases unchanged source values across digest and token offset shi
   assert.equal(session.hash, 'original-hash');
 });
 
+test('refresh takes a draft along to the copy that came back from Trash under another ID', () => {
+  const own = source('Shared');
+  const session = update(createSession(baseline([target('title:text', [own])])), 'title:text', 'Draft');
+  const refresh = (file: string) => rebaseSession(session, { revision: 1, hash: 'copy-hash', targets: [target('title:text', [{ ...own, file }])] });
+  const copy = refresh('documents/proof-2/index.tsx');
+  assert.equal(copy.error, undefined);
+  assert.equal(copy.session.pending[0].sourceId, sourceIdentity({ ...own, file: 'documents/proof-2/index.tsx' }));
+  assert.equal(materializeTarget(copy.session, 'title:text')!.text, 'Draft');
+  for (const other of ['documents/proof-2/data.json', 'documents/index.tsx', 'templates/proof/index.tsx']) assert.equal(refresh(other).error, draftConflict);
+});
+
 test('refresh preserves the original draft when values changed, targets vanished or linked values split', () => {
   const shared = source('Shared');
   const original = baseline([target('title:text', [shared]), target('body:text', [shared])]);
@@ -220,7 +275,7 @@ test('refresh preserves the original draft when values changed, targets vanished
   ];
   for (const targets of variants) {
     const result = rebaseSession(session, { revision: 4, hash: 'changed', targets });
-    assert.ok(result.error);
+    assert.equal(result.error, draftConflict, 'it says what the person can do, and Reader offers to copy the wording');
     assert.equal(result.session, session);
   }
 });

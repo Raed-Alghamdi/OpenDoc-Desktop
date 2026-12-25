@@ -9,7 +9,7 @@ import { deadPid, desktopRecord, hostPid, isWorkspaceUrl, libraryReady, serverRe
 import { runtimeDir, workDir } from './support/paths.mjs';
 import { electronProcesses, waitForNoElectron } from './support/processes.mjs';
 
-const pickerHeading = page => page.getByRole('heading', { name: 'Choose a workspace' });
+const welcome = page => page.getByRole('heading', { name: 'Welcome to OpenDoc Desktop' });
 const gone = file => expect(access(file)).rejects.toThrow();
 
 test.describe('startup', () => {
@@ -46,9 +46,8 @@ test.describe('startup', () => {
       await stubNative(app, { openDialog: { canceled: false, filePaths: [workspace] } });
       const picker = await app.firstWindow();
       expect(picker.url()).toBe('app://shell/picker.html');
-      await expect(pickerHeading(picker)).toBeVisible();
-      await expect(picker.getByText('No workspaces yet.')).toBeVisible();
-      expect(await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.find(item => item.label === 'File').submenu.items.find(item => item.label === 'Reveal Workspace').enabled)).toBe(false);
+      await expect(welcome(picker)).toBeVisible();
+      expect(await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.find(item => item.label === 'File').submenu.items.find(item => item.label === 'Show Workspace Folder').enabled)).toBe(false);
       await picker.getByRole('button', { name: /Open existing workspace/ }).click();
       await waitFor(() => app.windows().some(page => isWorkspaceUrl(page.url())), { timeout: 120_000, what: 'the workspace window' });
       const page = app.windows().find(item => isWorkspaceUrl(item.url()));
@@ -58,14 +57,16 @@ test.describe('startup', () => {
     } finally { await app.close(); }
   });
 
-  test('first run: "Create new workspace" builds one with the CLI\'s init and opens it', async () => {
+  test('first run: "Create workspace" builds one with the CLI\'s init, in the folder chosen, and opens it', async () => {
     const target = join(workDir, 'created-by-picker');
     const profile = await newProfile('create-run');
     const app = await launchApp({ profile });
     try {
       await stubNative(app, { openDialog: { canceled: false, filePaths: [target] } });
       const picker = await app.firstWindow();
-      await picker.getByRole('button', { name: /Create new workspace/ }).click();
+      await picker.getByRole('button', { name: 'Change the folder' }).click();
+      await expect(picker.locator('#folder')).toHaveText(target);
+      await picker.getByRole('button', { name: 'Create workspace' }).click();
       await waitFor(() => app.windows().some(page => isWorkspaceUrl(page.url())), { timeout: 240_000, what: 'the new workspace window' });
       await libraryReady(app.windows().find(item => isWorkspaceUrl(item.url())));
       expect(JSON.parse(await readFile(join(target, '.opendoc', 'workspace.json'), 'utf8')).edition).toBe('normal');
@@ -84,6 +85,9 @@ test.describe('startup', () => {
       const picker = await app.firstWindow();
       await expect(picker.locator('ul.recent li')).toHaveCount(3);
       await expect(picker.getByText(`${missing} (not found)`)).toBeVisible();
+      // A long path is cut short, and "(not found)" after it stays in sight.
+      await picker.setViewportSize({ width: 480, height: 420 });
+      expect(await picker.getByText(`${missing} (not found)`).evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
       await picker.getByRole('button', { name: new RegExp(`no-such-workspace`) }).first().click();
       await expect(picker.locator('#message')).toContainText('was not found');
       await picker.getByRole('button', { name: 'Remove no-such-workspace from the list' }).click();
@@ -180,7 +184,7 @@ test.describe('startup', () => {
   test('the workspace picker shows when the default workspace has gone', async () => {
     const app = await launchApp({ profile: await newProfile('gone-default', { defaultWorkspace: join(workDir, 'deleted-workspace') }) });
     try {
-      await expect(pickerHeading(await app.firstWindow())).toBeVisible();
+      await expect(welcome(await app.firstWindow())).toBeVisible();
     } finally { await app.close(); }
   });
 });

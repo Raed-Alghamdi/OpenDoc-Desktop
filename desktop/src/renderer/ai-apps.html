@@ -4,17 +4,31 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Connect your AI apps</title>
+<meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="shell.css">
 </head>
 <body class="ai-apps">
 <main class="wide">
   <button id="back" class="back" type="button" aria-label="Back to all AI apps" hidden>&larr; All AI apps</button>
-  <h1 id="title" tabindex="-1">Connect your AI apps</h1>
-  <p id="lede" class="lede">Pick an AI app to connect OpenDoc to it, so that a session in that app can find OpenDoc and make documents with it. Nothing is changed until you press Connect, and every result is shown here. You can disconnect at any time.</p>
+  <header class="page-header">
+    <h1 id="title" tabindex="-1">Connect your AI apps</h1>
+    <p id="lede" class="lede">OpenDoc does not write documents itself: an AI app on your computer writes them, and you review them here. Connect yours so that it knows how to use OpenDoc. Nothing changes until you press Connect, and you can disconnect at any time.</p>
+  </header>
   <div class="scroll">
   <div id="checking" class="checking" role="status" hidden><span class="spinner" aria-hidden="true"></span><span></span></div>
   <div id="problem" class="error" role="alert" hidden></div>
+  <section id="none" hidden>
+    <ul class="apps" aria-label="AI apps to choose from">
+      <li class="source"><div class="line"><span class="name">Claude Code</span><span class="hint">by Anthropic</span><a class="get" href="https://claude.com/claude-code" target="_blank" rel="noreferrer" aria-label="Get Claude Code at claude.com/claude-code">claude.com/claude-code</a></div></li>
+      <li class="source"><div class="line"><span class="name">Codex</span><span class="hint">by OpenAI</span><a class="get" href="https://openai.com/codex" target="_blank" rel="noreferrer" aria-label="Get Codex at openai.com/codex">openai.com/codex</a></div></li>
+    </ul>
+    <p class="hint">Antigravity, Cursor and Copilot CLI work too. All of these are other companies’ products, and some need a paid plan. Chat apps that cannot run programs on this computer, such as ChatGPT, cannot use OpenDoc.</p>
+    <p>Install one, then press Check again.</p>
+    <p>Without an AI app you can still make a document, by filling in a template yourself.</p>
+    <p><button id="show-all" class="link" type="button">Show all AI apps</button></p>
+  </section>
   <ul id="apps" class="apps" aria-label="AI apps"></ul>
+  <div id="list-results" aria-live="polite"></div>
   <section id="page" hidden>
     <div id="where"></div>
     <h2 id="targets-heading">Settings folder</h2>
@@ -42,11 +56,13 @@
     <p>Chat apps that cannot run programs on this computer, such as ChatGPT or the chat in the Claude app, cannot use OpenDoc.</p>
   </section>
   </div>
-  <div class="actions bar">
+  <div class="footer">
+    <p id="step" class="hint step-count" hidden>Step 2 of 3</p>
     <button id="close" type="button">Close</button>
     <button id="recheck" type="button">Check again</button>
   </div>
 </main>
+<script src="text.js"></script>
 <script src="ai-apps.js"></script>
 </body>
 </html>

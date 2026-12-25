@@ -19,8 +19,8 @@ export class InvalidOwnerRecord extends Error {
   constructor(message = 'The local OpenDoc session file is invalid.', public advice?: string) { super(message); }
 }
 
-/** What to do about a record that names opendoc-desktop; every refusal that cites the app ends with it. */
-export const desktopRecordAdvice = 'If opendoc-desktop is not running, delete .opendoc/desktop.json and try again.';
+/** What to do about a record that names OpenDoc Desktop; every refusal that cites the app ends with it. */
+export const desktopRecordAdvice = 'If OpenDoc Desktop is not running, delete .opendoc/desktop.json and try again.';
 
 /** An error from the owner helper, as the message a command shows: the record's own advice, or the command's. */
 export function ownerFailure(error: unknown, advice: string) {
@@ -50,7 +50,7 @@ async function readRecord(root: string, file: string): Promise<string | null> {
 const names = new Set(['opendoc-desktop', 'electron']);
 const run = promisify(execFile);
 
-/** Whether a live process is opendoc-desktop (or the Electron of a development run). A process whose name cannot be read counts as the app. */
+/** Whether a live process is OpenDoc Desktop (or the Electron of a development run). A process whose name cannot be read counts as the app. */
 async function isDesktopApp(pid: number): Promise<boolean> {
   const linux = process.platform === 'linux';
   try {
@@ -75,7 +75,7 @@ async function desktopRecord(root: string): Promise<{ pid?: unknown; readOnly?: 
 }
 
 /**
- * The desktop app's record while its process is alive and is opendoc-desktop. A missing file, a dead
+ * The desktop app's record while its process is alive and is OpenDoc Desktop. A missing file, a dead
  * pid, or a pid that now belongs to another program is stale. A file that cannot be read or understood
  * is not: the app may be rewriting it, so it is read once more, and then refused rather than ignored.
  */
@@ -85,7 +85,7 @@ async function desktopOwner(root: string): Promise<{ pid: number; readOnly?: Rea
   catch {
     await setTimeout(100);
     try { record = await desktopRecord(root); }
-    catch { throw new InvalidOwnerRecord(`The opendoc-desktop record .opendoc/desktop.json cannot be read. ${desktopRecordAdvice}`, ''); }
+    catch { throw new InvalidOwnerRecord(`The OpenDoc Desktop record .opendoc/desktop.json cannot be read. ${desktopRecordAdvice}`, ''); }
   }
   const pid = record?.pid;
   const readOnly = readOnlyState(record?.readOnly);

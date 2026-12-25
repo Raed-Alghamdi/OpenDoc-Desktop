@@ -1,7 +1,8 @@
 import type { MediaUse } from './media';
 import type { AssetUse, DocumentAssets, SelectedAsset } from './assets';
-import type { DocumentSelection, ManualEditSummary, TextAnchor, TextTarget } from './selection';
+import type { DocumentSelection, ManualEditSummary, TextAnchor, TextMisfit, TextTarget } from './selection';
 import type { Language } from './language';
+import type { DocumentOrigin } from './origin';
 /** Optional descriptive label chosen by the author, not a document taxonomy. */
 export type DocumentKind = string;
 export type DocumentFormat = 'document' | 'presentation';
@@ -22,13 +23,13 @@ export interface DocumentProvenance { entry: string; template?: string; dataFile
 export interface ReviewIssue { code: string; severity: 'error' | 'warning'; message: string; page?: number; blockId?: string; source?: SourceLocation; bounds?: Bounds; parentBounds?: Bounds; clippingBounds?: Bounds; relatedBlockId?: string; format?: 'pptx'; characters?: string[] }
 export interface OutlineEntry { id: string; title: string; level: number; page: number }
 export interface RenderArtifact { format?: DocumentFormat; slides?: SlideInfo[]; textTargets?: TextTarget[]; media?: MediaUse[]; assets?: AssetUse[]; assetBindings?: DocumentAssets; assetDependencies?: string[]; meta: DocumentMeta; blocks: Record<string, BlockInfo>; pages: PageInfo[]; hash: string; renderedAt: string; provenance?: DocumentProvenance; issues?: ReviewIssue[]; outline?: OutlineEntry[] }
-export interface TextEditPreview { artifact: RenderArtifact; pdfUrl: string }
+export interface TextEditPreview { artifact: RenderArtifact; pdfUrl: string; misfit?: TextMisfit }
 /** JSON restores a plain object, so valid IDs such as "constructor" need an own-property lookup. */
 export function getBlock(artifact: RenderArtifact | null | undefined, id: string | null | undefined): BlockInfo | undefined {
   if (!artifact || typeof id !== 'string' || !Object.hasOwn(artifact.blocks, id)) return undefined;
   return artifact.blocks[id];
 }
-export interface DocumentState { format?: DocumentFormat; id: string; name?: string; projectId?: string | null; status: 'rendering' | 'ready' | 'error'; error?: string; revision: number; artifact?: RenderArtifact; manualEdit?: ManualEditSummary }
+export interface DocumentState { format?: DocumentFormat; id: string; name?: string; /** What the saved files call it, until the first render has. */ title?: string; /** When the document's folder was made: tells it from an earlier one with the same ID. Absent where the file system does not know. */ made?: number; /** The same for the documents in Trash that had this ID. */ trashed?: number[]; /** What OpenDoc noted of where it comes from. */ origin?: DocumentOrigin; projectId?: string | null; status: 'rendering' | 'ready' | 'error'; error?: string; revision: number; artifact?: RenderArtifact; manualEdit?: ManualEditSummary }
 /** Browsing needs metadata and paper sizes, not text targets or layout fragments. */
 export type ArtifactSummary = Pick<RenderArtifact, 'meta' | 'hash' | 'renderedAt' | 'format'> & { pages: Pick<PageInfo, 'width' | 'height'>[] };
 /**
@@ -41,7 +42,7 @@ export function summarizeDocument(state: DocumentState): DocumentSummary {
   return { ...summary, ...(artifact ? { artifact: { format: artifact.format, meta: artifact.meta, hash: artifact.hash, renderedAt: artifact.renderedAt, pages: artifact.pages.map(({ width, height }) => ({ width, height })) } } : {}) };
 }
 export function documentFormat(document: DocumentSummary): DocumentFormat { return document.format ?? document.artifact?.format ?? 'document'; }
-export function documentName(document: DocumentSummary) { return document.name ?? document.artifact?.meta.title ?? document.id; }
+export function documentName(document: DocumentSummary) { return document.name ?? document.artifact?.meta.title ?? document.title ?? document.id; }
 /** User-facing format and page-unit words; presentations count slides, documents count pages. */
 export function formatLabel(format: DocumentFormat) { return format === 'presentation' ? 'Presentation' : 'Document'; }
 export function pageUnit(format: DocumentFormat, count = 1) { return `${format === 'presentation' ? 'slide' : 'page'}${count === 1 ? '' : 's'}`; }

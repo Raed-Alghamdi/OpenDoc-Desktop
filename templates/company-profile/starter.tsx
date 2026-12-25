@@ -9,6 +9,7 @@ export const provenance = { template: 'templates/company-profile/index.tsx' };
 
 // This content belongs to the instance. Replace placeholders with supplied facts.
 // Remove irrelevant slides, keep IDs stable, and add slides rather than squeezing copy.
+// opendoc-picture-places: these stay empty until an agent puts pictures in.
 // Image example: image={{item:'team-at-work',position:{x:0.6,y:0.5}}}
 export default function Profile() {
   return <CompanyProfile title={title} theme={theme}>

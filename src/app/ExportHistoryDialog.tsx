@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { documentName, type DocumentSummary } from '../shared/types';
 import { exportInfo, type ExportHistoryEntry } from '../shared/export';
 import { api } from './api';
+import { showExportInFolder } from './showExport';
 import { Button, Dialog, IconButton, useNotifications } from './ui';
 import { Icon } from './ui/Icon';
 import './export-history.css';
@@ -44,7 +45,8 @@ export function ExportHistoryDialog({ document, connected, onClose }: { document
     if (working.current || !connected) return;
     working.current = true; setBusy(entry.id); setError('');
     try {
-      await api(`/api/exports/${entry.id}${action === 'delete' ? '' : `/${action}`}`, { method: action === 'delete' ? 'DELETE' : 'POST', signal: AbortSignal.timeout(12_000) });
+      if (action === 'reveal') await showExportInFolder(entry);
+      else await api(`/api/exports/${entry.id}${action === 'delete' ? '' : '/copy'}`, { method: action === 'delete' ? 'DELETE' : 'POST', signal: AbortSignal.timeout(12_000) });
       if (action === 'delete') {
         request.current++; setLoading(false);
         setEntries(rows => rows.filter(row => row.id !== entry.id));
@@ -54,8 +56,15 @@ export function ExportHistoryDialog({ document, connected, onClose }: { document
           notifications.success('Export restored');
         } });
       } else if (action === 'copy') notifications.success(`${exportInfo(entry.format).label} file copied to clipboard`);
-    } catch (failure) { setError((failure as Error).message); }
-    finally { working.current = false; setBusy(null); }
+    } catch (failure) {
+      // A file that went missing shows as such in the list too.
+      if (action === 'reveal') await refresh();
+      setError((failure as Error).message);
+    } finally {
+      working.current = false; setBusy(null);
+      // The row's buttons are disabled meanwhile, which drops the keyboard: back to the first that works, Delete for a file that has gone.
+      if (action === 'reveal') requestAnimationFrame(() => window.document.querySelector<HTMLElement>(`[data-export="${entry.id}"] .export-history-actions button:not(:disabled)`)?.focus({ preventScroll: true }));
+    }
   }
   return <Dialog.Root open={!!document} onOpenChange={open => { if (!open && !working.current) onClose(); }}>
     <Dialog.Portal><Dialog.Backdrop className="ui-dialog-backdrop" /><Dialog.Popup className="help-dialog export-history-dialog">
@@ -66,7 +75,7 @@ export function ExportHistoryDialog({ document, connected, onClose }: { document
       {error && <p className="field-error" role="alert">{error}</p>}
       <div className="export-history-content" aria-busy={loading || !!busy}>
         {!entries.length && !loading && !error && connected && <div className="export-history-empty"><Icon name="document" size={34} /><strong>No exports yet</strong><p>Export this document and it will appear here.</p></div>}
-        {!!entries.length && <ul className="export-history-list">{entries.map(entry => <li key={entry.id} className={`export-history-row${entry.available ? '' : ' unavailable'}`}>
+        {!!entries.length && <ul className="export-history-list">{entries.map(entry => <li key={entry.id} data-export={entry.id} className={`export-history-row${entry.available ? '' : ' unavailable'}`}>
           <span className="export-history-paper" aria-hidden="true"><Icon name="document" size={24} /><span>{(entry.format ?? 'pdf').toUpperCase()}</span></span>
           <div className="export-history-details">
             {entry.available ? <a href={`/api/exports/${entry.id}/open`} target="_blank" rel="noreferrer" title={`Open ${entry.filename}`}>{entry.filename}</a> : <strong>{entry.filename}</strong>}

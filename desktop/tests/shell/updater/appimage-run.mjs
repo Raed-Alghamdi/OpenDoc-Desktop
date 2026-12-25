@@ -1,11 +1,14 @@
 #!/usr/bin/env node
-// The real AppImage update, build 1 to build 2, on a virtual display with a scratch HOME. Not part of `pnpm verify`: it needs
+// The real AppImage update, build 1 to build 2 (of the same OpenDoc version, or of a newer one), on a virtual display with a scratch HOME. Not part of `pnpm verify`: it needs
 // two AppImages built by electron-builder, so it is run by hand:
 //
 //   node desktop/tests/shell/updater/appimage-run.mjs --first <build 1 output folder> --second <build 2 output folder> --work <empty scratch folder>
 //
+// "Build 2" below is whatever the second folder holds: it has to be newer than the first as the app orders them, version first and
+// then build, so 0.6.2 build 1 is newer than 0.6.1 build 4.
+//
 // Each output folder holds `opendoc-desktop-x86_64.AppImage`, electron-builder's `latest-linux.yml` and `linux-unpacked/` (whose
-// resources/runtime/build-info.json gives the build number; the script writes `build:` and `commit:` into the metadata, replacing the lines
+// resources/runtime/ gives the version, in package.json, and the build number, in build-info.json; the script writes `build:` and `commit:` into the metadata, replacing the lines
 // dist.mjs already wrote, as the release build does).
 //
 // Case 1: build 1 runs with `updateFeed` pointing at a loopback feed that offers build 2. It downloads the update, the app is quit
@@ -22,9 +25,10 @@ import { chmod, copyFile, mkdir, readFile, readdir, readlink, rm, stat, writeFil
 import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { strippedVariables } from '../support/environment.mjs';
+import { displayArguments, strippedVariables } from '../support/environment.mjs';
 import { startFeed } from './support/feed.mjs';
 import { addBuildFields } from '../../../runtime/release-metadata.mjs';
+import { describeRun, launchOutcome } from '../../../src/main/updater/release-notes.mjs';
 
 const { values } = parseArgs({ options: { first: { type: 'string' }, second: { type: 'string' }, work: { type: 'string' }, keep: { type: 'boolean', default: false } } });
 if (!values.first || !values.second || !values.work) {
@@ -46,8 +50,10 @@ const hashFile = file => new Promise((accept, reject) => {
 
 async function describeBuild(folder) {
   const dir = resolve(folder);
-  const info = JSON.parse(await readFile(join(dir, 'linux-unpacked', 'resources', 'runtime', 'build-info.json'), 'utf8'));
-  return { dir, file: join(dir, appName), build: info.build, commit: info.commit, sha512: await hashFile(join(dir, appName)), size: (await stat(join(dir, appName))).size };
+  const runtime = join(dir, 'linux-unpacked', 'resources', 'runtime');
+  const info = JSON.parse(await readFile(join(runtime, 'build-info.json'), 'utf8'));
+  const { version } = JSON.parse(await readFile(join(runtime, 'package.json'), 'utf8'));
+  return { dir, file: join(dir, appName), version, build: info.build, copy: `${version}-${info.build}`, commit: info.commit, sha512: await hashFile(join(dir, appName)), size: (await stat(join(dir, appName))).size };
 }
 
 /** latest-linux.yml with the top-level build and commit lines the release build adds (dist.mjs's own lines are replaced, never doubled). */
@@ -113,7 +119,7 @@ function descendants(root) {
 /** Start the AppImage on a virtual display. The app is signalled to quit by quit(). */
 function launch(scratch, label) {
   const output = join(work, `${label}.out`);
-  const command = ['nice', '-n', '19', 'ionice', '-c', '3', 'timeout', '-s', 'KILL', '300', 'xvfb-run', '-a', '-s', '-screen 0 1600x1000x24 -nolisten tcp',
+  const command = ['nice', '-n', '19', 'ionice', '-c', '3', 'timeout', '-s', 'KILL', '300', 'xvfb-run', ...displayArguments(), '-s', '-screen 0 1600x1000x24 -nolisten tcp',
     'env', ...strippedVariables.flatMap(name => ['-u', name]), '-u', 'ELECTRON_RUN_AS_NODE', scratch.appImage, '--ozone-platform=x11'];
   const child = spawn(command[0], command.slice(1), { env: scratch.env, detached: true, stdio: ['ignore', 'ignore', 'ignore'] });
   const exited = new Promise(accept => child.once('exit', (code, signal) => accept({ code, signal })));
@@ -171,8 +177,8 @@ try {
   await mkdir(work, { recursive: true });
   const first = await describeBuild(values.first);
   const second = await describeBuild(values.second);
-  console.log(`build ${first.build}: ${first.size} bytes; build ${second.build}: ${second.size} bytes`);
-  if (!(second.build > first.build)) throw new Error('The second folder must be a newer build than the first.');
+  console.log(`${describeRun(first)}: ${first.size} bytes; then ${describeRun(second)}: ${second.size} bytes`);
+  if (launchOutcome({ last: first, current: second }).kind !== 'updated') throw new Error('The second folder must be newer than the first: a higher version, or the same version with a higher build.');
 
   // ---------- case 1: build 1 updates itself to build 2 ----------
   console.log('\nCase 1: build 1 updates to build 2');
@@ -199,8 +205,8 @@ try {
   check(await readFile(good.command, 'utf8').then(text => text.includes(`APPIMAGE=${good.appImage}`) || text.includes(good.appImage), () => false), '~/.local/bin/opendoc points at the same AppImage path');
   const cli = runCommand(good);
   check(cli.status === 0 && cli.text.length > 20, '~/.local/bin/opendoc works after the swap', `exit ${cli.status}`);
-  check((await runtimeFolders(good)).some(name => name.endsWith(`-${second.build}`)), 'the command ran build 2 (its runtime copy is for build 2)', (await runtimeFolders(good)).join(', '));
-  check(String(await currentRuntime(good)).endsWith(`-${second.build}`), 'runtime/current points at the build 2 copy', String(await currentRuntime(good)));
+  check((await runtimeFolders(good)).includes(second.copy), 'the command ran build 2 (its runtime copy is for build 2)', (await runtimeFolders(good)).join(', '));
+  check(await currentRuntime(good) === second.copy, 'runtime/current points at the build 2 copy', String(await currentRuntime(good)));
 
   const mark = await logSize(good);
   run = launch(good, 'good-2');
@@ -208,9 +214,9 @@ try {
   const relaunched = await until('the relaunch check', async () => /no newer build/.test(await logText(good, mark)), { run });
   check(relaunched, 'the relaunched AppImage ran and checked again');
   const text2 = await logText(good, mark);
-  check(new RegExp(`updated from 0\\.6\\.1, build ${first.build} to 0\\.6\\.1, build ${second.build}`).test(text2), `the relaunch is build ${second.build}: the app logs the update from build ${first.build}`);
+  check(text2.includes(`updated from ${describeRun(first)} to ${describeRun(second)}`), `the relaunch is ${describeRun(second)}: the app logs the update from ${describeRun(first)}`);
   const config = JSON.parse(await readFile(good.config, 'utf8'));
-  check(config.lastRun?.build === second.build, 'config.json records the last run as build 2', JSON.stringify(config.lastRun));
+  check(config.lastRun?.version === second.version && config.lastRun?.build === second.build, 'config.json records the last run as build 2', JSON.stringify(config.lastRun));
   // The swap consumed the downloaded AppImage but left update-info.json in pending/; the relaunch check that finds nothing newer clears it.
   const cleared = await until('the pending folder is emptied', async () => /the downloaded update was removed: nothing newer is left/.test(await logText(good, mark)), { run, seconds: 60 });
   const left = await readdir(good.pending).catch(() => []);
@@ -252,7 +258,7 @@ try {
     await chmod(lockedFolder, 0o755);
     const cliLocked = runCommand(locked);
     check(cliLocked.status === 0, '~/.local/bin/opendoc still works with the old AppImage', `exit ${cliLocked.status}`);
-    check((await runtimeFolders(locked)).every(name => name.endsWith(`-${first.build}`)) && (await runtimeFolders(locked)).length > 0, 'the command ran build 1', (await runtimeFolders(locked)).join(', '));
+    check((await runtimeFolders(locked)).every(name => name === first.copy) && (await runtimeFolders(locked)).length > 0, 'the command ran build 1', (await runtimeFolders(locked)).join(', '));
 
     const markLocked = await logSize(locked);
     run = launch(locked, 'locked-2');
@@ -285,7 +291,7 @@ try {
   check(await hashFile(bad.appImage) === first.sha512, 'the AppImage file is still build 1');
   const cliBad = runCommand(bad);
   check(cliBad.status === 0, '~/.local/bin/opendoc still works', `exit ${cliBad.status}`);
-  check((await runtimeFolders(bad)).every(name => name.endsWith(`-${first.build}`)) && (await runtimeFolders(bad)).length > 0, 'the command ran build 1', (await runtimeFolders(bad)).join(', '));
+  check((await runtimeFolders(bad)).every(name => name === first.copy) && (await runtimeFolders(bad)).length > 0, 'the command ran build 1', (await runtimeFolders(bad)).join(', '));
 
   const markBad = await logSize(bad);
   run = launch(bad, 'corrupt-2');
@@ -295,7 +301,7 @@ try {
   const textAgain = await logText(bad, markBad);
   check(!/updated from/.test(textAgain), 'the second launch is still build 1 (no "updated from" in the log)');
   const configBad = JSON.parse(await readFile(bad.config, 'utf8'));
-  check(configBad.lastRun?.build === first.build, 'config.json records the last run as build 1', JSON.stringify(configBad.lastRun));
+  check(configBad.lastRun?.version === first.version && configBad.lastRun?.build === first.build, 'config.json records the last run as build 1', JSON.stringify(configBad.lastRun));
   await quit(run);
   check(await hashFile(bad.appImage) === first.sha512, 'the AppImage is still build 1 after the second launch');
   const badPaths = (await feed.requests()).map(pathOf);

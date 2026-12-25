@@ -17,7 +17,7 @@ const aiWindow = app => app.windows().find(page => page.url().startsWith('app://
 const waitForScreen = async app => { await waitFor(() => aiWindow(app), { timeout: 120_000, what: 'the AI apps window' }); return aiWindow(app); };
 const row = (page, id) => page.locator(`li.app[data-app="${id}"]`);
 const folder = (page, id) => page.locator(`li.target[data-target="${id}"]`);
-const openApp = (page, id) => row(page, id).getByRole('button').click();
+const openApp = (page, id) => row(page, id).locator('button.open-app').click();
 const badges = locator => locator.locator('.badge').allTextContents();
 const settled = page => expect(page.locator('#checking')).toBeHidden();
 const goBack = async page => { await page.getByRole('button', { name: /all AI apps/i }).click(); await expect(page.locator('#apps')).toBeVisible(); };
@@ -56,10 +56,13 @@ test.describe.serial('first run and the menu', () => {
     await expect(page.locator('#checking')).toBeHidden();
     for (const id of ['claude', 'codex', 'antigravity']) {
       expect(await badges(row(page, id))).toEqual(['Installed']);
-      await expect(row(page, id).getByRole('button')).toBeEnabled();
+      await expect(row(page, id).locator('button.open-app')).toBeEnabled();
     }
     for (const id of ['cursor', 'copilot']) expect(await badges(row(page, id))).toEqual(['Not installed']);
-    await expect(row(page, 'other').getByRole('button')).toContainText('Other app');
+    await expect(row(page, 'other').locator('button.open-app')).toContainText('Other app');
+    // One press connects the app's usual settings folder; the page of the app is for the others.
+    await expect(page.getByRole('button', { name: 'Connect Claude Code' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Connect Cursor' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Skip' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Check again' })).toBeEnabled();
     await shoot(page, '01-list');
@@ -143,7 +146,7 @@ test.describe.serial('first run and the menu', () => {
   test('Back returns to the list, which counts the connected folders from its record; Codex, with one folder, is ticked at once', async () => {
     await goBack(page);
     expect(await badges(row(page, 'claude'))).toEqual(['Installed', 'Connected in 1 of 2 folders']);
-    await expect(row(page, 'claude').getByRole('button')).toBeFocused();
+    await expect(row(page, 'claude').locator('button.open-app')).toBeFocused();
     await expect(page.getByRole('heading', { level: 1, name: 'Connect your AI apps' })).toBeVisible();
     await shoot(page, '04-list-connected');
     await openApp(page, 'codex');
@@ -207,14 +210,17 @@ test.describe.serial('first run and the menu', () => {
     const manifest = JSON.parse(await readFile(join(app.dataFolder, 'integrations.json'), 'utf8'));
     expect(Object.keys(manifest.apps)).toEqual(['codex']);
     expect(JSON.parse(await readFile(join(work, 'fake-claude.json'), 'utf8'))).toEqual({ marketplaces: [], plugins: [] });
-    await goBack(page);
+    // The list says so from its first moment, not only once it has loaded again.
+    expect(await page.evaluate(() => { document.getElementById('back').click(); return [...document.querySelectorAll('li.app[data-app="claude"] .badge')].map(item => item.textContent); })).toEqual(['Installed']);
+    await expect(page.locator('#apps')).toBeVisible();
     expect(await badges(row(page, 'claude'))).toEqual(['Installed']);
     expect(await badges(row(page, 'codex'))).toEqual(['Installed', 'Connected']);
   });
 
-  test('Skip closes the screen and leaves the app open; the flag stays', async () => {
+  test('with an app connected the first run offers Continue, which closes the screen and leaves the app open', async () => {
     // The click ends with the page's own window closing under it.
-    await page.getByRole('button', { name: 'Skip' }).click({ noWaitAfter: true }).catch(() => {});
+    await expect(page.getByRole('button', { name: 'Skip' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Continue' }).click({ noWaitAfter: true }).catch(() => {});
     await waitFor(() => !aiWindow(app), { what: 'the window to close' });
     expect((await readConfig(profile)).aiAppsOffered).toBe(true);
     expect(app.windows().some(item => isWorkspaceUrl(item.url()))).toBe(true);

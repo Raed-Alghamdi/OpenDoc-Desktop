@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import {
   classifyBump, compareVersions, decideRelease, findWaitingIssue, finalReport, minorPublished, nextBuild, parseTag, planWatch, releaseNotes, tagName,
 } from '../../release/decide.mjs';
+import { desktop, readYaml } from './builder-support.mjs';
 
 test('versions compare numerically and classify as same, older, patch or minor', () => {
   assert.equal(compareVersions('0.6.10', '0.6.9'), 1);
@@ -64,6 +65,47 @@ test('planWatch: an open issue for that version holds the run back, unless it is
   assert.equal(planWatch({ targetVersion: '0.6.1', upstreamVersion: '0.6.2', issues }).action, 'waiting');
   assert.equal(planWatch({ targetVersion: '0.6.1', upstreamVersion: '0.6.2', issues, retry: true }).action, 'merge');
   assert.equal(planWatch({ targetVersion: '0.6.1', upstreamVersion: '0.6.2', issues, rehearsal: true }).action, 'merge');
+});
+
+test('planWatch: only the bot’s or the owner’s issue holds the run back, not a stranger’s under the same title', () => {
+  const issue = (author) => [{ number: 7, title: '[upstream-watch] OpenDoc 0.6.2: draft waiting for you', ...(author && { author }) }];
+  const action = (author) => planWatch({ targetVersion: '0.6.1', upstreamVersion: '0.6.2', issues: issue(author), owner: 'owner' }).action;
+  assert.equal(action({ is_bot: false, login: 'stranger' }), 'merge');
+  assert.equal(action({ is_bot: false, login: 'owner' }), 'waiting');
+  assert.equal(action({ is_bot: true, login: 'app/github-actions' }), 'waiting');
+  assert.equal(action(), 'waiting', 'an issue that names no author counts');
+});
+
+test('upstream-watch.yml: all three lookups of an issue by title leave a stranger’s out', () => {
+  const { jobs } = readYaml(path.join(desktop, '..', '.github', 'workflows', 'upstream-watch.yml'));
+  const step = (job, name) => jobs[job].steps.find((each) => each.name === name);
+  const list = step('prepare', 'List the releases and the open issues');
+  // Anyone's issues are in these lists: a short one would let a hundred newer strangers push the watch's own out of it.
+  assert.match(list.run, /gh issue list .*--state open --limit 1000 --json number,title,author /);
+  const fetch = step('prepare', 'Fetch upstream, mirror it and prepare the merge');
+  assert.equal(fetch.env.OWNER, '${{ github.repository_owner }}');
+  assert.match(fetch.run, /--owner "\$OWNER"/);
+  for (const open of [step('finish', 'Open the issue'), step('electron', 'Open the issue')]) {
+    assert.equal(open.env.OWNER, '${{ github.repository_owner }}');
+    assert.match(open.run, /gh issue list .*--limit 1000 /);
+    assert.match(open.run, /--json number,title,author --jq 'map\(select\(\.title == env\.TITLE and \(\.author\.is_bot != false or \.author\.login == env\.OWNER\)\)\)/);
+  }
+});
+
+test('every upload of a release run replaces what an earlier try left, or Re-run failed jobs stops at the name', () => {
+  // The daily job calls all three, and each has steps after its upload that can fail.
+  for (const file of ['desktop.yml', 'verify.yml', 'aur-bump.yml']) {
+    const { jobs } = readYaml(path.join(desktop, '..', '.github', 'workflows', file));
+    const uploads = Object.values(jobs).flatMap((job) => job.steps ?? []).filter((each) => each.uses?.startsWith('actions/upload-artifact@'));
+    assert.ok(uploads.length, `${file} uploads something`);
+    for (const each of uploads) assert.equal(each.with.overwrite, true, `${file}: ${each.with.name}`);
+  }
+});
+
+test('upstream-watch.yml: the candidate is named after the run and its try', () => {
+  const { jobs } = readYaml(path.join(desktop, '..', '.github', 'workflows', 'upstream-watch.yml'));
+  const fetch = jobs.prepare.steps.find((each) => each.id === 'prepare');
+  assert.match(fetch.run, /--run-id "\$GITHUB_RUN_ID" --attempt "\$GITHUB_RUN_ATTEMPT"/);
 });
 
 const green = { verify: 'success', desktop: 'success', minorPublished: true };
@@ -193,6 +235,29 @@ test('the report says what happened and what to do next', () => {
   assert.match(stopped.body, /no release to draft/);
 });
 
+test('the report names what the window lacks, and says nothing when it lacks nothing', () => {
+  const decision = row({ kind: 'patch', gate: 'true' });
+  const window = '- `opendoc documents merge` is new: the window has nothing for it, and no reason is written.\n';
+  const report = finalReport(decision, { promotion: 'success', publication: 'success', window });
+  assert.match(report.body, /window lacks[^\n]*\n- `opendoc documents merge` is new/);
+  assert.equal(report.fail, false);
+  assert.ok(!finalReport(decision, { promotion: 'success', publication: 'success' }).body.includes('window'));
+});
+
+test('the workflows hand the list of what the window lacks from verify.yml to the report', () => {
+  const read = (name) => readYaml(path.join(desktop, '..', '.github', 'workflows', name));
+  const verify = read('verify.yml').jobs.verify.steps, finish = read('upstream-watch.yml').jobs.finish.steps;
+  const upload = verify.find((step) => step.uses?.startsWith('actions/upload-artifact@'));
+  const fetch = finish.find((step) => step.uses?.startsWith('actions/download-artifact@'));
+  assert.equal(upload.with.name, 'window-warnings');
+  // Most runs have no list. By name, the download would fail then and mark every green run with an error; a pattern finds nothing.
+  assert.equal(fetch.with.name, undefined);
+  assert.equal(fetch.with.pattern, upload.with.name);
+  assert.equal(fetch.with['merge-multiple'], true);
+  const report = finish.find((step) => step.id === 'report');
+  assert.ok(report.run.includes(`${fetch.with.path.replace('${{ runner.temp }}', '$RUNNER_TEMP')}/window-warnings.md`), 'the report reads where the list is put');
+});
+
 test('a publication whose merge could not move into the branch, or that failed, is held back as a draft, and the run fails', () => {
   const decision = row({ kind: 'patch', gate: 'true' });
   assert.equal(decision.publish, true);
@@ -224,7 +289,7 @@ test('the command line: decide, notes and report write the files and outputs the
     const run = (...args) => {
       const result = spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', env: { ...process.env, GITHUB_OUTPUT: outputs } });
       assert.equal(result.status, 0, result.stderr);
-      return Object.fromEntries(readFileSync(outputs, 'utf8').trim().split('\n').slice(-6).map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
+      return Object.fromEntries(readFileSync(outputs, 'utf8').trim().split('\n').map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
     };
     const decision = path.join(scratch, 'decision.json');
     const decided = run('decide', '--kind', 'patch', '--version', '0.6.2', '--build', '1', '--gate', 'true', '--verify', 'success', '--desktop', 'success', '--minor-published', 'true', '--rehearsal', 'false', '--out', decision);

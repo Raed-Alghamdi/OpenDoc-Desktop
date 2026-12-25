@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Checks the unpacked apps in desktop/dist (the folders electron-builder builds the installers from): the agent integrations
 // with their dot folders, through the source check script, on Linux the update helper and the release public key beside it (the
-// repository's own files), and on macOS the design pack document type in Info.plist and a read-only runtime.
+// repository's own files), and on macOS the bundle's names (the helpers Electron looks for), the design pack document type in Info.plist and a read-only
+// runtime.
 //
 // With --release it also reads package.json from inside each app.asar and fails when the app is a test build (the field
 // opendocTestBuild, runtime/test-build.mjs): a release must never carry it. On a Mac, --release also checks each app's code signature
@@ -16,7 +17,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { readAsarFile, testBuildMark } from './app-archive.mjs';
-import { builderConfig, desktop, documentTypeProblems, readPlist } from './builder-support.mjs';
+import { builderConfig, bundleNameProblems, desktop, documentTypeProblems, readPlist } from './builder-support.mjs';
 import { writableEntries } from '../../runtime/permissions.mjs';
 import { testBuildField } from '../../runtime/test-build.mjs';
 
@@ -82,6 +83,13 @@ function checkSignature(app) {
   return 'codesign --verify --deep --strict passes';
 }
 
+// NSFileManager's display name: what Finder shows for the bundle, whatever Info.plist says.
+function finderName(app) {
+  const script = 'function run(argv) { ObjC.import("Foundation"); return ObjC.unwrap($.NSFileManager.defaultManager.displayNameAtPath(argv[0])); }';
+  const run = spawnSync('osascript', ['-l', 'JavaScript', '-e', script, app], { encoding: 'utf8' });
+  return run.status === 0 ? JSON.stringify(run.stdout.trim()) : `unknown (${run.stderr.trim()})`;
+}
+
 const results = [];
 const check = (label, run) => {
   try { results.push(`ok    ${label}: ${run()}`); } catch (error) { results.push(`FAIL  ${label}: ${error.message}`); process.exitCode = 1; }
@@ -107,6 +115,13 @@ for (const folder of entries.filter((name) => /^mac/.test(name))) {
     check(`${folder}/${app} has no update helper`, () => {
       assert.ok(!existsSync(path.join(contents, 'Resources', 'updater')), 'a Mac app must not carry the Linux update helper');
       return 'none';
+    });
+    check(`${folder}/${app} names`, () => {
+      assert.deepEqual(bundleNameProblems(contents, appId), []);
+      const info = readPlist(path.join(contents, 'Info.plist'));
+      // The name Finder gives the file is for the log only: it is what macOS's own messages about the app should say.
+      const finder = process.platform === 'darwin' ? `; Finder shows ${finderName(path.join(dist, folder, app))}` : '';
+      return `CFBundleName and CFBundleDisplayName "${info.CFBundleName}", executable ${info.CFBundleExecutable}, ${info.CFBundleIdentifier}; helpers match${finder}`;
     });
     check(`${folder}/${app} document type`, () => {
       const problems = documentTypeProblems(readPlist(path.join(contents, 'Info.plist')), appId);

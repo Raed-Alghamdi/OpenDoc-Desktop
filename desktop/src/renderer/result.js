@@ -4,12 +4,16 @@ const buttons = document.querySelectorAll('button');
 function say(text, error = false) { message.className = error ? 'error' : ''; message.textContent = text; }
 
 async function run(action) {
+  const from = document.activeElement;
   for (const button of buttons) button.disabled = true;
   try {
     const result = await action();
     if (result && result.ok === false) say(result.message, true);
   } catch (error) { say(`Something went wrong: ${error.message}`, true); }
-  finally { for (const button of buttons) button.disabled = false; }
+  finally {
+    for (const button of buttons) button.disabled = false;
+    if (document.activeElement === document.body) from.focus(); // disabled buttons drop the keyboard
+  }
 }
 
 void window.opendocShell.resultInfo().then(info => {
@@ -17,10 +21,14 @@ void window.opendocShell.resultInfo().then(info => {
   const list = document.getElementById('failures');
   for (const failure of info.failures) {
     const item = document.createElement('li');
-    item.append(Object.assign(document.createElement('strong'), { textContent: failure.label }), Object.assign(document.createElement('pre'), { textContent: failure.message }));
+    item.append(userText(document.createElement('strong'), failure.label), userText(document.createElement('pre'), failure.message));
     list.append(item);
   }
-  if (info.backup) document.getElementById('backup').textContent = info.backup.directory;
+  if (info.backup) pathText(document.getElementById('backup'), info.backup.directory);
+  else { // Renamed or moved since the upgrade, or the backup was deleted: nothing to offer here.
+    document.getElementById('where').textContent = 'The app has no backup of this folder from before the upgrade on this computer. Workspace Backups… in the File menu lists the backups there are.';
+    for (const id of ['backup', 'how', 'restore']) document.getElementById(id).hidden = true;
+  }
   document.getElementById('open').hidden = !info.canOpen;
 });
 

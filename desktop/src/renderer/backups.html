@@ -4,15 +4,28 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Workspace backups</title>
+<meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="shell.css">
 </head>
 <body>
 <main class="wide">
-  <h1>Workspace backups</h1>
-  <p class="lede">Before an upgrade, the app copies the workspace here. Backups are never deleted by the app. To go back to one, choose Reveal and copy the files in its <span class="mono">workspace</span> folder over the workspace folder.</p>
-  <div id="list"></div>
+  <header class="page-header">
+    <h1 tabindex="-1">Workspace backups</h1>
+    <p class="lede">The app copies a workspace here before it upgrades it, and keeps a copy of the files a restore changes. Nothing here is deleted unless you choose Delete.</p>
+  </header>
+  <div class="said">
+  <div id="working" class="working" role="group" aria-labelledby="working-text" tabindex="-1" hidden>
+    <span class="spinner" aria-hidden="true"></span>
+    <div>
+      <p id="working-text" role="status" aria-live="polite"></p>
+      <progress id="working-bar" aria-label="Restore progress" max="1"></progress>
+    </div>
+  </div>
   <div id="message" role="status" aria-live="polite"></div>
+  </div>
+  <div id="list"><p class="hint">Reading backups…</p></div>
 </main>
+<script src="text.js"></script>
 <script src="backups.js"></script>
 </body>
 </html>

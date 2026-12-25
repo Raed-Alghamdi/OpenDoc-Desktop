@@ -7,6 +7,8 @@ import { Button, Dialog, IconButton } from './ui';
 import { Icon } from './ui/Icon';
 import { AppearanceControl } from './AppearanceControl';
 import { SkillIndex } from './SkillIndex';
+import { WorkspaceName } from './WorkspaceName';
+import { openShortcuts } from './ShortcutsDialog';
 import type { Appearance } from './appearance';
 import './sidebar.css';
 
@@ -31,6 +33,7 @@ function SidebarContent({ view, projectId, projects, documents, loaded, connecte
       <a className="sidebar-brand" href="#library" onClick={onNavigate}><img className="brand-wordmark" src={wordmark} alt="OpenDoc" width={112} height={37.333} /></a>
       {onClose && <IconButton label="Close sidebar" onClick={onClose}><Icon name="close" /></IconButton>}
     </div>
+    <WorkspaceName />
     <nav className="workspace-nav" aria-label="Workspace">
       {[
         { id: 'library', label: 'Documents', icon: 'documents' },
@@ -38,12 +41,13 @@ function SidebarContent({ view, projectId, projects, documents, loaded, connecte
         { id: 'assets', label: 'Media & Assets', icon: 'image' },
         { id: 'templates', label: 'Templates', icon: 'layout' },
         { id: 'themes', label: 'Themes', icon: 'theme' },
+        { id: 'trash', label: 'Trash', icon: 'trash' },
       ].map(item => <a key={item.id} href={`#${item.id}`} aria-label={item.label} onClick={onNavigate} className={view === item.id ? 'active' : ''} aria-current={view === item.id ? 'page' : undefined}>
         <Icon name={item.icon} size={18} /><span>{item.label}</span>{['library', 'presentations'].includes(item.id) && loaded && <span className="nav-count" aria-hidden="true">{documents.filter(document => documentFormat(document) === (item.id === 'presentations' ? 'presentation' : 'document')).length}</span>}
       </a>)}
     </nav>
     <section className="sidebar-projects" aria-label="Projects">
-      <div className="sidebar-section-heading"><h2>Projects</h2><IconButton label="Create project" disabled={!loaded || !connected} onClick={onCreateProject}><Icon name="plus" size={17} /></IconButton></div>
+      <div className="sidebar-section-heading"><h2>Projects</h2><IconButton label="Create project" data-starts-change disabled={!loaded || !connected} onClick={onCreateProject}><Icon name="plus" size={17} /></IconButton></div>
       <nav className="project-nav" aria-label="Projects">
         {projects.map(project => <div className={`sidebar-project-row ${project.id === projectId ? 'selected' : ''}`} key={project.id}>
           <a href={`#project/${project.id}`} onClick={onNavigate} aria-label={project.name} lang={textLang(project.name)} title={project.name} aria-current={view === 'project' && project.id === projectId ? 'page' : undefined}>
@@ -61,6 +65,12 @@ function SidebarContent({ view, projectId, projects, documents, loaded, connecte
       </div>
       <div className="sidebar-footer-actions">
         <SkillIndex />
+        <IconButton label="Keyboard shortcuts" onClick={event => {
+          const button = event.currentTarget;
+          onNavigate?.(); // the drawer closes first, so the list is not opened over it
+          // In the drawer the button goes away with it: focus returns to what opened the drawer.
+          openShortcuts(() => button.isConnected && !onNavigate ? button : document.querySelector<HTMLElement>('[aria-label="Open sidebar"]'));
+        }}><Icon name="keyboard" size={18} /></IconButton>
         <AppearanceControl value={appearance} onChange={onAppearanceChange} />
       </div>
     </div>

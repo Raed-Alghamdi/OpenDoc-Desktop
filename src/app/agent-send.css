@@ -1,0 +1,20 @@
+/* "Send to Claude Code": one button, with a narrow second one for the other agent when there are two. */
+.agent-send { display: inline-flex; min-width: 0; max-width: 100%; }
+.agent-send .agent-send-main { min-width: 0; gap: 7px; }
+.agent-send-main > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-send-main kbd { font: inherit; font-size: var(--tag-size); font-weight: 400; margin-inline-start: 2px; }
+.agent-send[data-split] .agent-send-main { border-start-end-radius: 0; border-end-end-radius: 0; }
+/* The second half is an icon button, which is plain by default: it takes the primary fill back to read as one control. */
+.agent-send .ui-button.icon-button.agent-send-more { width: 28px; min-width: 28px; min-height: 0; height: auto; align-self: stretch; margin-inline-start: 1px; padding: 0; border-radius: var(--control-radius); border-start-start-radius: 0; border-end-start-radius: 0; background: var(--accent); color: var(--on-accent); }
+.agent-send .ui-button.icon-button.agent-send-more:hover { background: var(--accent-hover); }
+.agent-send .ui-button.icon-button.agent-send-more[data-popup-open] { background: var(--accent-active); }
+.agent-send .ui-button.icon-button.agent-send-more[data-disabled] { background: var(--control-active); color: var(--muted); }
+.agent-send .agent-send-more > svg { color: inherit; }
+.agent-setup, .help-dialog p.agent-setup { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 0; color: var(--muted); font-size: var(--caption-size); line-height: var(--caption-leading); }
+.agent-setup .ui-button.text-button { min-height: 24px; padding: 2px 0; font-size: inherit; }
+/* Why a send failed, or why the prompt has to be copied by hand: the workspace's gray error surface, so it is not read
+   as one more line of advice. */
+.comment-handoff p.comment-error, .help-dialog.agent-handoff-dialog p.comment-error { padding: 8px 10px; border: 1px solid var(--error-line); border-radius: var(--control-radius); background: var(--error-surface); color: var(--error-ink); overflow-wrap: anywhere; }
+@media (pointer: coarse) {
+  .agent-send .ui-button.icon-button.agent-send-more { width: var(--control-hit-size); }
+}

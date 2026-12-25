@@ -128,13 +128,13 @@ async function managedApplication(root: string, runtime: NonNullable<ReturnType<
   const app = resolve(root, 'node_modules/opendoc');
   let installed;
   try { installed = await packageMetadata(app); }
-  catch { throw new Error('The OpenDoc runtime of the desktop app is missing or damaged here. Reinstall opendoc-desktop, then open this workspace in it.'); }
+  catch { throw new Error('The OpenDoc runtime of the desktop app is missing or damaged here. Reinstall OpenDoc Desktop, then open this workspace in it.'); }
   const expected = workspaceIdentity(await packageMetadata(root), marker);
   let identity;
-  try { identity = packageIdentity(installed); } catch { throw new Error('The OpenDoc runtime of the desktop app is missing or damaged here. Reinstall opendoc-desktop, then open this workspace in it.'); }
+  try { identity = packageIdentity(installed); } catch { throw new Error('The OpenDoc runtime of the desktop app is missing or damaged here. Reinstall OpenDoc Desktop, then open this workspace in it.'); }
   if (identity.name !== expected.name || identity.edition !== expected.edition) throw new Error('The workspace edition does not match the OpenDoc edition of the desktop app. Edition switching is not an update.');
   if (comparePin(expected.version, identity.version) === 'older-minor' && !await appHoldsReadOnly(root)) {
-    throw new Error(`This workspace was made with OpenDoc ${expected.version} and this app has ${identity.version}. Open this workspace in opendoc-desktop to upgrade it.`);
+    throw new Error(`This workspace was made with OpenDoc ${expected.version} and this app has ${identity.version}. Open this workspace in OpenDoc Desktop to upgrade it.`);
   }
   return await realpath(app);
 }

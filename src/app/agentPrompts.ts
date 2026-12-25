@@ -45,3 +45,36 @@ export function applyCommentsPrompt({ id, name, format }: { id: string; name?: s
     presentation ? 'Deliver the reviewed PDF and editable PowerPoint.' : 'Deliver the reviewed PDF.',
   ].join('\n');
 }
+
+/** A document that does not build: the message is for the agent, who can act on it. */
+export function fixDocumentPrompt({ id, name, format, error }: { id: string; name?: string; format?: DocumentFormat; error: string }) {
+  return [
+    `Fix the ${format === 'presentation' ? 'presentation' : 'document'} ${name && name !== id ? `“${name}” (${id})` : id} in this OpenDoc workspace: it does not render.`,
+    'Read this workspace’s AGENTS.md and follow its opendoc-revise-document workflow.',
+    `The error:\n<error>\n${error.trim().slice(0, 4000)}\n</error>`,
+    'Run the workspace’s check afterwards, and keep the wording as it is.',
+  ].join('\n');
+}
+
+/** An app user has no `npx`: the app's own command is `opendoc`, and a workspace's guides are written for npm. */
+export const appCommandLine = 'Run `opendoc` wherever those guides say `npx opendoc`.';
+
+/** The prompt as the desktop app sends or copies it: the line about the command follows the one that names the guides. */
+export function withAppCommand(prompt: string) {
+  return prompt.replace(/^Read this workspace’s AGENTS\.md.*$/m, line => `${line}\n${appCommandLine}`);
+}
+
+/** Pictures added by hand are in the document's media library and on no page: placing them is the agent's work. */
+export function placePicturesPrompt({ id, name, format, pictures, where = '' }: { id: string; name?: string; format?: DocumentFormat; pictures: { id: string; title: string }[]; where?: string }) {
+  const presentation = format === 'presentation';
+  const one = pictures.length === 1;
+  const wish = where.trim();
+  return [
+    `Place ${one ? 'this picture' : 'these pictures'} in the ${presentation ? 'presentation' : 'document'} ${name && name !== id ? `“${name}” (${id})` : id} in this OpenDoc workspace.`,
+    'Read this workspace’s AGENTS.md and follow its opendoc-assets-media workflow.',
+    `${one ? 'It is' : 'They are'} already in its media library, not yet on a page:`,
+    ...pictures.map(picture => `- ${picture.id}: ${picture.title.replace(/\s+/g, ' ')}`),
+    wish ? `\nWhere I want ${one ? 'it' : 'them'}:\n<placement>\n${wish}\n</placement>` : `Choose where ${one ? 'it fits' : 'they fit'}, and ask me if that is unclear.`,
+    presentation ? 'Deliver the reviewed PDF and editable PowerPoint.' : 'Deliver the reviewed PDF.',
+  ].join('\n');
+}

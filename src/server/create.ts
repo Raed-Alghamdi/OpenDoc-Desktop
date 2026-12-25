@@ -4,6 +4,9 @@ import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DOCUMENT_ID_MAX_LENGTH, TITLE_MAX_LENGTH, listStarters, type CreatedDocument, type StarterId, type StarterSummary } from '../shared/starters';
 import { validId } from './render';
+import { noteOrigin } from './document-made';
+import { forgetDocumentTags } from './tags';
+import { ExportStore } from './exports';
 import { requireProject, selectedTheme, withProjects } from './projects';
 import { projectDefaultTheme } from '../shared/projects';
 import { resolveThemeAssets } from '../assets/files';
@@ -130,8 +133,7 @@ ${body}
 /** Reserve the folder exclusively, then expose index.tsx only after every companion file is complete. */
 export async function createDocument(root: string, input: unknown): Promise<CreatedDocument> {
   const values = await inputValues(root, input);
-  const workspace = await realpath(root);
-  return createInProject(workspace, values, async theme => ({ 'index.tsx': sourceFor(values.starter, values.title, theme, values.format) }));
+  return createInProject(root, values, async theme => ({ 'index.tsx': sourceFor(values.starter, values.title, theme, values.format) }));
 }
 
 export async function createDocumentFromFiles(root: string, input: { title: string; id?: string; projectId: string; theme?: string | null; format?: 'document' | 'presentation' }, files: Record<string, string> | ((id: string, theme: string | null) => Record<string, string> | Promise<Record<string, string>>)) {
@@ -157,10 +159,17 @@ async function createInProject(root: string, values: Awaited<ReturnType<typeof i
     const previous = Object.hasOwn(manifest.assignments, values.id) ? manifest.assignments[values.id] : undefined;
     const previousFormat = manifest.formats && Object.hasOwn(manifest.formats, values.id) ? manifest.formats[values.id] : undefined;
     let assigned = false;
+    // A document whose folder was removed by hand may have left its given name, tags, status and list of exports under this ID.
+    if (!await lstat(resolve(root, 'documents', values.id)).catch(() => null)) {
+      if (manifest.names) delete manifest.names[values.id];
+      await forgetDocumentTags(root, values.id).catch(() => {});
+      await new ExportStore(root).setAside(values.id, randomUUID()).catch(() => {});
+    }
     return reserveDocument(root, values, contents, async () => {
       manifest.assignments[values.id] = project.id;
       if (values.format === 'presentation' || previousFormat !== undefined) (manifest.formats ??= {})[values.id] = values.format;
       await save(); assigned = true;
+      await noteOrigin(root, values.id, resolve(root, 'documents', values.id));
     }, async () => {
       if (!assigned) return;
       if (previous === undefined) delete manifest.assignments[values.id]; else manifest.assignments[values.id] = previous;

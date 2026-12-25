@@ -13,7 +13,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { closeSync, existsSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -118,6 +118,8 @@ check('rpm', () => {
   }
   assert.equal(field(text, 'Version'), version);
   assert.equal(field(text, 'Release'), build);
+  // A package of format 6 asks for this even when its files are small. In format 4 only one with a file over 4 GB does, and ours has none.
+  assert.doesNotMatch(tool('rpm', ['-qp', '--requires', path.join(dist, name)]), /^rpmlib\(LargeFiles\)/m, 'the package has format 6, which older systems read only with limits: see rpm.fpm in electron-builder.yml');
   const listing = tool('rpm', ['-qlp', path.join(dist, name)]);
   assertIcons(listing);
   assertIntegrations(listing);
@@ -125,10 +127,32 @@ check('rpm', () => {
   return `${field(text, 'Version')}-${field(text, 'Release')}`;
 });
 
+// rpm runs the old package's removal script after the new one's install script, so only a posttrans script leaves the command there.
+check('rpm update scripts', () => {
+  if (!rpmName) {
+    if (values['require-rpm']) throw new Error('no .rpm in dist');
+    return 'no .rpm in dist (not required without --require-rpm)';
+  }
+  const scripts = tool('rpm', ['-qp', '--scripts', path.join(dist, rpmName)]);
+  if (scripts === null) {
+    if (values['require-rpm']) throw new Error('rpm is not available to read the package');
+    return 'not read: rpm is not installed';
+  }
+  const posttrans = scripts.split(/^(?=[a-z]+ (?:scriptlet|program))/m).find((part) => part.startsWith('posttrans scriptlet')) ?? '';
+  assert.match(posttrans, /^\s*update-alternatives --install \/usr\/bin\/opendoc-desktop opendoc-desktop \/opt\/opendoc-desktop\/opendoc-desktop \d+/m, 'no posttrans script makes the opendoc-desktop link again');
+  return 'posttrans makes /usr/bin/opendoc-desktop again';
+});
+
 check('AppImage', () => {
   const name = only('.AppImage');
   assert.equal(name, 'opendoc-desktop-x86_64.AppImage');
-  return name;
+  // The program at the front of the file mounts the rest. The one with FUSE built in never names the library; electron-builder's default
+  // one loads libfuse.so.2, and without it the file does not start (Ubuntu 24.04, Fedora).
+  const front = Buffer.alloc(1 << 20);
+  const file = openSync(path.join(dist, name), 'r');
+  try { readSync(file, front); } finally { closeSync(file); }
+  assert.ok(!front.includes('libfuse.so.2'), 'the AppImage needs libfuse2: see toolsets in electron-builder.yml');
+  return `${name}, no libfuse2 needed`;
 });
 
 // What the updater reads from inside each install: the type word, the feed (app-update.yml) and, for the AUR only, the

@@ -12,7 +12,7 @@ const rules = () => { try { return JSON.parse(fs.readFileSync(answers, 'utf8'));
 
 dialog.showMessageBox = async (...args) => {
   const options = args.at(-1);
-  record({ kind: 'dialog', title: options.title, message: options.message, detail: options.detail, buttons: options.buttons });
+  record({ kind: 'dialog', title: options.title, message: options.message, detail: options.detail, buttons: options.buttons, defaultId: options.defaultId });
   const rule = rules().find(([pattern]) => new RegExp(pattern).test(options.message));
   const index = rule ? (options.buttons ?? []).indexOf(rule[1]) : 0;
   return { response: Math.max(index, 0), checkboxChecked: false };

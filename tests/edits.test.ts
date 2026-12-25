@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, writeFile, symlink, mkdir } from 'node:fs/promises';
+import { chmod, cp, readFile, writeFile, symlink, mkdir, rename, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { TextEditService } from '../src/server/edits';
 import { createTextSourceResolver } from '../src/server/text-source';
@@ -9,6 +9,8 @@ import { Conflict } from '../src/server/comments';
 import type { DocumentState } from '../src/shared/types';
 import type { TextSourceValue } from '../src/shared/selection';
 import { fixture } from './helpers';
+import { createDocument } from '../src/server/create';
+import { deleteDocument, restoreDocument } from '../src/server/documents';
 
 function state(value: TextSourceValue, revision = 1): DocumentState {
   return { id: 'proof', status: 'ready', revision, artifact: {
@@ -51,6 +53,54 @@ test('corrections change one exact value, preserve surrounding source, and Undo 
     assert.equal(await readFile(f.entry, 'utf8'), original);
     assert.equal((await service.summary('proof'))?.canUndo, false);
   } finally { await f.cleanup(); }
+});
+
+test('a later document with the ID is not told what was corrected in the earlier one', async () => {
+  const f = await fixture(), folder = resolve(f.root, 'documents/proof');
+  try {
+    const original = document('<Paragraph id="text">Private words</Paragraph>');
+    await writeFile(f.entry, original);
+    const service = new TextEditService(f.root);
+    await service.apply('proof', input(sourceState(original)), sourceState(original));
+    const { restoreId } = await deleteDocument(f.root, 'proof');
+    await new Promise(done => setTimeout(done, 20));
+    await mkdir(folder); await writeFile(f.entry, original);
+    assert.equal(await service.summary('proof'), undefined);
+    await rm(folder, { recursive: true }); await restoreDocument(f.root, restoreId);
+    assert.equal((await service.summary('proof'))?.before, 'Private words', 'Back again, with its Undo.');
+    // git, a sync program or a copy puts the same document into a new folder.
+    await cp(folder, resolve(f.root, 'again'), { recursive: true });
+    await rm(folder, { recursive: true }); await rename(resolve(f.root, 'again'), folder);
+    assert.equal((await service.summary('proof'))?.canUndo, true);
+    // Removed by hand, and the next one is created under its ID.
+    await rm(folder, { recursive: true });
+    await createDocument(f.root, { id: 'proof', title: 'Another', projectId: 'test-project' });
+    assert.equal(await service.summary('proof'), undefined);
+    // Nor when git or a copy makes that one's folder again.
+    await cp(folder, resolve(f.root, 'aside'), { recursive: true }); await rm(folder, { recursive: true }); await rename(resolve(f.root, 'aside'), folder);
+    assert.equal(await service.summary('proof'), undefined);
+  } finally { await f.cleanup(); }
+});
+
+test('a save into a folder that cannot be written says so, changes nothing, and works once it can be', async () => {
+  const f = await fixture(), folder = resolve(f.root, 'documents/proof');
+  try {
+    const original = document('<Paragraph id="text">First draft</Paragraph>');
+    await writeFile(f.entry, original);
+    const current = sourceState(original);
+    const service = new TextEditService(f.root);
+    await chmod(folder, 0o555);
+    await assert.rejects(service.apply('proof', input(current, 'Second draft'), current), { message: 'Could not save: this folder cannot be written. Your edits are kept.' });
+    assert.equal(await readFile(f.entry, 'utf8'), original);
+    // Taking the permission away starts a render, and Save is pressed while it runs.
+    await assert.rejects(service.apply('proof', input(current, 'Second draft'), { ...current, status: 'rendering', revision: 2 }), /this folder cannot be written/);
+    await chmod(folder, 0o755);
+    // The render that the folder's change started has failed: that is not a source that changed.
+    await assert.rejects(service.apply('proof', input(current, 'Second draft'), { ...current, status: 'error', revision: 2 }), /can’t be saved until the document renders again/);
+    await chmod(folder, 0o755);
+    await service.apply('proof', input(current, 'Second draft'), current);
+    assert.ok((await readFile(f.entry, 'utf8')).includes('Second draft'));
+  } finally { await chmod(folder, 0o755); await f.cleanup(); }
 });
 
 test('concurrent corrections serialize, stale targets conflict, and stale Undo never undoes a newer edit', async () => {

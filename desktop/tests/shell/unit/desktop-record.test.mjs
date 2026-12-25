@@ -53,6 +53,16 @@ test('removing the record only removes our own', async () => {
   assert.equal(await readDesktopRecord(root), null);
 });
 
+test('the record of an open that ended goes, and that of a later open of the same app stays', async () => {
+  const root = await workspace();
+  const first = await writeDesktopRecord(root, { version: '0.6.1', build: 1 });
+  assert.equal(await removeDesktopRecord(root, first), true);
+  assert.equal(await removeDesktopRecord(root, first), false); // none is there
+  await writeFile(desktopRecordFile(root), JSON.stringify({ ...first, startedAt: 'later' }));
+  assert.equal(await removeDesktopRecord(root, first), true);
+  assert.equal((await readDesktopRecord(root)).startedAt, 'later');
+});
+
 test('a record of a pid that is gone is stale, and clearing removes it', async () => {
   const root = await workspace();
   await writeFile(desktopRecordFile(root), JSON.stringify({ pid: await deadPid(), startedAt: 'x', version: '0.6.1', build: 1 }));

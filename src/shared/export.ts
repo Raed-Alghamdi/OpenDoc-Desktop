@@ -22,10 +22,18 @@ export interface SavedExport {
   assets?: AssetUse[];
 }
 
+/** A title that was cut short ends at a word, without a bracket that is never closed. */
+function endedAtAWord(cut: string) {
+  const space = cut.lastIndexOf(' ');
+  const words = space > cut.length / 2 ? cut.slice(0, space) : cut;
+  return words.replace(/\s*[([{«][^()[\]{}«»]*$/, '').replace(/[\s,;:.\-]+$/, '') || cut;
+}
+
 export function suggestedExportName(title: string, format: ExportFormat = 'pdf') {
   const cleaned = title.replace(/\.(pdf|pptx)$/i, '').replace(/[<>:"/\\|?*\u0000-\u001f\u007f]/g, '-').replace(/^[. ]+|[. ]+$/g, '').trim();
   let name = Array.from(cleaned).slice(0, 90).join('');
   while (new TextEncoder().encode(name).length > 180) name = Array.from(name).slice(0, -1).join('');
+  if (name !== cleaned) name = endedAtAWord(name);
   if (!name || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name)) name = `Document${name ? ` ${name}` : ''}`;
   return name + exportInfo(format).extension;
 }

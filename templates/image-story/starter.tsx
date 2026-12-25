@@ -9,7 +9,8 @@ export const provenance = { template: 'templates/image-story/index.tsx' };
 
 export default function Story() {
   return <ImageStory title={title} theme={theme}>
-    {/* Import and review document-owned media, then add image={{item:'your-image'}}.
+    {/* opendoc-needs-pictures: this layout is built around artwork, so it is not offered to be filled in by hand.
+        Import and review document-owned media, then add image={{item:'your-image'}}.
         Missing image props intentionally show a placeholder; named items must exist.
         Choose split-top for a longer title, or adjust titleStyle after reviewing the PDF. */}
     <ImageStoryPage id="opening" theme={theme} layout="split-top" title={title} eyebrow="ILLUSTRATED FEATURE">

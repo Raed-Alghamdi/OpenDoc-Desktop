@@ -84,6 +84,9 @@ export function appEnvironment(extra = {}) {
     CLAUDE_CONFIG_DIR: join(home, '.claude'),
     CODEX_HOME: join(home, '.codex'),
     npm_config_cache: npmCache,
+    // A shell that answers nothing: the app asks the user's shell for its PATH, and this computer's own opendoc commands
+    // must not show up in a test (hidden-command.mjs). A test of that passes its own shell.
+    SHELL: '/bin/false',
     OPENDOC_DESKTOP_RUNTIME: runtimeDir,
     // `opendoc init` installs the package from the tarball the global setup built, so no test needs the network.
     OPENDOC_PACKAGE_TARBALL: builtTarball(),
@@ -92,10 +95,13 @@ export function appEnvironment(extra = {}) {
   });
 }
 
-/** Start the app with Playwright and wait for its first window. */
-export async function launchApp({ profile, env, args, appArgs } = {}) {
+/**
+ * Start the app with Playwright and wait for its first window. Playwright makes every page prefer light unless told not to:
+ * `{ colorScheme: null }` leaves the theme to the app.
+ */
+export async function launchApp({ profile, env, args, appArgs, colorScheme } = {}) {
   const environment = appEnvironment(env);
-  const app = await _electron.launch({ executablePath: electronExecutable, args: appArguments(profile, args, appArgs), env: environment, timeout: 90_000 });
+  const app = await _electron.launch({ executablePath: electronExecutable, args: appArguments(profile, args, appArgs), env: environment, timeout: 90_000, ...(colorScheme === undefined ? {} : { colorScheme }) });
   app.home = environment.HOME;
   app.profile = profile;
   app.dataFolder = dataFolder(environment.HOME);

@@ -3,11 +3,11 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, readdir, symlink, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createUpdaterClass } from '../../../src/main/updater/classes.mjs';
-import { decideMacInstall, installMacUpdate, macBundleState, readHelperLogs, swapArguments, swapScript, waitSteps } from '../../../src/main/updater/mac-install.mjs';
+import { decideMacInstall, installMacUpdate, macBundleState, readHelperLogs, removeLeftovers, swapArguments, swapScript, waitSteps } from '../../../src/main/updater/mac-install.mjs';
 import { scratch } from '../support/updater.mjs';
 
 const state = (overrides = {}) => ({ execPath: '/Applications/opendoc-desktop.app/Contents/MacOS/opendoc-desktop', bundle: '/Applications/opendoc-desktop.app', folder: '/Applications', translocated: false, writable: true, quarantine: null, ...overrides });
@@ -41,12 +41,22 @@ test('the decision: swap in a folder the user can write, otherwise a notice (tra
   assert.equal(decideMacInstall(state({ quarantine: '0081;5f;Safari;' })).action, 'swap', 'a quarantine flag alone does not stop it (translocation does)');
 });
 
+/** An app as it stands on a Mac: the runtime in it is read-only, its folders too (runtime/mac-signing.mjs). */
+async function appFolder(path, version) {
+  const runtime = join(path, 'Contents', 'Resources', 'runtime');
+  await mkdir(join(runtime, 'node_modules'), { recursive: true });
+  await writeFile(join(runtime, 'node_modules', 'package.json'), '{}');
+  if (version) await writeFile(join(path, 'Contents', 'version'), version);
+  for (const folder of [join(runtime, 'node_modules'), runtime]) await chmod(folder, 0o555);
+}
+
 /** A `run` that records command lines and answers the way macOS would. */
 function fakeRun({ fail = {}, plist = {} } = {}) {
   const commands = [];
   const run = async (command, args) => {
     commands.push([command, ...args]);
     if (fail[command]) throw new Error(`${command} failed`);
+    if (command === 'ditto') await appFolder(join(args[2], 'opendoc-desktop.app'));
     if (command === '/usr/libexec/PlistBuddy') {
       const key = args[1].replace('Print :', '');
       const bundle = args[2].includes('.opendoc-desktop-update-') ? 'fresh' : 'old';
@@ -168,9 +178,8 @@ async function runHelper({ fresh = true, failSecondMove = false } = {}) {
   const bundle = join(folder, 'App.app');
   const stage = join(folder, '.stage');
   const incoming = join(stage, 'App.app');
-  await mkdir(join(bundle, 'Contents'), { recursive: true });
-  await writeFile(join(bundle, 'Contents', 'version'), 'old');
-  if (fresh) { await mkdir(join(incoming, 'Contents'), { recursive: true }); await writeFile(join(incoming, 'Contents', 'version'), 'new'); } else await mkdir(stage);
+  await appFolder(bundle, 'old');
+  if (fresh) await appFolder(incoming, 'new'); else await mkdir(stage);
   const exited = spawn(process.execPath, ['-e', '0']);
   await new Promise(accept => exited.once('exit', accept));
   const old = join(folder, 'App.app.old-1');
@@ -194,6 +203,7 @@ test('the swap helper puts the old bundle back when the new one cannot be moved 
   assert.equal(run.result.status, 1);
   assert.equal(run.version, 'old', 'the app is still there');
   assert.equal(existsSync(run.old), false);
+  assert.equal(existsSync(run.stage), false, 'nor does the new app stay in a hidden folder');
   assert.equal(run.opened, '', 'nothing was opened');
   assert.equal((await readFile(run.log, 'utf8')).trim(), 'swap failed');
 });
@@ -215,7 +225,7 @@ test('the swap helper gives up without swapping when the app never exits, and cl
   try {
     const folder = await scratch('giveup');
     const stage = join(folder, 'stage');
-    await mkdir(stage);
+    await appFolder(join(stage, 'A.app'), 'new');
     const bundle = join(folder, 'A.app');
     await mkdir(bundle);
     const log = join(folder, 'log');
@@ -227,6 +237,26 @@ test('the swap helper gives up without swapping when the app never exits, and cl
     assert.equal(existsSync(bundle), true, 'the app is untouched');
     assert.equal(existsSync(stage), false);
   } finally { sleeper.kill(); }
+});
+
+test('what earlier updates left beside the app goes at the first start after an update, and nothing else does', async () => {
+  const folder = await scratch('leftovers');
+  const bundle = join(folder, 'opendoc-desktop.app');
+  await appFolder(bundle, 'running');
+  await appFolder(join(folder, 'opendoc-desktop.app.old-2422')); // what `rm -rf` left of it: only the read-only runtime
+  await appFolder(join(folder, 'opendoc-desktop.app.old-77'), 'still running');
+  await appFolder(join(folder, '.opendoc-desktop-update-aB3dE9', 'opendoc-desktop.app'), 'cut off');
+  await appFolder(join(folder, '.opendoc-desktop-update-Zz0000', 'opendoc-desktop.app'), 'being installed');
+  await mkdir(join(folder, 'opendoc-desktop.app.old-5', 'Holiday pictures'), { recursive: true });
+  await mkdir(join(folder, 'opendoc-desktop.app.old-mine'));
+  await mkdir(join(folder, 'Other.app.old-2422'));
+  await symlink(bundle, join(folder, 'opendoc-desktop.app.old-6'));
+  const now = Date.now();
+  await utimes(join(folder, '.opendoc-desktop-update-aB3dE9'), new Date(now - 11 * 60_000), new Date(now - 11 * 60_000));
+  assert.deepEqual((await removeLeftovers({ bundle, now, alive: pid => pid === 77 })).sort(), ['.opendoc-desktop-update-aB3dE9', 'opendoc-desktop.app.old-2422']);
+  assert.deepEqual((await readdir(folder)).sort(), ['.opendoc-desktop-update-Zz0000', 'Other.app.old-2422', 'opendoc-desktop.app', 'opendoc-desktop.app.old-5', 'opendoc-desktop.app.old-6', 'opendoc-desktop.app.old-77', 'opendoc-desktop.app.old-mine']);
+  assert.equal(await readFile(join(bundle, 'Contents', 'version'), 'utf8'), 'running', 'the app itself, also behind the link, is untouched');
+  assert.deepEqual(await removeLeftovers({ bundle: join(folder, 'gone', 'x.app') }), []);
 });
 
 test('the default wait is 60 seconds', () => {

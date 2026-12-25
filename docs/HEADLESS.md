@@ -145,11 +145,12 @@ npx opendoc documents rename my-report "Quarterly report"
 npx opendoc documents duplicate my-report --id my-report-q3 --title "Q3 report" --json
 npx opendoc documents delete my-report-q3
 npx opendoc documents trash --json
+npx opendoc documents search "allocation policy" --json
 npx opendoc documents restore my-report-q3
 npx opendoc projects assign my-report client-work
 ```
 
-`list` prints one line per document (`--json` prints an array): its `id`, `title` (the name given in OpenDoc, else the title the source states, else the ID), `path`, `format`, `projectId` and `project`, `type`, custom `tags`, `documentStatus`, `language` and `updatedAt` (when its source files last changed; comments don't count). `show <id>` adds `meta` (the `title`, `description` and `kind` the source states as plain text), the source `files` the document is built from (index, theme, data, and the like, with size and time) and its `media`. Both read the saved files and never render, so they are quick and run no authored code: a title the source computes shows as `authoredTitle: null` until you `review` the document, and the app's render state (`status`, `revision`, the page list) is not part of the answer. They work beside the app and the browser service, and in a read-only workspace.
+`list` prints one line per document (`--json` prints an array): its `id`, `title` (the name given in OpenDoc, else the title the source states, else the ID; a title kept in a `const title` or in a template's `data.json` counts as stated), `path`, `format`, `projectId` and `project`, `type`, custom `tags`, `documentStatus`, `language` and `updatedAt` (when its source files last changed; comments don't count). `show <id>` adds `meta` (the `title`, `description` and `kind` the source states as plain text), the source `files` the document is built from (index, theme, data, and the like, with size and time) and its `media`. Both read the saved files and never render, so they are quick and run no authored code: a title the source computes shows as `authoredTitle: null` until you `review` the document, and the app's render state (`status`, `revision`, the page list) is not part of the answer. They work beside the app and the browser service, and in a read-only workspace.
 
 `delete` moves the document to Trash with its history, comments, tags, and status, and prints its restore command; `restore` takes that restore ID, or the document ID when Trash holds one copy. A duplicate starts its own history and has no status. [Projects](PROJECTS.md#commands) describes each command.
 
@@ -184,7 +185,7 @@ One comment can cover several places. Give the first block as usual and add `--a
 npx opendoc comments add my-report report-summary "Use the same figure in all three." --also report-findings --also report-table --also-phrase "12%"
 ```
 
-An `--also-phrase "exact words"` (and an `--also-target <field-id>`, needed only when the words appear in more than one text field) belongs to the `--also` just before it. `list --anchors` shows each place under `targets`, and the comment's own `anchorStatus` is the worst of them. `--also-phrase` is refused while the browser edition's service is running (run `npx opendoc stop` first); with opendoc-desktop open, or with nothing running, it works. While the service runs, `--also` takes whole blocks only.
+An `--also-phrase "exact words"` (and an `--also-target <field-id>`, needed only when the words appear in more than one text field) belongs to the `--also` just before it. `list --anchors` shows each place under `targets`, and the comment's own `anchorStatus` is the worst of them. `--also-phrase` is refused while the browser edition's service is running (run `npx opendoc stop` first); with OpenDoc Desktop open, or with nothing running, it works. While the service runs, `--also` takes whole blocks only.
 
 ## Create themes and templates remotely
 
@@ -238,7 +239,7 @@ A failed command with `--json` prints one object on standard output (the text of
 | `workspace-invalid` | The folder is not an initialized workspace, or its marker, format or edition is not supported. |
 | `installation-invalid` | The workspace's installed OpenDoc is missing or does not match its pin. |
 | `workspace-locked` | Another OpenDoc command holds the workspace, or its lock is unreadable. |
-| `desktop-owns-workspace` | opendoc-desktop has the workspace open and the command needs it closed. |
+| `desktop-owns-workspace` | OpenDoc Desktop has the workspace open and the command needs it closed. |
 | `service-running` | The browser edition's service is running and the command needs it stopped. |
 | `service-unavailable` | The recorded service did not answer. |
 | `owner-shutting-down` | The previous OpenDoc session is still finishing its shutdown. |
@@ -270,15 +271,15 @@ npx opendoc context --json
 ```
 
 - `init [folder] --no-start` creates the workspace and stops there, without starting OpenDoc or a browser; `--no-open` starts OpenDoc without opening a browser. Without a folder, `init` asks for one at a terminal and refuses when input is not interactive.
-- `status` reports who has the workspace open: `{ "running": true, "mode": "service", "pid": 1234, "origin": "http://127.0.0.1:4310" }` for the browser edition, `{ "running": true, "mode": "desktop", "pid": 1234 }` for opendoc-desktop, and `{ "running": false, "mode": null }` when nothing does.
-- `stop` stops the service that `opendoc start` began. It refuses for opendoc-desktop (`desktop-owns-workspace`: close the app instead), and reports that nothing is running when that is so.
+- `status` reports who has the workspace open: `{ "running": true, "mode": "service", "pid": 1234, "origin": "http://127.0.0.1:4310" }` for the browser edition, `{ "running": true, "mode": "desktop", "pid": 1234 }` for OpenDoc Desktop, and `{ "running": false, "mode": null }` when nothing does.
+- `stop` stops the service that `opendoc start` began. It refuses for OpenDoc Desktop (`desktop-owns-workspace`: close the app instead), and reports that nothing is running when that is so.
 - `context` prints what the app last recorded in `.opendoc/current.json`: the open document, the selection, unsaved text edits and pending comments, with `stale: true` when nothing has the workspace open or the document has moved on since. The plain-text form names only the document, the active block and the first selection's quote; `--json` prints the whole record, including every place of a multi-place selection in `selections`. It fails with `not-found` before the app has written a record.
 
-### While opendoc-desktop or the browser service has the workspace open
+### While OpenDoc Desktop or the browser service has the workspace open
 
 Commands that only read, or that write the workspace's own files (`create`, `documents`, `media edit`, `tags`, `check` and the like), work in every state: the app's file watcher picks the changes up. These behave differently depending on who has the workspace open:
 
-| Command | Nothing running (and Headless) | Browser service running | opendoc-desktop open |
+| Command | Nothing running (and Headless) | Browser service running | OpenDoc Desktop open |
 | --- | --- | --- | --- |
 | `comments add` | Renders the saved source and writes the comment | Posts to the service, which checks its live preview; `--also-phrase` is refused | Works directly, as with nothing running; the app refreshes its window |
 | `export` | Renders fresh and writes `output/` | Exports the service's ready preview | Works directly with its own render |
@@ -287,16 +288,16 @@ Commands that only read, or that write the workspace's own files (`create`, `doc
 | `packs install` | Installs | Refuses: stop OpenDoc first | Refuses: use Import in the app, or close it |
 | `update` (one that would install) | Installs | Refuses until the service is stopped | Refuses: update the app instead |
 | `update --check` | Reports the available versions | Reports them | Reports them; in a workspace the app manages (see Update) it says so instead |
-| `start` | Starts the service | Reuses the running service | Refuses: the workspace is open in opendoc-desktop |
-| `stop` | Reports that nothing is running | Stops the service | Refuses: close opendoc-desktop |
+| `start` | Starts the service | Reuses the running service | Refuses: the workspace is open in OpenDoc Desktop |
+| `stop` | Reports that nothing is running | Stops the service | Refuses: close OpenDoc Desktop |
 | `status` | `running: false` | `mode: "service"` | `mode: "desktop"` |
 | `review --export` | Works | Works | Works |
 
-Every refusal that names opendoc-desktop ends with the way out of a stale record: if opendoc-desktop is not running, delete `.opendoc/desktop.json` and try again. A record whose process is gone, or is not opendoc-desktop, is ignored on its own.
+Every refusal that names OpenDoc Desktop ends with the way out of a stale record: if OpenDoc Desktop is not running, delete `.opendoc/desktop.json` and try again. A record whose process is gone, or is not OpenDoc Desktop, is ignored on its own.
 
 ### Read-only workspaces
 
-opendoc-desktop opens a workspace read-only when a newer version of OpenDoc made it, when you declined its upgrade, or after you restored a backup. In a workspace that the app manages, the command line follows the same rule for a workspace on a newer patch or minor version than the app. A command that writes then fails with code `workspace-read-only` and a message that says why, for example:
+OpenDoc Desktop opens a workspace read-only when a newer version of OpenDoc made it, when you declined its upgrade, or after you restored a backup. In a workspace that the app manages, the command line follows the same rule for a workspace on a newer patch or minor version than the app. A command that writes then fails with code `workspace-read-only` and a message that says why, for example:
 
 ```json
 { "ok": false, "error": "This workspace was upgraded by OpenDoc 0.7. Update the app to edit it.", "code": "workspace-read-only" }
@@ -304,7 +305,7 @@ opendoc-desktop opens a workspace read-only when a newer version of OpenDoc made
 
 Commands that read, render or export keep working: every `list`, `inspect`, `show`, `find`, `trash` and `block` subcommand, `check`, `review`, `export` and `export history`, `templates check|preview`, `themes check|preview`, `media check`, `packs export` and `packs inspect`, `create --list`, `update --check`, `context`, `status`, `stop`, `start` and `help`. Every other command, such as `create`, `comments add`, `history restore` and `packs install`, is refused, and so is any command added later until someone decides it is safe. For the reasons `declined-upgrade` and `restored-backup`, only the open app holds the workspace read-only: once it quits, the commands write again.
 
-A workspace made by an older minor version than the app is the app's to upgrade. Commands that open it stop with "This workspace was made with OpenDoc <old> and this app has <new>. Open this workspace in opendoc-desktop to upgrade it." (code `failed`, exit status 1). `--version` still answers.
+A workspace made by an older minor version than the app is the app's to upgrade. Commands that open it stop with "This workspace was made with OpenDoc <old> and this app has <new>. Open this workspace in OpenDoc Desktop to upgrade it." (code `failed`, exit status 1). `--version` still answers.
 
 ### Every command
 
@@ -321,11 +322,12 @@ A workspace made by an older minor version than the app is the app's to upgrade.
 | `projects delete <project-id>` | Delete an empty project. |
 | `documents list` | List every document: title, path, project, type, tags, status, language and when it last changed. Reads the saved files and does not render. |
 | `documents show <id>` | Show one document's metadata, the source files it is built from, and its media. |
+| `documents search <text>` | Find the documents and presentations whose words contain a text; `--project <id>` for one project. |
 | `documents rename <id> <title...>` | Change the name OpenDoc shows for a document. |
 | `documents duplicate <id>` | Copy a document into a new one with its own history. |
 | `documents delete <id>` | Move a document to Trash and print its restore command. |
 | `documents trash` | List deleted documents, most recent first. |
-| `documents restore <restore-id>` | Restore a document from Trash. |
+| `documents restore <restore-id>` | Restore a document from Trash; `--project <id\|none>` and `--new-id` when it cannot go back as it was. |
 | `templates list` | List templates. |
 | `templates inspect <id>` | Show a template's descriptor, paths and guide. |
 | `templates check <id>` | Render a template's preview and report issues. |
@@ -390,7 +392,7 @@ A workspace made by an older minor version than the app is the app's to upgrade.
 | `update` | Check for, or explicitly install, a compatible OpenDoc version. |
 | `context` | Show what the OpenDoc app has selected. Normal OpenDoc only. |
 | `status` | Show whether OpenDoc is running for this workspace. Normal OpenDoc only. |
-| `stop` | Stop the OpenDoc service started with opendoc start; it does not stop opendoc-desktop. Normal OpenDoc only. |
+| `stop` | Stop the OpenDoc service started with opendoc start; it does not stop OpenDoc Desktop. Normal OpenDoc only. |
 
 ## Update
 

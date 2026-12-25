@@ -58,7 +58,7 @@ export function contentSecurityPolicy({ scriptHashes = [] } = {}) {
 }
 
 /** The policy for the app's own pages (workspace picker, crash screen). */
-export const shellContentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; worker-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+export const shellContentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; worker-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 export function isShellUrl(value) {
   const url = parseUrl(value);
@@ -69,6 +69,9 @@ export function isWebLink(value) {
   const url = parseUrl(value);
   return Boolean(url && webSchemes.has(url.protocol));
 }
+
+/** Chromium's viewer loads itself into a frame of the window that shows a PDF; for a local file that is a navigation. */
+export const isPdfViewerFrame = (value, isMainFrame) => !isMainFrame && String(value).startsWith('chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/');
 
 /**
  * A navigation a page starts inside a window (the main process's own loadURL never comes here): `allow` for the
@@ -114,11 +117,16 @@ export function requestAllowed(value, origins) {
   const url = parseUrl(value);
   if (!url) return false;
   if (['data:', 'blob:', 'devtools:', 'chrome-extension:'].includes(url.protocol)) return true;
+  // The scripts and styles of Chromium's own PDF viewer, which come with the app. Without them its window stays blank.
+  if (url.protocol === 'chrome:') return url.host === 'resources';
   if (url.protocol === `${shellScheme}:`) return url.host === shellHost || origins.includes(originOf(value));
   return false;
 }
 
-/** Permissions the app grants: copying text to the clipboard from a button the user clicked. Nothing else. */
+/**
+ * Permissions the app grants: copying text to the clipboard from a button the user clicked, and filling the screen, which
+ * presenting a presentation does. Nothing else. (session-policy.mjs grants them to the workspace's own address only.)
+ */
 export function permissionAllowed(permission) {
-  return permission === 'clipboard-sanitized-write';
+  return permission === 'clipboard-sanitized-write' || permission === 'fullscreen';
 }

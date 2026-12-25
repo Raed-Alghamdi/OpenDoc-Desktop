@@ -12,7 +12,7 @@ export const apps = [
       markers: { files: ['settings.json', 'settings.local.json', '.claude.json', '.credentials.json', 'CLAUDE.md', 'history.jsonl'], folders: ['projects', 'plugins', 'commands', 'agents', 'skills', 'todos', 'shell-snapshots'] },
     },
   },
-  { id: 'codex', name: 'Codex', command: 'codex', kind: 'plugin', configVariable: 'CODEX_HOME', defaultConfigFolder: ['.codex'], website: 'developers.openai.com/codex' },
+  { id: 'codex', name: 'Codex', command: 'codex', kind: 'plugin', configVariable: 'CODEX_HOME', defaultConfigFolder: ['.codex'], website: 'openai.com/codex' },
   // Antigravity has no variable for its folder; `agy` follows HOME.
   { id: 'antigravity', name: 'Antigravity', command: 'agy', kind: 'plugin', configVariable: null, defaultConfigFolder: ['.gemini'], website: 'antigravity.google' },
   { id: 'cursor', name: 'Cursor', command: 'cursor-agent', kind: 'skill-files', configVariable: null, defaultConfigFolder: ['.cursor'], skillFolder: ['.cursor', 'skills', 'opendoc'], website: 'cursor.com' },
@@ -23,7 +23,7 @@ export const appIds = apps.map(app => app.id);
 export const appById = id => apps.find(app => app.id === id) ?? null;
 
 /** The shell variables the module reads from the user's login shell. */
-export const loginVariables = ['PATH', ...apps.map(app => app.configVariable).filter(Boolean)];
+export const loginVariables = ['PATH', 'TERMINAL', ...apps.map(app => app.configVariable).filter(Boolean)];
 
 // What the integration files must contain; the copy step refuses a source that lacks any of them (a packaging step that drops
 // dot folders would otherwise install a marketplace that cannot be read).

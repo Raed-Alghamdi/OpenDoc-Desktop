@@ -147,86 +147,6 @@
           "#cecece",
           "#eeeeee"
         ]
-      },
-      "shell-accent": {
-        "role": "primary",
-        "displayName": "Shell Blue",
-        "canonical": "oklch(50% 0.164 259)",
-        "dark": "#6ea0ee",
-        "tonalRamp": [
-          "#001d53",
-          "#003481",
-          "#0c4fae",
-          "#2e6ecf",
-          "#4d8df1",
-          "#7baffe",
-          "#b1d0ff",
-          "#e6effe"
-        ]
-      },
-      "shell-wash": {
-        "role": "neutral",
-        "displayName": "Shell Wash",
-        "canonical": "oklch(97% 0.003 265)",
-        "dark": "#15181c",
-        "tonalRamp": [
-          "#212223",
-          "#3a3a3c",
-          "#545557",
-          "#717173",
-          "#8e8f91",
-          "#adaeb0",
-          "#cdced0",
-          "#edeef0"
-        ]
-      },
-      "shell-ink": {
-        "role": "neutral",
-        "displayName": "Shell Ink",
-        "canonical": "oklch(23% 0.007 258)",
-        "dark": "#e8eaed",
-        "tonalRamp": [
-          "#202225",
-          "#383b3e",
-          "#535559",
-          "#6f7275",
-          "#8d8f93",
-          "#abaeb2",
-          "#cbced2",
-          "#eceff3"
-        ]
-      },
-      "shell-paper": {
-        "role": "neutral",
-        "displayName": "Shell Paper",
-        "canonical": "oklch(100% 0.000 90)",
-        "dark": "#1d2026",
-        "tonalRamp": [
-          "#222222",
-          "#3a3a3a",
-          "#555555",
-          "#717171",
-          "#8f8f8f",
-          "#aeaeae",
-          "#cecece",
-          "#eeeeee"
-        ]
-      },
-      "shell-danger": {
-        "role": "tertiary",
-        "displayName": "Shell Red",
-        "canonical": "oklch(47% 0.161 24)",
-        "dark": "#ff8d90",
-        "tonalRamp": [
-          "#480005",
-          "#73000e",
-          "#9b1d23",
-          "#bd4040",
-          "#e0605c",
-          "#fe857e",
-          "#ffbab4",
-          "#fee9e7"
-        ]
       }
     },
     "typographyMeta": {
@@ -260,27 +180,7 @@
       },
       "mono": {
         "displayName": "Mono",
-        "purpose": "Paths, commands and pack file names in both surfaces."
-      },
-      "shell-title": {
-        "displayName": "Shell Title",
-        "purpose": "The one h1 of each shell page."
-      },
-      "shell-body": {
-        "displayName": "Shell Body",
-        "purpose": "Shell page copy and buttons."
-      },
-      "shell-eyebrow": {
-        "displayName": "Shell Eyebrow",
-        "purpose": "Uppercase section headings on shell pages."
-      },
-      "shell-hint": {
-        "displayName": "Shell Hint",
-        "purpose": "Notes under shell rows and results."
-      },
-      "shell-mono": {
-        "displayName": "Shell Mono",
-        "purpose": "Paths and commands on shell pages."
+        "purpose": "Paths, commands and pack file names, in the workspace and the app's windows."
       }
     },
     "shadows": [
@@ -344,7 +244,7 @@
       {
         "name": "shell-spin",
         "value": "0.8s linear infinite",
-        "purpose": "The shell page checking spinner; stops under reduced motion."
+        "purpose": "The checking and upgrading spinner of the app's windows; stops under reduced motion."
       }
     ],
     "breakpoints": [
@@ -444,37 +344,29 @@
       "css": ".ds-dialog{width:490px;max-width:100%;padding:36px;border:1px solid #dedede;border-radius:12px;background:#fff;color:#262626;box-shadow:0 4px 12px #0000000d,0 16px 40px #0000001f;font-family:\"OpenDoc UI\",system-ui,sans-serif}.ds-dialog h2{margin:0;font-size:16px;line-height:22px;font-weight:500;letter-spacing:-.01em}.ds-dialog p{margin:17px 0 0;font-size:14px;line-height:1.65;color:#666}.ds-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:30px}.ds-d-btn{min-height:32px;padding:6px 10px;border:1px solid #dedede;border-radius:6px;background:#fff;color:#262626;font:500 13px/18px inherit;cursor:pointer}.ds-d-primary{background:#2777c1;border-color:#2777c1;color:#fff}.ds-d-btn:focus-visible{outline:2px solid #2777c1;outline-offset:3px}"
     },
     {
-      "name": "Shell Card with Button",
+      "name": "Settings Row with Switch",
       "kind": "custom",
-      "refersTo": "shell-card",
-      "description": "A shell page: one white card on a pale wash with a bold title, muted lede and 8px-corner buttons.",
-      "html": "<div class=\"ds-shell\"><main class=\"ds-shell-card\"><h1>Choose a workspace</h1><p class=\"ds-lede\">A workspace is a folder that holds your documents, themes and templates.</p><div class=\"ds-shell-actions\"><button class=\"ds-shell-btn ds-shell-primary\">Open existing workspace&hellip;</button><button class=\"ds-shell-btn\">Create new workspace&hellip;</button></div></main></div>",
-      "css": ".ds-shell{padding:24px;background:#f4f5f7;font:15px/1.5 system-ui,-apple-system,\"Segoe UI\",sans-serif;color:#1c1e21}.ds-shell-card{width:min(640px,100%);padding:32px;border:1px solid #d9dde3;border-radius:12px;background:#fff}.ds-shell-card h1{margin:0 0 4px;font-size:22px;line-height:1.25}.ds-lede{margin:0 0 20px;color:#5d6470}.ds-shell-actions{display:flex;flex-wrap:wrap;gap:10px}.ds-shell-btn{font:inherit;padding:8px 14px;border:1px solid #d9dde3;border-radius:8px;background:#fff;color:#1c1e21;cursor:pointer}.ds-shell-btn:hover{border-color:#1f5fbf}.ds-shell-btn:focus-visible{outline:2px solid #1f5fbf;outline-offset:2px}.ds-shell-primary{background:#1f5fbf;border-color:#1f5fbf;color:#fff}"
-    },
-    {
-      "name": "Shell List Row",
-      "kind": "custom",
-      "refersTo": "shell-list-row",
-      "description": "Row in the AI apps list: bold name, outlined badge and a muted chevron, wash on hover.",
-      "html": "<ul class=\"ds-shell-list\"><li><button class=\"ds-shell-row\"><span class=\"ds-n\">Claude Code</span><span class=\"ds-b\">Installed</span><span class=\"ds-c\">&rsaquo;</span></button></li></ul>",
-      "css": ".ds-shell-list{list-style:none;margin:0;padding:0;border:1px solid #d9dde3;border-radius:8px;font:15px/1.5 system-ui,-apple-system,\"Segoe UI\",sans-serif;color:#1c1e21}.ds-shell-row{display:flex;width:100%;align-items:center;gap:8px;padding:12px 14px;border:0;border-radius:8px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}.ds-shell-row:hover{background:#f4f5f7}.ds-shell-row:focus-visible{outline:2px solid #1f5fbf;outline-offset:-2px}.ds-n{font-weight:600}.ds-b{font-size:12px;padding:1px 8px;border:1px solid #d9dde3;border-radius:999px;color:#5d6470}.ds-c{margin-left:auto;color:#5d6470;font-size:20px;line-height:1}"
+      "refersTo": "field",
+      "description": "A row of the app's own windows: label and description on the left, a switch on the right, in a bordered group.",
+      "html": "<div class=\"ds-rows\"><div class=\"ds-row\"><div><span class=\"ds-label\">Notifications</span><span class=\"ds-desc\">Tell me when a new document arrives.</span></div><input type=\"checkbox\" role=\"switch\" class=\"ds-switch\" checked aria-label=\"Notifications\"></div></div>",
+      "css": ".ds-rows{border:1px solid #dedede;border-radius:8px;background:#fff;font:13px/20px \"OpenDoc UI\",sans-serif;color:#262626}.ds-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:10px 14px}.ds-label{display:block;font-weight:500}.ds-desc{display:block;color:#666;font-size:12px;line-height:16px}.ds-switch{appearance:none;position:relative;width:32px;height:18px;margin:0;border:1px solid #2777c1;border-radius:999px;background:#2777c1}.ds-switch::before{content:\"\";position:absolute;top:2px;left:16px;width:12px;height:12px;border-radius:50%;background:#fff}.ds-switch:focus-visible{outline:2px solid #2777c1;outline-offset:3px}"
     }
   ],
   "narrative": {
     "northStar": "The Quiet Desk",
-    "overview": "**Creative North Star: \"The Quiet Desk\"**\n\nThe desk is a neutral work surface that holds the paper and keeps still around it. The workspace UI is crisp, editorial and restrained: a page-first look set in Geist at 13px, on soft gray chrome with one blue accent, compact 32px controls and hairline borders. Library pages and the reader put the document forward, and the interface steps back. Documents (PDF pages) keep their own colors and never follow the app appearance.\n\nLight, dark and increased contrast are all first-class. The shell pages (chooser, upgrade, crash, backups and AI apps windows) are a plainer, larger set of single cards on a pale wash, set in the system font. They are described below in their own `shell-` tokens, as they are today.",
+    "overview": "**Creative North Star: \"The Quiet Desk\"**\n\nThe desk is a neutral work surface that holds the paper and keeps still around it. The workspace UI is crisp, editorial and restrained: a page-first look set in Geist at 13px, on soft gray chrome with one blue accent, compact 32px controls and hairline borders. Library pages and the reader put the document forward, and the interface steps back. Documents (PDF pages) keep their own colors and never follow the app appearance.\n\nLight, dark and increased contrast are all first-class. The app's own windows are the same desk with less on it: a title, a sentence, and bordered groups of rows on the page background.",
     "keyCharacteristics": [
       "The workspace UI is grayscale chrome with one blue accent, so that a document's own colors stand out.",
       "13px body and control text, 32px controls (40px on touch screens), 6px control corners.",
       "Light, dark and system appearance everywhere, with a stronger increased-contrast mode in the workspace UI.",
       "English and Arabic side by side: Geist for Latin, Noto Naskh Arabic for Arabic letters, `dir=\"auto\"` on user text, logical properties, and a layout that is never mirrored.",
-      "Shell pages are styled separately today: system fonts, a 15px base size, one white card on a pale wash.",
+      "The app's own windows use the same tokens, faces and sizes, and follow the same choice of light or dark.",
       "The brand is black and white: the wordmark and the app icon (a dark page with a folded corner and the wordmark's O) use ink `#21211F` and white only. The blue is an interface color, not a brand color."
     ],
     "rules": [
       {
         "name": "The One Blue Rule",
-        "body": "A screen has one blue. In the workspace UI it is Document Blue (`#2777c1`), with Deep Ink Blue (`#1d5b93`) as its text shade; the shell pages use Shell Blue (`#1f5fbf`). Do not mix them on one screen, and do not add a second accent.",
+        "body": "A screen has one blue: Document Blue (`#2777c1`), with Deep Ink Blue (`#1d5b93`) as its text shade. Do not add a second accent.",
         "section": "colors"
       },
       {
@@ -484,7 +376,7 @@
       },
       {
         "name": "The Words Carry Errors Rule",
-        "body": "In the workspace UI, a failure or a notice is stated in plain words on a gray surface with a gray border. Color may support it but is never the only signal. (The shell pages currently show errors as Shell Red text.)",
+        "body": "A failure or a notice is stated in plain words on a gray surface with a gray border. Color may support it but is never the only signal. In the app's windows a notice also has an icon.",
         "section": "colors"
       },
       {
@@ -499,27 +391,26 @@
       },
       {
         "name": "The Float Only Rule",
-        "body": "Shadows belong to things that float above the page. Content on the page, rows, cards and the shell pages stay flat and use a hairline border instead.",
+        "body": "Shadows belong to things that float above the page. Content on the page, rows and cards stay flat and use a hairline border instead.",
         "section": "elevation"
       }
     ],
     "dos": [
-      "**Do** choose the surface first. A screen inside the workspace window uses the workspace tokens (`src/app/colors.css`, `src/app/ui/ui.css`); a new desktop dialog or page uses the shell tokens (`desktop/src/renderer/shell.css`). Never mix the two palettes on one screen.",
+      "**Do** use the pieces above for a new window of the app, and the workspace's own components inside the workspace. Change a color, size or face in `src/app`, then copy it with `desktop/scripts/shell-look.mjs`; never give a window a value of its own.",
       "**Do** size workspace controls from `--control-hit-size` (32px, 40px on touch) rather than a fixed height.",
       "**Do** use the semantic color roles by name (`--surface`, `--line`, `--accent-ink`) and let light, dark and increased contrast follow. Check any new screen in light and dark.",
       "**Do** use `accent-ink` (`#1d5b93`) for blue text on gray surfaces, and the plain accent (`#2777c1`) for fills and focus.",
       "**Do** keep user text and mixed Arabic and English intact: `dir=\"auto\"`, `bdi`, logical properties, and no mirroring of the chrome.",
       "**Do** keep shadows to floating things: popups, dialogs, tooltips, notifications and document paper.",
       "**Do** give every dialog a title and a description, and keep long paths and names wrapping (`overflow-wrap: anywhere`).",
-      "**Do** keep a visible focus ring on every control and honor `prefers-reduced-motion`.",
-      "**Do** let new shell work move toward the workspace tokens where it can. OpenDoc Desktop follows OpenDoc's existing look, and the shell pages' own values are today's state, not a second target."
+      "**Do** keep a visible focus ring on every control and honor `prefers-reduced-motion`."
     ],
     "donts": [
       "**Don't** add a second accent color or tint chrome with a document's colors; PDF pages, theme swatches and media keep their own colors in both appearances.",
-      "**Don't** use uppercase micro-labels, decorative badges or floating arrow ornaments in the workspace UI. (The shell pages currently use small uppercase section headings; new shell work should move away from them.)",
+      "**Don't** use uppercase micro-labels, decorative badges or floating arrow ornaments in the workspace UI.",
       "**Don't** signal an error with color alone. State it in words; in the workspace UI use the gray error or notice surface.",
       "**Don't** fade a disabled primary button to a pale blue; use the neutral disabled fill.",
-      "**Don't** put app-wide settings such as appearance into a document's actions menu; they live in the sidebar footer and the Skills and appearance menu.",
+      "**Don't** put app-wide settings such as appearance into a document's actions menu; they live in the sidebar footer and the Skills, shortcuts and appearance menu.",
       "**Don't** override menu type, spacing or surfaces in domain styles; use the shared `ui-menu-*` and `ui-select-*` styles and the `--menu-*` tokens.",
       "**Don't** apply global CSS zoom or a transform to the app to change density.",
       "**Don't** treat the black-and-white icon as a place for color: do not recolor the sheet or the O, add a gradient, or outline the O."

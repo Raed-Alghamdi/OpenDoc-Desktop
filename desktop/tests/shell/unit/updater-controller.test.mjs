@@ -10,6 +10,7 @@ import { dayMilliseconds } from '../../../src/main/updater/schedule.mjs';
 import { FakeUpdater, downloadedUpdate, scratch } from '../support/updater.mjs';
 
 const settle = () => new Promise(accept => setImmediate(accept));
+const waitFor = async check => { for (let turn = 0; turn < 500 && !check(); turn++) await new Promise(accept => setTimeout(accept, 10)); assert.ok(check()); };
 
 /**
  * @param options.type package-type file to write ('deb' ...), or 'appimage' (an APPIMAGE variable), 'managed', 'mac' (platform)
@@ -17,7 +18,7 @@ const settle = () => new Promise(accept => setImmediate(accept));
  * @param options.script what the scripted updater does (see FakeUpdater)
  * @param options.answers dialog answers: a number (button index), a function from the dialog options, or a list taken in order
  */
-async function setup({ type = 'deb', config = {}, script = {}, build = 1, version = '0.6.1', answers = 0, packaged = true, allowLoopbackFeed = true } = {}) {
+async function setup({ type = 'deb', config = {}, script = {}, build = 1, version = '0.6.1', answers = 0, packaged = true, allowLoopbackFeed = true, whenNotPresenting } = {}) {
   const folder = await scratch('controller');
   const resources = join(folder, 'resources');
   await mkdir(resources);
@@ -56,6 +57,7 @@ async function setup({ type = 'deb', config = {}, script = {}, build = 1, versio
     onChange: () => { calls.changes++; },
     onAppImageMoved: async path => { calls.moved.push(path); },
     log: line => log.push(line),
+    ...(whenNotPresenting ? { whenNotPresenting } : {}),
   });
   return { controller, config: configFile, log, shown, external, calls, updater, resources };
 }
@@ -406,6 +408,86 @@ test('while the install runs the menu offers no second click, and a second call 
   release();
   await first;
   assert.equal(updater.installs, 1);
+});
+
+// ---------- while a presentation fills the screen ----------
+
+/** whenNotPresenting of a talk that is under way until end() is called. */
+function talk() {
+  let end;
+  const over = new Promise(accept => { end = accept; });
+  return { end, whenNotPresenting: () => over };
+}
+
+const later = async controller => { for (let turn = 0; turn < 5; turn++) await settle(); return controller; };
+
+test('a background check asks only when the presentation is over, and then the default is the button that does nothing', async () => {
+  const offers = [
+    [{ script: { check: downloadedUpdate() } }, 'Later'],
+    [{ type: 'mac', script: { preflight: { ok: false, reason: 'translocated', message: 'Move it.' }, check: downloadedUpdate() } }, 'Not Now'],
+  ];
+  for (const [options, button] of offers) {
+    const stage = talk();
+    const { controller, shown, updater } = await setup({ ...options, answers: 1, whenNotPresenting: stage.whenNotPresenting });
+    await controller.start();
+    await waitFor(() => updater.checks === 1);
+    await later(controller);
+    assert.deepEqual(shown, [], 'nothing over the slides');
+    // The daily check finds the same build meanwhile: still one question.
+    const daily = controller.check({ manual: false });
+    await new Promise(accept => setTimeout(accept, 100));
+    assert.deepEqual(shown, []);
+    stage.end();
+    await daily;
+    assert.equal(shown.length, 1);
+    assert.equal(shown[0].buttons[shown[0].defaultId], button);
+    assert.equal(updater.installs, 0);
+  }
+});
+
+test('a click in the menu does not wait for the presentation, and the question that waited is then dropped', async () => {
+  for (const click of ['checkNow', 'restartToUpdate']) {
+    const stage = talk();
+    const { controller, shown, updater } = await setup({ script: { check: downloadedUpdate(), install: { outcome: 'cancelled' } }, answers: 1, whenNotPresenting: stage.whenNotPresenting });
+    await controller.start();
+    await waitFor(() => controller.ready);
+    assert.deepEqual(shown, []);
+    await controller[click]();
+    assert.equal(shown.length, 1);
+    if (click === 'checkNow') assert.equal(shown[0].buttons[shown[0].defaultId], 'Restart to Update', 'asked for: as before');
+    else assert.equal(updater.installs, 1);
+    stage.end();
+    await later(controller);
+    assert.equal(shown.length, 1, `not asked again after ${click}`);
+  }
+});
+
+test('a check in Settings that joins a background one does not put the question over a presentation', async () => {
+  const stage = talk();
+  let found;
+  const check = new Promise(accept => { found = accept; });
+  const { controller, shown, updater } = await setup({ script: { check }, answers: 1, whenNotPresenting: stage.whenNotPresenting });
+  await controller.start(); // the check at launch, which is still going
+  await waitFor(() => updater.checks === 1);
+  const settings = controller.check({ manual: true, quiet: true }); // Settings shows the result in its own row
+  found(downloadedUpdate());
+  await settings;
+  await later(controller);
+  assert.deepEqual(shown, [], 'nothing over the slides');
+  stage.end();
+  await waitFor(() => shown.length === 1);
+  assert.equal(shown[0].buttons[shown[0].defaultId], 'Later');
+});
+
+test('a question that waited is not asked once the switch went off', async () => {
+  const stage = talk();
+  const { controller, shown } = await setup({ script: { check: downloadedUpdate() }, whenNotPresenting: stage.whenNotPresenting });
+  await controller.start();
+  await waitFor(() => controller.ready);
+  await controller.setAutomatic(false);
+  stage.end();
+  await later(controller);
+  assert.deepEqual(shown, []);
 });
 
 // ---------- macOS ----------
@@ -831,6 +913,25 @@ test('macOS: what the swap helper left behind is put in the log at the next laun
   assert.ok(!quiet.log.some(line => /offers it again/.test(line)));
 });
 
+test('what earlier updates left beside the app is looked for only right after an update, and a failure there stops nothing', async () => {
+  const start = async (config, removeLeftovers) => {
+    const made = await setup({ type: 'mac', build: 2, config, script: { check: { isUpdateAvailable: false } } });
+    made.controller.removeLeftovers = removeLeftovers;
+    await made.controller.start();
+    await made.controller.idle();
+    return made;
+  };
+  let asked = 0;
+  const updated = await start({ lastRun: { version: '0.6.1', build: 1 } }, async () => { asked += 1; return ['opendoc-desktop.app.old-2422']; });
+  assert.equal(asked, 1);
+  assert.ok(updated.log.some(line => line === 'removed what earlier updates left: opendoc-desktop.app.old-2422'));
+  await start({ lastRun: { version: '0.6.1', build: 2 } }, async () => { asked += 1; return []; });
+  assert.equal(asked, 1, 'not at every start: macOS may ask before an app looks into a folder such as Downloads');
+  const failing = await start({ lastRun: { version: '0.6.1', build: 1 } }, async () => { throw new Error('no'); });
+  assert.ok(failing.log.includes('a background step failed: no'), failing.log.join('\n'));
+  assert.ok(failing.log.some(line => /nothing newer is left/.test(line)), 'the check for updates went on');
+});
+
 test('AppImage: a swap that returns false without an error (electron-updater\'s own install already ran) is not a failure: nothing is recorded or shown', async () => {
   const { controller, config, log, shown } = await setup({ type: 'appimage', script: { check: downloadedUpdate(), installAtQuit: () => false } });
   await controller.start();
@@ -856,4 +957,47 @@ test('the real AppImage class: install() ignored because quitAndInstallCalled is
   updater.on('error', error => errors.push(error));
   assert.equal(updater.installAtQuit(), false);
   assert.deepEqual(errors, []);
+});
+
+test('the Settings window’s check: the result comes back and no dialog opens, and the time is kept', async () => {
+  const none = await setup();
+  await none.controller.refresh();
+  await none.controller.idle();
+  assert.equal((await none.controller.check({ manual: true, quiet: true })).status, 'up-to-date');
+  await none.controller.idle();
+  assert.equal(none.shown.length, 0);
+  assert.ok((await none.config.read()).lastUpdateCheck);
+  none.controller.stop();
+
+  const found = await setup({ script: { check: downloadedUpdate() }, config: { checkForUpdates: false } });
+  await found.controller.refresh();
+  assert.equal((await found.controller.check({ manual: true, quiet: true })).status, 'downloaded');
+  await found.controller.idle();
+  assert.equal(found.shown.length, 0, 'the row offers the restart, so no box asks for it');
+  assert.deepEqual([found.controller.settingsState.ready, found.controller.settingsState.downloading], [{ label: '0.6.1, build 2', restart: true, atQuit: false }, null]);
+
+  const blocked = await setup({ script: { check: downloadedUpdate(), preflight: { ok: false, message: 'Not here.' } } });
+  await blocked.controller.refresh();
+  await blocked.controller.idle();
+  await blocked.controller.check({ manual: true, quiet: true });
+  assert.deepEqual(blocked.controller.settingsState.available, { label: '0.6.1, build 2', reason: 'Not here.' });
+  assert.equal(blocked.controller.openAvailable(), true);
+  assert.match(blocked.external.at(-1), /releases\/tag\/desktop-v0\.6\.1-2$/);
+  blocked.controller.stop();
+});
+
+test('a check that fails writes no time, and a refused update address is the Settings window’s answer too', async () => {
+  const broken = await setup({ script: { check: new Error('offline') } });
+  await broken.controller.refresh();
+  await broken.controller.idle();
+  const result = await broken.controller.check({ manual: true, quiet: true });
+  await broken.controller.idle();
+  assert.deepEqual([result.status, result.error.message, broken.shown.length, (await broken.config.read()).lastUpdateCheck], ['error', 'offline', 0, undefined]);
+  broken.controller.stop();
+
+  const refused = await setup({ config: { updateFeed: 'http://example.com/feed' } });
+  await refused.controller.refresh();
+  assert.equal((await refused.controller.check({ manual: true, quiet: true })).status, 'error');
+  assert.equal(refused.shown.length, 0);
+  refused.controller.stop();
 });

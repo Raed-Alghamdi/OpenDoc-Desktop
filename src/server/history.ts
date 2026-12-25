@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, rm, stat } from 'node:fs/promises';
-import { relative, resolve, sep } from 'node:path';
+import { dirname, relative, resolve, sep } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { atomicWrite, withLocalLock } from './files';
 import { Conflict } from './comments';
@@ -77,6 +77,16 @@ const sameFiles = (a: Record<string, HistoryFileEntry>, b: Record<string, Histor
 };
 
 export class HistoryError extends Error { constructor(message: string, public status = 400) { super(message); } }
+
+/**
+ * Write `name` in a document's history. The document may be deleted or moved to Trash while its version is recorded, and its folder
+ * must not come back then: only the history's own folders are made, and without the document's this fails with ENOENT.
+ */
+async function writeHistory(history: string, name: string, contents: string | Uint8Array) {
+  const file = resolve(history, name);
+  for (const folder of [history, dirname(file)]) await mkdir(folder).catch(error => { if (error.code !== 'EEXIST') throw error; });
+  await atomicWrite(file, contents, { folder: false });
+}
 
 /**
  * Append-only history for one workspace. Every version is its own immutable manifest file,
@@ -229,7 +239,7 @@ export class HistoryStore {
     } catch (error) {
       if (error instanceof HistoryError) throw error;
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
-      await atomicWrite(file, JSON.stringify({ format: historyFormat, retentionDays: this.retentionDays, about: 'OpenDoc version history for this document. Each file in versions/ is one recorded version; blobs/ holds compressed text sources.' }, null, 2) + '\n');
+      await writeHistory(folder, 'history.json', JSON.stringify({ format: historyFormat, retentionDays: this.retentionDays, about: 'OpenDoc version history for this document. Each file in versions/ is one recorded version; blobs/ holds compressed text sources.' }, null, 2) + '\n');
     }
     return folder;
   }
@@ -253,14 +263,13 @@ export class HistoryStore {
         summary: latest ? await this.changeSummary(id, latest, snapshot) : { blocks: 0, ids: [], files: [] },
         ...(extra.restore ? { restore: extra.restore } : {}),
       };
-      await mkdir(resolve(folder, 'blobs'), { recursive: true });
       for (const file of snapshot.text.values()) {
-        const target = resolve(folder, 'blobs', `${file.hash}.gz`);
-        if (await lstat(target).then(info => info.isFile(), () => false)) continue;
-        await atomicWrite(target, gzipSync(Buffer.from(file.content, 'utf8'), { level: 9 }));
+        const blob = `blobs/${file.hash}.gz`;
+        if (await lstat(resolve(folder, blob)).then(info => info.isFile(), () => false)) continue;
+        await writeHistory(folder, blob, gzipSync(Buffer.from(file.content, 'utf8'), { level: 9 }));
       }
       // Blobs land before their manifest, so a listed version never points at a missing local file.
-      await atomicWrite(resolve(folder, 'versions', `${record.id}.json`), JSON.stringify(record, null, 2) + '\n');
+      await writeHistory(folder, `versions/${record.id}.json`, JSON.stringify(record, null, 2) + '\n');
       await this.pruneLocked(id);
       return { version: record, latest: record };
     });
@@ -291,15 +300,19 @@ export class HistoryStore {
 
   async prune(id: string) { return this.lock(id, () => this.pruneLocked(id)); }
 
-  /** Remove versions older than the retention period, always keeping the latest one, then unreferenced blobs. */
+  /**
+   * Remove versions that a newer one replaced longer ago than the retention period, then unreferenced blobs. Until it is
+   * replaced a version is what the document says, so its own age does not count: the wording that the first change in
+   * months replaces is the one worth going back to. The latest version always stays.
+   */
   private async pruneLocked(id: string) {
     const { folder, records, damaged } = await this.manifests(id);
     const cutoff = this.now() - this.retentionDays * 86_400_000;
-    const latest = records.at(-1);
     const kept = new Set<string>();
     let removed = 0;
-    for (const item of records) {
-      if (item !== latest && Date.parse(item.record.at) < cutoff) {
+    for (const [index, item] of records.entries()) {
+      const newer = records[index + 1];
+      if (newer && Date.parse(newer.record.at) < cutoff) {
         for (const name of item.names) await rm(resolve(folder, name), { force: true });
         removed++;
       } else for (const file of Object.values(item.record.files)) kept.add(file.hash);

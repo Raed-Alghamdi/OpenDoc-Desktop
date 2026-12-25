@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { TemplateItem, TemplatePreview as Preview } from '../shared/templates';
+import { canFillByHand, type TemplateItem, type TemplatePreview as Preview } from '../shared/templates';
 import { pageUnit, type DocumentFormat } from '../shared/types';
 import { api } from './api';
 import { catalogPreview } from './catalogPreview';
@@ -8,6 +8,7 @@ import { Button, Dialog, Input } from './ui';
 import { Icon } from './ui/Icon';
 import type { CreatePreset } from './CreateDocumentDialog';
 import { GuideDialog } from './GuideDialog';
+import { dataNote, picturesNote, type FillPreset } from './FillTemplateDialog';
 import { PreviewPlaceholder } from './PreviewPlaceholder';
 import { PackCardCheck, PackHeadingButtons, PackImportHost, PackSelectionBar } from './PackDialogs';
 import { tagText, type TagState, type TagTarget } from './Tags';
@@ -66,10 +67,12 @@ const sortOptions: SortOption[] = [{ value: 'title', label: 'Name A–Z' }, { va
 /** Types in vocabulary order; templates without one follow. */
 const typeRank = (type?: string) => { const index = standardTypes.findIndex(item => item.id === type); return index < 0 ? standardTypes.length : index; };
 
-export function TemplatesBrowser({ selection, generation, format = 'all', connected = true, tags, onEditTags, onCreate }: {
+export function TemplatesBrowser({ selection, generation, format = 'all', connected = true, tags, onEditTags, onCreate, onFill }: {
   selection: string; generation: number; format?: 'all' | DocumentFormat; connected?: boolean;
   /** Opens the shared creation handoff with this template chosen. */
   onCreate?: (preset: CreatePreset) => void;
+  /** Makes a document from this template to fill in by hand; absent where nothing can be written. */
+  onFill?: (preset: FillPreset) => void;
   /** Optional workspace tags, filtered here and edited through the shared Details editor. */
   tags?: TagState; onEditTags?: (target: TagTarget) => void;
 }) {
@@ -154,9 +157,20 @@ export function TemplatesBrowser({ selection, generation, format = 'all', connec
             <h2>{presentation ? 'The deck structure' : 'The page structure'}</h2>
             <p className="template-format">{item.descriptor.format}</p>
             <ul>{item.descriptor.structure.map(note => <li key={note}>{note}</li>)}</ul>
-            <Button className="primary" onClick={() => onCreate?.({ template: { id: item.id, name: item.descriptor.name, format: item.descriptor.documentFormat ?? 'document' } })}>
-              Use this template
+            <Button className="primary" data-starts-change onClick={() => onCreate?.({ template: { id: item.id, name: item.descriptor.name, format: item.descriptor.documentFormat ?? 'document' } })}>
+              Use with your agent
             </Button>
+            {onFill && item.hand && canFillByHand(item.hand) && <>
+              <Button className="template-fill" disabled={!connected} focusableWhenDisabled onClick={() => onFill({ template: { id: item.id, name: item.descriptor.name, format: item.descriptor.documentFormat ?? 'document' }, hand: item.hand! })}>
+                Fill it in yourself…
+              </Button>
+              {!connected && <p className="template-hand-note">Connection lost. You can fill it in when OpenDoc is back.</p>}
+              {item.hand.data && <p className="template-hand-note">{dataNote}</p>}
+              {item.hand.picturePlaces && <p className="template-hand-note">{picturesNote}</p>}
+            </>}
+            {onFill && item.hand && !canFillByHand(item.hand) && <p className="template-hand-note">{item.hand.pictures
+              ? 'This layout needs pictures placed by your agent, so it cannot be filled in by hand.'
+              : 'Its dates and amounts are sample values that only your agent can replace, so it cannot be filled in by hand.'}</p>}
             <GuideDialog key={item.id} kind="template" id={item.id} name={item.descriptor.name} generation={generation} />
             {/* Only details that are set are listed; with none, one line says so beside the way to add them. */}
             {tagging && <section className="tag-details template-tags"><h2>Details</h2>
@@ -175,7 +189,7 @@ export function TemplatesBrowser({ selection, generation, format = 'all', connec
         <div className="pack-heading-actions">
         <PackHeadingButtons kind="template" count={items.length} connected={connected} />
         <Dialog.Root open={custom} onOpenChange={open => { setCustom(open); if (open) { setCopied(false); setCopyError(''); } }}>
-          <Dialog.Trigger render={<Button />}><Icon name="plus" size={17} />Create template</Dialog.Trigger>
+          <Dialog.Trigger render={<Button data-starts-change />}><Icon name="plus" size={17} />Create template</Dialog.Trigger>
           <Dialog.Portal>
             <Dialog.Backdrop className="ui-dialog-backdrop" />
             <Dialog.Popup className="help-dialog">

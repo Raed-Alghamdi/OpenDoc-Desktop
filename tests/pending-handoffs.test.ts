@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { belongsHere, briefExcerpt, filteredHandoffs, handoffLifetime, parseHandoffs, readyLifetime, reconcileHandoffs, visibleHandoffs, type PendingHandoff } from '../src/app/pendingHandoffStore';
+import { belongsHere, briefExcerpt, filteredHandoffs, forgetDocument, ignoreDocument, handoffLifetime, markSettled, parseHandoffs, pendingHandoffs, savePendingHandoffs, readyLifetime, reconcileHandoffs, recordHandoff, visibleHandoffs, type HandoffDocument, type PendingHandoff } from '../src/app/pendingHandoffStore';
 
 const start = Date.UTC(2026, 9, 2, 9);
 const workspace = [
@@ -52,12 +52,16 @@ test('a handoff without a project accepts a new document in any project', () => 
   assert.equal(handoffs[0].documentId, 'fresh');
 });
 
-test('waiting handoffs expire after a day, ready ones soon after they arrive, and deleted results drop', () => {
+test('waiting handoffs expire after a day, finished ones soon after the agent is done, and deleted results drop', () => {
   const stale = reconcileHandoffs([handoff()], workspace, start + handoffLifetime);
   assert.deepEqual(stale.handoffs, []);
-  const ready = handoff({ documentId: 'q2-report', resolvedAt: start + 1000 });
+  const ready = handoff({ documentId: 'q2-report', resolvedAt: start, settledAt: start + 1000 });
   assert.equal(reconcileHandoffs([ready], workspace, start + readyLifetime).handoffs.length, 1);
   assert.deepEqual(reconcileHandoffs([ready], workspace, start + 1000 + readyLifetime).handoffs, []);
+  // An agent that writes for longer than a finished card stays keeps its card.
+  const writing = handoff({ documentId: 'q2-report', resolvedAt: start + 1000 });
+  assert.equal(reconcileHandoffs([writing], workspace, start + 10 * readyLifetime).handoffs.length, 1);
+  assert.deepEqual(reconcileHandoffs([writing], workspace, start + 1000 + handoffLifetime).handoffs, []);
   assert.deepEqual(reconcileHandoffs([ready], workspace.filter(item => item.id !== 'q2-report'), start + 2000).handoffs, []);
 });
 
@@ -104,4 +108,55 @@ test('stored handoffs are validated and brief excerpts stay short', () => {
   assert.equal(briefExcerpt('  one two\nthree  '), 'one two three');
   assert.equal(briefExcerpt('a b c d e', 3), 'a b c…');
   assert.equal(briefExcerpt(''), '');
+});
+
+test('a card says who it was sent to and keeps that through storage; cards from an older version still load', () => {
+  const sent = handoff({ sentTo: 'codex', sentAt: start + 5 });
+  assert.deepEqual(parseHandoffs(JSON.stringify([sent, handoff({ id: 'old' })])), [sent, handoff({ id: 'old' })]);
+});
+
+test('a finished document turns its own card once, and the card keeps that through storage', () => {
+  const ids = new Set(['report', 'deck', ...workspace.map(item => item.id)]);
+  const elsewhere = handoff({ id: 'elsewhere', documentId: 'report', knownIds: ['someone-else'] });
+  savePendingHandoffs([handoff({ documentId: 'report' }), handoff({ id: 'other', documentId: 'deck' }), handoff({ id: 'waiting' }), elsewhere]);
+  assert.deepEqual(markSettled(['report'], ids, start + 5).map(item => [item.id, item.settledAt]), [['a', start + 5]]);
+  assert.deepEqual(markSettled(['report'], ids, start + 9), [], 'announced once');
+  assert.deepEqual(markSettled([], ids), []);
+  assert.deepEqual(parseHandoffs(JSON.stringify(pendingHandoffs())).map(item => [item.id, item.settledAt]).sort(), [['a', start + 5], ['elsewhere', undefined], ['other', undefined], ['waiting', undefined]]);
+  savePendingHandoffs([]);
+});
+
+test('a new document with the ID of a deleted one answers a card that waits; one brought back does not', () => {
+  const card: PendingHandoff = { id: 'h', copiedAt: 0, format: 'document', brief: '', prompt: '', knownIds: ['welcome', 'document'] };
+  const listed = (...documents: HandoffDocument[]) => {
+    const { handoffs, resolved } = reconcileHandoffs(pendingHandoffs(), documents, 1);
+    savePendingHandoffs(handoffs);
+    assert.equal(handoffs.length, 1, 'The card stays.');
+    return resolved.map(item => item.documentId);
+  };
+  const welcome = { id: 'welcome', made: 1 }, first = { id: 'document', made: 5 }, second = { id: 'document', made: 9 };
+  savePendingHandoffs([card]);
+  forgetDocument(first);
+  // Another tab may not have caught up yet: the list goes to and fro, and the deleted one is never the answer.
+  for (const list of [[welcome, first], [welcome], [welcome, first]]) assert.deepEqual(listed(...list), []);
+  recordHandoff({ ...card, prompt: 'copied again' });
+  assert.deepEqual(listed(welcome, second), ['document']);
+  savePendingHandoffs([card]);
+  forgetDocument(first);
+  listed(welcome);
+  ignoreDocument('document'); // Undo, or restored from Trash later: also when its files were put into a new folder.
+  assert.deepEqual(listed(welcome, first), []);
+  assert.deepEqual(listed(welcome, second), []);
+  // Where the time is not known, the ID stays known.
+  savePendingHandoffs([card]);
+  forgetDocument({ id: 'document' });
+  assert.deepEqual(listed(welcome, { id: 'document' }), []);
+  savePendingHandoffs([]);
+});
+
+test('a card still belongs to a workspace whose documents were all deleted since', () => {
+  savePendingHandoffs([{ id: 'h', copiedAt: 0, format: 'document', brief: '', prompt: '', knownIds: ['document'] }]);
+  forgetDocument({ id: 'document', made: 5 });
+  assert.deepEqual(reconcileHandoffs(pendingHandoffs(), [{ id: 'report', made: 9 }], 1).resolved.map(item => item.documentId), ['report']);
+  savePendingHandoffs([]);
 });

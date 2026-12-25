@@ -1,24 +1,36 @@
 import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from 'react-dom';
 import { Menu } from '@base-ui/react/menu';
 import { LoadBoundary, lazyView } from "./LoadBoundary";
 import { Popover } from '@base-ui/react/popover';
 import { PdfPage } from "./Pdf";
+import { useFind } from "./FindBar";
+import { usePresent } from "./PresentMode";
 import { useReaderPreview } from "./useReaderPreview";
 import { useTextEditing } from "./useTextEditing";
+import { replaceableRange, useFillIn } from "./fillIn";
+import { documentKey, keptInMemory, noteDocument } from "./documentKey";
+import { FillInLine } from "./FillInLine";
 import { CommentDock } from "./CommentDock";
 import { DeletedComments } from "./DeletedComments";
+import { changeCommentStatus } from "./commentStatus";
 import { ReaderPanel } from "./ReaderPanel";
 import { closePanel, isShowing, loadPanelPreference, panelFromPreference, savePanelPreference, selectTab, showPanel, togglePanel, type PanelState, type PanelTarget } from "./readerPanelState";
 import { saveBarStatus, saveBarVisible } from "./saveBar";
 import { unionBox, useAnchoredPanel } from "./anchoredPanel";
 import { applyCommentsPrompt } from "./agentPrompts";
+import { recordRound } from "./commentRounds";
+import { desktopBridge } from './desktopBridge';
 import { api, ApiError, failureMessage } from "./api";
 import { ExportMenu } from "./ExportMenu";
 import { getBlock, documentFormat, documentName, type Comment, type CommentTarget, type DocumentState } from "../shared/types";
 import { PageNumberInput } from "./PageNumberInput";
+import { useWheelZoom, zoomItems } from "./readerZoom";
+import { readerScrolled, readerSent, useReaderPlace } from "./readerPlace";
+import { FixWithAgent } from "./FixWithAgent";
 import { commentDraftKey, componentCommentDraftKey, multiCommentDraftKey, commentDrafts, type CommentDrafts } from "./commentDrafts";
 import { commentBlockIds, commentPlaces, selectionsByPlace } from "./commentPlaces";
-import type { DocumentSelection, TextAnchor } from "../shared/selection";
+import type { DocumentSelection, TextAnchor, TextMisfit } from "../shared/selection";
 import { anchorForSelection, commentTargets, getTextTarget, resolveCommentAnchor, selectionReason } from "../shared/anchors";
 import { textLang, type Language } from "../shared/language";
 import { canCorrectComponent, correctionUnavailableReason, selectedTextTarget } from "./componentCorrection";
@@ -27,7 +39,9 @@ import { addsToSelection, carryRange, isPhrase, phraseFromText, savedPhrase, typ
 import { missingGlyphs, pageList } from "./missingGlyphs";
 import { pageSlices, type PageSlice } from "./pageSlices";
 import { useMarquee, type MarqueeHit } from "./useMarquee";
-import { sessionForDocument, sourceIdentity } from './editSession';
+import { draftConflict, sessionForDocument, sourceIdentity } from './editSession';
+import { CopyWording } from './CopyWording';
+import { DiscardQuestion } from './DiscardQuestion';
 import { readOpenEditor, recoverEditor, type EditorBaseline, type OpenEditorRecord } from './editorRecovery';
 import "./selection.css";
 import "./reader-toolbar.css";
@@ -49,7 +63,7 @@ const historyLoading = <section className="history-panel" aria-busy="true"><div 
 /** The most places one comment can cover (the service's limit). */
 const maxPlaces = 200;
 type CorrectionDraft = { selection: DocumentSelection; text: string; linked: number; baseline?: EditorBaseline };
-const openEditors = new Map<string, OpenEditorRecord>();
+const openEditors = keptInMemory<OpenEditorRecord>('opendoc:open-editor:');
 /** Narrow screens show the side panel, editor, and comment composer as bottom sheets, one at a time. */
 const sheetQuery = '(max-width: 620px)';
 function sheetLayoutNow() {
@@ -91,10 +105,13 @@ export function Reader({
   const [responseState, setResponseState] = useState<DocumentState | null>(null);
   const state = responseState && responseState.revision > incomingState.revision ? responseState : incomingState;
   const { id } = state;
+  /** What this page keeps for the document is kept under `key()`; the service is asked by `id`. */
+  const key = () => documentKey(state);
   const presentation = documentFormat(state) === 'presentation';
   const pageLabel = presentation ? 'Slide' : 'Page';
   const formatLabel = presentation ? 'Presentation' : 'Document';
-  const editing = useTextEditing(state, connected, setResponseState);
+  // Its answer can know of the document's new folder before the list does.
+  const editing = useTextEditing(state, connected, next => { noteDocument(next); setResponseState(next); });
   const readerPreview = useReaderPreview(id, editing.preview ?? { artifact: state.artifact });
   const { pdf, artifact, error: pdfError } = readerPreview;
   const [selection, setSelection] = useState<DocumentSelection | null>(null);
@@ -107,6 +124,7 @@ export function Reader({
   const selectionPhrase = useRef(false);
   const [editor, setEditor] = useState<CorrectionDraft | null>(null);
   const [editError, setEditError] = useState('');
+  const [discarding, setDiscarding] = useState(false);
   const editPending = editing.saving;
   const undoPending = editing.undoing;
   const editField = useRef<HTMLTextAreaElement>(null);
@@ -120,7 +138,7 @@ export function Reader({
   const bars = useRef<HTMLDivElement>(null);
   const composingText = useRef(false);
   const componentTrigger = useRef<HTMLElement | null>(null);
-  const readingPosition = useRef<{ blockId: string; offset: number } | null>(null);
+  const readingPosition = useRef<{ blockId: string; top: number; width: number } | null>(null);
   const previousPreview = useRef({ hash: artifact?.hash, revision: state.revision });
   const sheetLayout = useSyncExternalStore(subscribeSheetLayout, sheetLayoutNow, () => false);
   // The side panel reopens on its last tab, except as a bottom sheet over a newly opened document.
@@ -132,7 +150,7 @@ export function Reader({
   const [navigation, setNavigation] = useState(false);
   const [navigationMode, setNavigationMode] = useState("pages");
   const [comments, setComments] = useState<Comment[]>([]);
-  const [drafts, setDrafts] = useState<CommentDrafts>(() => commentDrafts.read(id));
+  const [drafts, setDrafts] = useState<CommentDrafts>(() => commentDrafts.read(key()));
   const selectedPhrase = isPhrase(selection, getTextTarget(artifact, selection?.targetId));
   // Phrase drafts stay with their phrase; component drafts follow edited wording; several components share one draft.
   const firstDraftKey = selectedPhrase ? commentDraftKey(selection) : componentCommentDraftKey(selection);
@@ -141,8 +159,8 @@ export function Reader({
   const draft = draftKey && Object.hasOwn(drafts, draftKey) ? drafts[draftKey] : drafts[legacyDraftKey] ?? "";
   function setDraft(value: string) {
     if (draftKey) {
-      if (legacyDraftKey) commentDrafts.set(id, legacyDraftKey, '');
-      setDrafts(commentDrafts.set(id, draftKey, value));
+      if (legacyDraftKey) commentDrafts.set(key(), legacyDraftKey, '');
+      setDrafts(commentDrafts.set(key(), draftKey, value));
     }
   }
   const [zoom, setZoom] = useState("fit");
@@ -165,8 +183,9 @@ export function Reader({
   const commentAbort = useRef<AbortController | null>(null);
   const pages = artifact?.pages ?? [];
   const outline = artifact?.outline ?? [];
-  const issues = artifact?.issues ?? [];
-  const glyphs = missingGlyphs(issues);
+  const glyphs = missingGlyphs(artifact?.issues ?? []);
+  // Only a draft has errors. The notes beside them are about the same text then, in words for agents: `misfit` says it instead.
+  const issues = artifact?.issues?.some(issue => issue.severity === 'error') ? [] : artifact?.issues ?? [];
   const contents = navigationMode === "contents" && outline.length > 0;
   const selectedBlock = getBlock(artifact, selected);
   const editorTarget = editing.target(editor?.selection.targetId);
@@ -180,6 +199,9 @@ export function Reader({
     zoom === "fit"
       ? Math.max(120, Math.min(availableWidth - pageGutter * 2, 920))
       : 595.28 * Number(zoom);
+  useWheelZoom(scroll, width / (pages[0]?.width ?? 595.28), setZoom);
+  // "Fit width" follows the room there is; a chosen size follows only the choice.
+  useReaderPlace(scroll, zoom === "fit" ? width : zoom);
   const safePage = Math.min(page, pages.length || 1);
   const pageWidth = (index: number) => zoom === "fit" ? width : (pages[index]?.width ?? 595.28) * Number(zoom);
   const widestPage = zoom === "fit" ? width : Math.max(...pages.map((item) => item.width), 595.28) * Number(zoom);
@@ -202,7 +224,7 @@ export function Reader({
     if (!editor && !composing) return;
     const dismiss = (event: PointerEvent) => {
       const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest('.text-edit-panel, .reader-bars, .reader-panel, .component-target, .comment-marker, [aria-controls="reader-panel"]') || mutationPending.current || editPending || editError) return;
+      if (target?.closest('.text-edit-panel, .reader-bars, .reader-panel, .find-bar, .present, .present-confirm, .discard-question, .ui-dialog-backdrop, .component-target, .comment-marker, [aria-controls="reader-panel"]') || mutationPending.current || editPending || editError) return;
       setEditor(null); forgetOpenEditor();
       clearSelection();
     };
@@ -270,11 +292,9 @@ export function Reader({
     const anchor = readingPosition.current;
     if (anchor) {
       const frame = requestAnimationFrame(() => {
-        const fragmentPage = pages.findIndex(item => item.fragments.some(fragment => fragment.id === anchor.blockId));
-        const container = scroll.current;
-        const sheet = container?.querySelector<HTMLElement>(`[data-sheet="${fragmentPage + 1}"] .pdf-page`);
-        const fragment = pages[fragmentPage]?.fragments.find(item => item.id === anchor.blockId);
-        if (container && sheet && fragment) container.scrollTop += sheet.getBoundingClientRect().top + fragment.y * pageWidth(fragmentPage) / pages[fragmentPage].width - container.getBoundingClientRect().top - anchor.offset;
+        const now = blockPosition(anchor.blockId);
+        // By what the block moved: what was scrolled since stays, and useReaderPlace kept the place through another size.
+        if (now && Math.abs(now.width - anchor.width) < 1) scroll.current!.scrollTop += now.top - anchor.top;
         readingPosition.current = null;
       });
       return () => cancelAnimationFrame(frame);
@@ -285,12 +305,13 @@ export function Reader({
     if (restoredEditor.current || !artifact || state.status !== 'ready') return;
     restoredEditor.current = true;
     try {
-      const value = readOpenEditor(openEditors.get(id) ?? JSON.parse(sessionStorage.getItem(`opendoc:open-editor:${id}`) ?? 'null'));
+      const value = readOpenEditor(openEditors.get(key()) ?? JSON.parse(sessionStorage.getItem(`opendoc:open-editor:${key()}`) ?? 'null'));
       const target = editing.target(value?.targetId);
       const recovery = value && reconcileEditor(value);
       if (target && recovery) {
         const next = { blockId: target.blockId, targetId: target.id, start: 0, end: target.text.length, quote: target.text, page: target.lines[0]?.page ?? 1, revision: state.revision, renderHash: artifact.hash };
         holdSelection(next);
+        editorCaret.current = { start: recovery.record.text.length, end: recovery.record.text.length }; // typing goes on, not in front
         setEditor({ selection: next, text: recovery.record.text, baseline: recovery.record.baseline, linked: Math.max(1, ...target.runs.map(run => run.source?.linkedOccurrences ?? 1)) });
         rememberOpenEditor(target.id, recovery.record.text, recovery.record.baseline);
         setEditError(recovery.error ?? (recovery.stage ? editing.change(target.id, recovery.record.text) : undefined) ?? '');
@@ -322,10 +343,15 @@ export function Reader({
     observer.observe(scroll.current);
     return () => observer.disconnect();
   }, []);
+  /** The last selection did not reach the workspace, after a second try. While disconnected the banner says enough. */
+  const [contextMissed, setContextMissed] = useState(false);
   useEffect(() => {
-    const timer = setTimeout(() => {
-      void api("/api/context", {
+    let current = true;
+    let retry: ReturnType<typeof setTimeout>;
+    const send = () =>
+      api("/api/context", {
         method: "POST",
+        signal: AbortSignal.timeout(8_000),
         body: JSON.stringify({
           documentId: id,
           blockId: selected,
@@ -336,13 +362,19 @@ export function Reader({
           pendingEdits: editing.count,
           draftPreview: !!editing.preview,
         }),
-      }).catch(() => {});
+      }).then(() => { if (current) setContextMissed(false); });
+    const timer = setTimeout(() => {
+      void send().catch(() => {
+        if (!current) return;
+        retry = setTimeout(() => void send().catch(() => { if (current) setContextMissed(true); }), 1_000);
+      });
     }, 150);
-    return () => clearTimeout(timer);
-  }, [id, selection, additional, safePage, artifact?.hash, !!editor, editing.count, !!editing.preview]);
+    return () => { current = false; clearTimeout(timer); clearTimeout(retry); };
+  }, [id, selection, additional, safePage, artifact?.hash, !!editor, editing.count, !!editing.preview, connected]);
   const goPage = useCallback(
     (number: number) => {
       const next = Math.max(1, Math.min(number, pages.length || 1));
+      if (scroll.current) readerSent(scroll.current);
       scroll.current
         ?.querySelector(`[data-sheet="${next}"]`)
         ?.scrollIntoView({ block: "start" });
@@ -376,12 +408,17 @@ export function Reader({
     window.addEventListener("keydown", listener);
     return () => window.removeEventListener("keydown", listener);
   }, [goPage, safePage, selection, !!editor, composing, editPending, ready, editError]);
+  // The strip of thumbnails follows the page being read; a long document would otherwise leave it on its first pages.
+  useEffect(() => {
+    document.querySelector('#reader-navigation .page-thumb.active')?.scrollIntoView({ block: "nearest" });
+  }, [safePage, contents, navigation, pdf]);
   function onScroll() {
     if (scrollFrame.current !== null) return;
     scrollFrame.current = requestAnimationFrame(() => {
       scrollFrame.current = null;
       const container = scroll.current;
       if (!container) return;
+      readerScrolled(container);
       const top = container.getBoundingClientRect().top + 20;
       const elements = container.querySelectorAll<HTMLElement>("[data-sheet]");
       // At small zoom levels the last page cannot reach the top of the viewport.
@@ -513,12 +550,12 @@ export function Reader({
   }
   function rememberOpenEditor(targetId: string, text: string, baseline?: EditorBaseline) {
     const value = { targetId, text, baseline };
-    openEditors.set(id, value);
-    try { sessionStorage.setItem(`opendoc:open-editor:${id}`, JSON.stringify(value)); } catch { /* The in-memory editor stays available. */ }
+    openEditors.set(key(), value);
+    try { sessionStorage.setItem(`opendoc:open-editor:${key()}`, JSON.stringify(value)); } catch { /* The in-memory editor stays available. */ }
   }
   function forgetOpenEditor() {
-    openEditors.delete(id);
-    try { sessionStorage.removeItem(`opendoc:open-editor:${id}`); } catch { /* Storage may be unavailable. */ }
+    openEditors.delete(key());
+    try { sessionStorage.removeItem(`opendoc:open-editor:${key()}`); } catch { /* Storage may be unavailable. */ }
   }
   function selectComponent(next: DocumentSelection) {
     if (mutationPending.current || editPending || editError) return;
@@ -574,12 +611,18 @@ export function Reader({
     setEditor(null); forgetOpenEditor();
     returnFocus.current = 'edit';
   }
-  function rememberReadingPosition(blockId: string) {
+  /** How far down the document a block stands, and how wide its page is drawn. */
+  function blockPosition(blockId: string) {
     const container = scroll.current;
     const index = pages.findIndex(item => item.fragments.some(fragment => fragment.id === blockId));
-    const sheet = container?.querySelector<HTMLElement>(`[data-sheet="${index + 1}"] .pdf-page`);
+    const sheet = container?.querySelector(`[data-sheet="${index + 1}"] .pdf-page`)?.getBoundingClientRect();
     const fragment = pages[index]?.fragments.find(item => item.id === blockId);
-    if (container && sheet && fragment) readingPosition.current = { blockId, offset: sheet.getBoundingClientRect().top + fragment.y * pageWidth(index) / pages[index].width - container.getBoundingClientRect().top };
+    if (!container || !sheet || !fragment) return null;
+    return { width: sheet.width, top: container.scrollTop + sheet.top - container.getBoundingClientRect().top + fragment.y * sheet.width / pages[index].width };
+  }
+  function rememberReadingPosition(blockId: string) {
+    const position = blockPosition(blockId);
+    if (position) readingPosition.current = { blockId, ...position };
   }
   async function saveAll() {
     if (editError || mutationPending.current || composingText.current) return;
@@ -605,11 +648,26 @@ export function Reader({
     if (editor && target) { setEditor({ ...editor, text: target.text }); rememberOpenEditor(target.id, target.text, editor.baseline); }
   }
   function discardChanges() {
+    setDiscarding(false);
     editing.discard(); setEditor(null); forgetOpenEditor(); setEditError(''); clearSelection();
   }
+  /** Nothing brings them back, so several are asked about first. */
+  function askDiscard() {
+    if (editing.count > 1) setDiscarding(true); else discardChanges();
+  }
+  /** Back on Discard, or on the pages once that has gone: asked for those, the dialog would give the keyboard to the first text in them. */
+  function afterDiscard() {
+    if (editing.count) return true;
+    queueMicrotask(() => scroll.current?.focus({ preventScroll: true }));
+    return false;
+  }
+  // Saved or gone meanwhile: there is nothing left to ask.
+  useEffect(() => { if (editPending || !editing.count) setDiscarding(false); }, [editPending, editing.count]);
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+      // Nothing happens to the draft behind the question that is about it.
+      if (discarding) { if (/^[szy]$/i.test(event.key)) event.preventDefault(); return; }
       if (event.key.toLowerCase() === 's') { event.preventDefault(); void saveAll(); return; }
       if ((event.target as HTMLElement)?.closest('input,textarea,[contenteditable=true],#reader-panel') || composing) return;
       if (event.key.toLowerCase() === 'z') { event.preventDefault(); if (event.shiftKey) redoChange(); else undoChange(); }
@@ -617,7 +675,7 @@ export function Reader({
     };
     document.addEventListener('keydown', shortcut);
     return () => document.removeEventListener('keydown', shortcut);
-  }, [editing.session, editing.saving, editing.count, editing.stale, connected, editError, editor, composing, state.manualEdit]);
+  }, [editing.session, editing.saving, editing.count, editing.stale, connected, editError, editor, composing, state.manualEdit, discarding]);
   function scrollToBlock(block: string, preferredPage?: number, y?: number) {
     const found = preferredPage && pages[preferredPage - 1]?.fragments.some(fragment => fragment.id === block)
       ? preferredPage - 1 : pages.findIndex((item) => item.fragments.some((fragment) => fragment.id === block));
@@ -643,9 +701,13 @@ export function Reader({
     const next = place ? resolveCommentAnchor(artifact, place).selection : commentPlaces(artifact, comment).find(item => item.selection)?.selection;
     if (!next || editPending || editError) return;
     setEditor(null); forgetOpenEditor();
+    setCommentEditor(null);
+    goToText(next);
+  }
+  /** Bring a place into view, select it and give it the keyboard. */
+  function goToText(next: DocumentSelection) {
     const target = getTextTarget(artifact, next.targetId);
     chooseSelection(next);
-    setCommentEditor(null);
     // A phrase can sit lower in a long paragraph; bring its own line into view.
     const line = isPhrase(next, target) ? target!.lines.find(item => item.page === next.page && item.end > next.start! && item.start < next.end!) : undefined;
     scrollToBlock(next.blockId, next.page, line?.y);
@@ -655,6 +717,14 @@ export function Reader({
       const selector = target ? `[data-text-target="${CSS.escape(target.id)}"]` : `[data-block-id="${CSS.escape(next.blockId)}"]`;
       sheet?.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
     });
+  }
+  /** The text that keeps a draft from being saved, in the pages on screen. */
+  function showMisfit({ page, blockId, targetId }: TextMisfit) {
+    if (editPending || editError) return;
+    const target = getTextTarget(artifact, targetId);
+    if (!target && !getBlock(artifact, blockId)) { goPage(page); return; }
+    setEditor(null); forgetOpenEditor();
+    goToText(target ? { blockId: target.blockId, targetId: target.id, start: 0, end: target.text.length, quote: target.text, page: target.lines[0]?.page ?? page } : { blockId: blockId!, page });
   }
   function skipToDocument() {
     const sheet = scroll.current?.querySelector(`[data-sheet="${safePage}"]`);
@@ -694,8 +764,8 @@ export function Reader({
           }),
         }),
       );
-      commentDrafts.clearSubmitted(id, legacyDraftKey, draft);
-      setDrafts(commentDrafts.clearSubmitted(id, draftKey, draft));
+      commentDrafts.clearSubmitted(key(), legacyDraftKey, draft);
+      setDrafts(commentDrafts.clearSubmitted(key(), draftKey, draft));
       clearSelection();
       componentTrigger.current?.focus();
     } catch (e) {
@@ -717,7 +787,8 @@ export function Reader({
         method: action === 'delete' ? 'DELETE' : 'PATCH',
         body: JSON.stringify(action === 'delete' ? { version: comment.version } : { text: commentEditor!.text, version: commentEditor!.version }),
       }));
-      setCommentEditor(null);
+      // Another comment being edited keeps its words.
+      setCommentEditor(current => current?.id === comment.id ? null : current);
       // Focus stays in the list: on the edited comment, or on the list's heading after a deletion.
       requestAnimationFrame(() => (document.querySelector<HTMLElement>(`[data-comment-id="${CSS.escape(comment.id)}"] .comment-jump:not(:disabled)`)
         ?? document.getElementById('comment-dock-heading'))?.focus({ preventScroll: true }));
@@ -730,6 +801,16 @@ export function Reader({
       } });
     } catch (error) { notify.error(action === 'edit' ? failureMessage(error, 'Your edit is kept here; save it again once it reconnects.') : (error as Error).message); }
     finally { mutationPending.current = false; setChanging(null); }
+  }
+  async function setCommentStatus(comment: Comment, status: 'open' | 'resolved') {
+    if (mutationPending.current || !connected) return;
+    mutationPending.current = true;
+    setChanging(comment.id);
+    let refocus: (() => void) | undefined;
+    // Drawn at once, list and buttons, so that there is something to move the keyboard to.
+    try { refocus = await changeCommentStatus({ documentId: id, comment, status, show: rows => flushSync(() => setComments(rows)), notify, hold: () => { ++commentRequest.current; commentAbort.current?.abort(); } }); }
+    finally { mutationPending.current = false; flushSync(() => setChanging(null)); }
+    refocus?.();
   }
   const unresolvedComments = useMemo(() => comments.filter((comment) => comment.status === "open"), [comments]);
   // Every place of a comment on several components carries its marker.
@@ -765,6 +846,9 @@ export function Reader({
   const commentsFromPage = useLatest(viewComments);
   const chooseFromPage = useLatest(selectComponent);
   const editTextFromPage = useLatest(editFromPage);
+  // Filling a template in by hand: one click opens the editor with the replaceable words selected.
+  const fillIn = useFillIn(state);
+  const fillFromPage = useLatest((next: DocumentSelection) => editFromPage(next, replaceableRange(getTextTarget(artifact, next.targetId))));
   function showHistoryBlock(ids: string[]) {
     // A section's own ID may not render; derived and nested blocks still locate it.
     const found = ids.flatMap(item => ['', '-heading', '-title', '-lead'].map(suffix => item + suffix)).find(item => getBlock(artifact, item) && pages.some(page => page.fragments.some(fragment => fragment.id === item)))
@@ -786,7 +870,9 @@ export function Reader({
   const placeNames = composerPlaces.map(item => (getBlock(artifact, item.blockId)?.kind ?? 'component').replace(/^./, letter => letter.toUpperCase()));
   const commentTarget = panel.targets.comments;
   const commentFilter = commentTarget.kind === 'block' ? commentTarget.blockId : null;
-  useNotificationClearance([showSelectionBar, showSaveBar, showNotice, panel.open, sheetLayout, !!editor || composing]);
+  const showContextNotice = contextMissed && connected;
+  const { misfit } = editing;
+  useNotificationClearance([showSelectionBar, showSaveBar, showNotice, !!misfit, showContextNotice, panel.open, sheetLayout, !!editor || composing]);
   // Closing the editor or composer brings the bar back; its Edit or Comment button then takes focus again.
   useLayoutEffect(() => {
     if (editor || composing || !returnFocus.current) return;
@@ -802,15 +888,15 @@ export function Reader({
     if (document.activeElement && document.activeElement !== document.body) return;
     (editAction.current ?? (componentTrigger.current?.isConnected ? componentTrigger.current : scroll.current))?.focus({ preventScroll: true });
   }, [showSaveBar]);
+  const find = useFind({ id, artifact, ready: !!pdf, scroll, page: safePage, goPage, phrase: selectedPhrase ? selection?.quote : undefined, selectionActive, format: presentation ? 'presentation' : 'document', language });
+  const present = usePresent({ id, name: documentName(state), presentation, failed: state.status === 'error', saved: state.artifact, unsaved: editing.count > 0, page: safePage, goPage, language });
   const pageControls = <>
     <div className="reader-pagination">
       <IconButton label={`Previous ${pageLabel.toLowerCase()}`} disabled={safePage <= 1} onClick={() => goPage(safePage - 1)}><Icon name="left" size={14} /></IconButton>
       <PageNumberInput label={`${pageLabel} number`} page={safePage} count={pages.length} onNavigate={goPage} />
       <IconButton label={`Next ${pageLabel.toLowerCase()}`} disabled={safePage >= pages.length} onClick={() => goPage(safePage + 1)}><Icon name="right" size={14} /></IconButton>
     </div>
-    <SelectControl label="Zoom" value={zoom} onValueChange={setZoom} items={[
-      { value: 'fit', label: 'Fit width' }, { value: '0.75', label: '75%' }, { value: '1', label: '100%' }, { value: '1.25', label: '125%' }, { value: '1.5', label: '150%' },
-    ]} />
+    <SelectControl label="Zoom" value={zoom} onValueChange={setZoom} items={zoomItems} />
   </>;
   return (
     <div className="reader">
@@ -839,12 +925,13 @@ export function Reader({
           </Popover.Root>
         </div>
         <div className="reader-actions">
+          {present.button}
           <IconButton ref={commentsTrigger} className="reader-panel-toggle reader-comments-toggle" label={unresolvedComments.length ? `Comments, ${unresolvedComments.length} open` : 'Comments'} aria-expanded={isShowing(panel, 'comments')} aria-controls="reader-panel" onClick={() => changePanel(togglePanel(panel, 'comments'))}>
             <Icon name="comment" size={18} />{unresolvedComments.length > 0 && <span className="reader-comments-count" aria-hidden="true">{unresolvedComments.length > 99 ? '99+' : unresolvedComments.length}</span>}
           </IconButton>
           <IconButton ref={historyTrigger} className="reader-panel-toggle" label="Version history" aria-expanded={isShowing(panel, 'history')} aria-controls="reader-panel" onClick={() => changePanel(togglePanel(panel, 'history'))}><Icon name="history" size={18} /></IconButton>
           {appMenu}
-          <ExportMenu state={state} connected={connected} ready={ready && !!pdf && !readerPreview.loading && artifact?.hash === state.artifact?.hash} unsaved={editing.count} saving={editPending || undoPending} correctionError={editError || editing.error || (editStale ? 'Refresh your draft before saving and exporting.' : '')} canSave={!!editing.count && ready && !editPending && !undoPending && !editStale && !editError && !editing.savedId} onSave={saveAll} onShowExports={onShowExports} />
+          <ExportMenu state={state} connected={connected} ready={ready && !!pdf && !readerPreview.loading && artifact?.hash === state.artifact?.hash} unsaved={editing.count} saving={editPending || undoPending} correctionError={editError || editing.error || misfit?.message || (editStale ? 'Refresh your draft before saving and exporting.' : '')} canSave={!!editing.count && ready && !editPending && !undoPending && !editStale && !editError && !editing.savedId} onSave={saveAll} onShowExports={onShowExports} />
           <Menu.Root>
             <Menu.Trigger ref={optionsTrigger} render={<IconButton label={`${formatLabel} options`} />}><Icon name="more" size={18} /></Menu.Trigger>
             <Menu.Portal><Menu.Positioner className="ui-positioner" align="end" sideOffset={8}>
@@ -856,6 +943,7 @@ export function Reader({
           </Menu.Root>
         </div>
       </header>
+      {fillIn.line && <FillInLine onDismiss={() => { fillIn.dismiss(); scroll.current?.focus({ preventScroll: true }); }} />}
       {state.status !== "ready" && (
         <div
           className={
@@ -874,6 +962,7 @@ export function Reader({
               : "Your preview will appear here."}
           </span>
           {state.error && <pre>{state.error}</pre>}
+          {state.status === "error" && state.error && <FixWithAgent key={state.error} id={id} name={documentName(state)} format={documentFormat(state)} error={state.error} connected={connected} />}
         </div>
       )}
 
@@ -946,6 +1035,7 @@ export function Reader({
               style={{ minWidth: widestPage + pageGutter * 2 }}
             >
               <div ref={marqueeElement} className="marquee-box" hidden aria-hidden="true" />
+              {find.marks}
               {pages.map((p, i) => (
                 <section data-sheet={i + 1} key={i} className="sheet">
                   <div className="sheet-label">
@@ -969,7 +1059,7 @@ export function Reader({
                     onToggle={toggleFromPage}
                     onSelect={selectFromPage}
                     onComment={commentsFromPage}
-                    onTextClick={chooseFromPage}
+                    onTextClick={fillIn.active ? fillFromPage : chooseFromPage}
                     onPhraseSelect={chooseFromPage}
                     onTextEdit={editTextFromPage}
                     onNavigate={goPage}
@@ -987,10 +1077,11 @@ export function Reader({
             </div>
           )}
         </div>
+        {find.bar}
         {panel.open && <ReaderPanel tab={panel.tab} commentCount={unresolvedComments.length} sheet={sheetLayout}
           onTabChange={tab => changePanel(selectTab(panel, tab))} onClose={closeReaderPanel}
           comments={<CommentDock pageLabel={pageLabel} heading={commentFilter ? `${(getBlock(artifact, commentFilter)?.kind ?? 'component').replace(/^./, letter => letter.toUpperCase())} comments` : 'All comments'}
-            filtered={!!commentFilter} openCount={unresolvedComments.length} agentPrompt={applyCommentsPrompt({ id, name: documentName(state), format: documentFormat(state) })}
+            filtered={!!commentFilter} openCount={unresolvedComments.length} onHandedOver={() => recordRound(id, unresolvedComments.map(comment => comment.id))} agentPrompt={applyCommentsPrompt({ id, name: documentName(state), format: documentFormat(state) })}
             items={comments.filter(comment => comment.status !== 'deleted' && (!commentFilter || commentBlockIds(comment).includes(commentFilter))).map(comment => {
               const anchor = resolveCommentAnchor(artifact, comment);
               const places = commentTargets(comment).length > 1 ? commentPlaces(artifact, comment).map(place => ({ target: place.target, page: place.selection?.page,
@@ -1002,12 +1093,12 @@ export function Reader({
             onEdit={comment => setCommentEditor({ id: comment.id, text: comment.text, version: comment.version })}
             onEditText={text => setCommentEditor(current => current ? { ...current, text } : null)}
             onSaveEdit={comment => updateSavedComment(comment, 'edit')} onCancelEdit={() => setCommentEditor(null)}
-            onDelete={comment => updateSavedComment(comment, 'delete')} onJump={goToComment}
+            onDelete={comment => updateSavedComment(comment, 'delete')} onStatus={setCommentStatus} onJump={goToComment}
             onShowAll={() => setPanel(current => showPanel(current, 'comments'))} onClose={closeReaderPanel}
             footer={<DeletedComments documentId={id} blockId={commentFilter} connected={connected} refreshKey={comments}
               onRestored={value => { ++commentRequest.current; commentAbort.current?.abort(); setComments(value); notify.success('Comment restored'); }} onError={notify.error} />} />}
           history={<LoadBoundary compact connected={connected}><Suspense fallback={historyLoading}><HistoryPanel key={panel.targets.history.kind === 'block' ? `block:${panel.targets.history.blockId}` : 'document'} documentId={id} target={panel.targets.history} generation={generation} connected={connected} pageLabel={pageLabel}
-            unsaved={editing.count} saving={editPending || undoPending} onSave={saveAll} onDiscard={discardChanges} onJump={showHistoryBlock}
+            unsaved={editing.count} saving={editPending || undoPending} onSave={saveAll} onDiscard={askDiscard} onJump={showHistoryBlock}
             onShowDocument={() => setPanel(current => showPanel(current, 'history'))} onClose={closeReaderPanel} /></Suspense></LoadBoundary>} />}
       </div>
       {(editor || composing) && <section ref={selectionPanel} className="text-edit-panel" id="selection-panel" role="dialog" aria-modal="false" aria-labelledby="correction-title">
@@ -1036,14 +1127,19 @@ export function Reader({
           <div className="text-edit-footer"><Button className="edit-comment" disabled={!selectedBlock || editPending || submitting || !!editError} onClick={openComments}><Icon name="comment" size={14} />Comment</Button><span>Changes stay in your draft</span><Button type="submit" disabled={editPending || !!editError}>Done</Button></div>
         </form>}
       </section>}
+      {present.dialog}
+      <DiscardQuestion open={discarding} count={editing.count} onClose={() => setDiscarding(false)} onDiscard={discardChanges} finalFocus={afterDiscard} />
       <p className="sr-only" role="status">{showSaveBar ? saveBarStatus(saveState) : ''}</p>
       <p className="sr-only" role="status">{selectedCount > 1 ? `${selectedCount} components selected` : selectedCount === 1 ? (selectedPhrase ? 'Phrase selected' : '1 component selected') : ''}</p>
-      {(showSelectionBar || showSaveBar || showNotice) && <div className="reader-bars" ref={bars}>
+      {(showSelectionBar || showSaveBar || showNotice || showContextNotice) && <div className="reader-bars" ref={bars}>
         {showNotice && <div className="edit-session-notice" role="status">
-          <p>{editing.error || (editStale ? 'The document changed. Refresh your draft to keep edits that still match.' : !connected ? 'Offline. Your draft is kept here until you reconnect.' : 'Browser storage is full. Save your draft before reloading or closing this tab.')}</p>
+          <p>{editing.error || (editStale ? (editing.session?.hash !== state.artifact?.hash ? 'The document changed. Refresh your draft to keep edits that still match.' : state.status === 'ready' ? 'The document was rendered again. Refresh your draft to save it.' : 'This draft can’t be saved until the document renders again. Your edits are kept.') : !connected ? 'Offline. Your draft is kept here until you reconnect.' : desktopBridge() ? 'OpenDoc has no room to keep this draft. Save it before closing the window.' : 'Browser storage is full. Save your draft before reloading or closing this tab.')}</p>
           {editing.error && !editStale && <IconButton label="Dismiss editing message" onClick={editing.dismissError}><Icon name="close" size={14} /></IconButton>}
           {editStale && <Button disabled={!ready || editPending} onClick={editing.refresh}>Refresh draft</Button>}
+          {editing.error === draftConflict && editing.session && <CopyWording edits={editing.session.pending} />}
         </div>}
+        {misfit && <div className="edit-session-notice" role="status"><p>{misfit.message}</p><Button disabled={!!editError} onClick={() => showMisfit(misfit)}>Show</Button></div>}
+        {showContextNotice && <div className="edit-session-notice" role="status"><p>Your agent may not see the current selection.</p></div>}
         <div className="reader-bars-row">
           {showSelectionBar && <div className="selection-bar" role="group" aria-label="Selection actions">
             {selectedCount > 1 && <span className="selection-count">{selectedCount} selected</span>}
@@ -1054,7 +1150,7 @@ export function Reader({
           {showSaveBar && <div className="save-bar" role="group" aria-label="Unsaved changes" onFocus={() => { saveBarFocus.current = true; }} onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node)) saveBarFocus.current = false; }}>
             <div className={savedNow ? 'edit-session-status saved' : 'edit-session-status'}><Icon name={savedNow ? 'check' : 'edit'} size={15} /><span>{saveBarStatus(saveState)}</span>{(editing.previewing || readerPreview.loading) && editing.count > 0 && !editPending && <span className="draft-preview-status">Updating preview…</span>}</div>
             <div className="edit-history"><IconButton focusableWhenDisabled label={!editing.savedId && (editing.canUndo || editing.count) ? 'Undo change' : 'Undo saved changes'} disabled={undoDisabled} onClick={undoChange}><Icon name="undo" size={16} /></IconButton><IconButton focusableWhenDisabled label="Redo change" disabled={!editing.canRedo || editPending || undoPending || !!editError} onClick={redoChange}><Icon name="redo" size={16} /></IconButton></div>
-            <Button className="discard-edits" focusableWhenDisabled disabled={editPending || undoPending || !!editing.savedId || (!editing.count && !editing.canRedo && !editError)} onClick={discardChanges}>Discard</Button>
+            <Button className="discard-edits" focusableWhenDisabled disabled={editPending || undoPending || !!editing.savedId || (!editing.count && !editing.canRedo && !editError)} onClick={askDiscard}>Discard</Button>
             <Button className="primary save-edits" focusableWhenDisabled disabled={!editing.count || !ready || editPending || undoPending || editStale || !!editError || !!editing.savedId} onClick={() => void saveAll()}>Save all<kbd aria-hidden="true">{navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'} S</kbd></Button>
           </div>}
         </div>

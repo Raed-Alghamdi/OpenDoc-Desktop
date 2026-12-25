@@ -161,7 +161,7 @@ export async function installPack(root: string, file: string, options: { trust?:
     // The owning service passes `calledByOwner` for Import: it pauses its own watcher around this call. The CLI never does.
     if (!options.calledByOwner && (await packageMetadata()).opendoc?.edition !== 'headless') {
       const owner = await workspaceOwner(root);
-      if (owner.mode === 'desktop') throw new Error(`This workspace is open in opendoc-desktop. Use Import in the app, or close it before installing a pack. ${desktopRecordAdvice}`);
+      if (owner.mode === 'desktop') throw new Error(`This workspace is open in OpenDoc Desktop. Use Import in the app, or close it before installing a pack. ${desktopRecordAdvice}`);
       if (owner.mode === 'service') throw new Error('Stop OpenDoc with Ctrl+C before installing a pack, then restart with npx opendoc start. This keeps partially installed source out of the running catalog.');
     }
     let plan = await planInstall(root, pack);

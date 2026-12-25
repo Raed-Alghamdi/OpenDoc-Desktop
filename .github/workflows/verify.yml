@@ -24,8 +24,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+        # Fork only: a pull request into `next` runs on Ubuntu alone, because GitHub has few Mac machines. The one from `next` into
+        # the default branch, and every other run, has both.
+        os: ${{ fromJSON(github.base_ref == 'next' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
+    # Fork only: every even try asks the other Apple Silicon pool for the Mac leg (desktop/release/machines.mjs).
+    runs-on: ${{ matrix.os == 'macos-latest' && contains(fromJSON('["2","4","6","8","10","12","14","16","18","20","22","24","26","28","30"]'), github.run_attempt) && 'macos-15' || matrix.os }}
     # Fork only: the Apple Silicon runner takes 20 to 27 minutes for these steps, so 25 cancelled about one run in five with no
     # test failing. Ubuntu keeps upstream's 25.
     timeout-minutes: ${{ matrix.os == 'macos-latest' && 40 || 25 }}
@@ -46,6 +49,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Verify source, build, and tests
         shell: bash
+        # Fork only: in upstream-watch.yml's call a command the window lacks is a warning (see tests/window-parity.test.ts).
+        env:
+          OPENDOC_WINDOW_WARNINGS: ${{ inputs.ref != '' && format('{0}/window-warnings.md', runner.temp) || '' }}
         run: |
           if pnpm verify 2>&1 | tee "$RUNNER_TEMP/opendoc-verify.log"; then
             exit 0
@@ -63,6 +69,15 @@ jobs:
           }
           NODE
           exit 1
+      # Fork only: upstream-watch.yml puts these warnings in its report. One machine is enough: both find the same.
+      - if: always() && inputs.ref != '' && matrix.os == 'ubuntu-latest'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: window-warnings
+          path: ${{ runner.temp }}/window-warnings.md
+          if-no-files-found: ignore
+          overwrite: true
       - run: pnpm package:pack --skip-build
       - name: Accept the installed release and updates
         run: |

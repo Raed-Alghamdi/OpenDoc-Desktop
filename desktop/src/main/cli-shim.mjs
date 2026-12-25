@@ -130,20 +130,26 @@ export function shellPath({ shell, mode, env = process.env, timeout = 10_000 }) 
   return new Promise(accept => {
     let output = '';
     let settled = false;
-    const finish = value => { if (!settled) { settled = true; clearTimeout(timer); accept(value); } };
     let child;
-    try {
-      // The markers survive greetings and banners that rc files print.
-      child = spawn(shell, [mode, '-c', `printf '%s%s%s' '${pathStart}' "$PATH" '${pathEnd}'`], { env, stdio: ['ignore', 'pipe', 'ignore'] });
-    } catch { return accept(null); }
-    const timer = setTimeout(() => { child.kill('SIGKILL'); finish(null); }, timeout);
-    child.stdout.on('data', chunk => { output += chunk; });
-    child.once('error', () => finish(null));
-    child.once('close', () => {
+    const finish = value => { if (!settled) { settled = true; clearTimeout(timer); child?.stdout.destroy(); accept(value); } };
+    const answer = () => {
       const start = output.indexOf(pathStart);
       const end = output.indexOf(pathEnd, start);
-      finish(start >= 0 && end > start ? output.slice(start + pathStart.length, end) : null);
-    });
+      return start >= 0 && end > start ? output.slice(start + pathStart.length, end) : null;
+    };
+    try {
+      // The markers survive greetings and banners that rc files print. A session of its own: an interactive shell
+      // would otherwise take over the terminal the app was started from, and stop the app.
+      child = spawn(shell, [mode, '-c', `printf '%s%s%s' '${pathStart}' "$PATH" '${pathEnd}'`], { env, stdio: ['ignore', 'pipe', 'ignore'], detached: true });
+    } catch { return accept(null); }
+    // The whole group, so a program the shell's files started does not stay behind.
+    const timer = setTimeout(() => { try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); } finish(answer()); }, timeout);
+    child.stdout.on('data', chunk => { output += chunk; });
+    child.once('error', () => finish(null));
+    child.once('close', () => finish(answer()));
+    // Something the shell's files left running keeps the output open after the shell has ended: a moment for what is
+    // still on its way, then the answer as it stands.
+    child.once('exit', () => setTimeout(() => finish(answer()), 500));
   });
 }
 

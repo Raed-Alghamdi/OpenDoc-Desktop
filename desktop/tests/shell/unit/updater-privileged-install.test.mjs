@@ -77,43 +77,51 @@ test('the release key is read from the app resources folder when there is one, e
 
 test('the install step of each type', () => {
   const key = releaseKey.publicPem;
-  assert.match(installScript('deb', key), /dpkg -i "\$pkg" \|\| apt-get install -f -y/);
+  const deb = installScript('deb', key);
+  assert.ok(deb.includes('apt-get install -y --reinstall --no-install-recommends --no-remove "$pkg"'));
+  assert.doesNotMatch(deb, /install -f/, 'apt-get -f removes a package whose dependencies it cannot get');
   assert.match(installScript('pacman', key), /pacman -U --noconfirm "\$pkg"/);
   const rpm = installScript('rpm', key);
   for (const part of ['zypper --non-interactive --no-refresh install --allow-unsigned-rpm -f "$pkg"', 'dnf install --nogpgcheck -y "$pkg"', 'yum install --nogpgcheck -y "$pkg"', 'rpm -Uvh --replacepkgs --replacefiles --nodeps "$pkg"']) assert.ok(rpm.includes(part), part);
   assert.doesNotMatch(installScript('pacman', key), /-Sy/, 'never a partial upgrade');
 });
 
-test('a deb is installed with dpkg, after being copied and checked, in one pkexec call', async () => {
+/** The one apt-get call of an install: its options, and the file it was given (the copy root checked). */
+async function aptCall(tools, file) {
+  const [call, ...more] = await tools.calls('apt-get');
+  assert.deepEqual(more, []);
+  assert.deepEqual(call.slice(0, -1), ['install', '-y', '--reinstall', '--no-install-recommends', '--no-remove']);
+  assert.notEqual(call.at(-1), file, 'the copy is installed, not the file in the user cache');
+  assert.match(call.at(-1), /^\/.*update\.deb$/);
+}
+
+test('a deb is installed by apt-get from the file, after being copied and checked, in one pkexec call', async () => {
   const tools = await fakeTools();
   const { file, sha512, signature } = await packageFile();
   const result = await install({ type: 'deb', file, sha512, signature, env: tools.env() });
   assert.equal(result.outcome, 'installed');
   assert.equal((await tools.calls('pkexec')).length, 1);
-  const dpkg = await tools.calls('dpkg');
-  assert.equal(dpkg.length, 1);
-  assert.equal(dpkg[0][0], '-i');
-  assert.notEqual(dpkg[0][1], file, 'the copy is installed, not the file in the user cache');
-  assert.match(dpkg[0][1], /update\.deb$/);
-  assert.deepEqual(await tools.calls('apt-get'), []);
+  await aptCall(tools, file);
+  assert.deepEqual(await tools.calls('dpkg'), []);
 });
 
-test('a failed dpkg falls through to apt-get install -f -y inside the same pkexec call (no second prompt)', async () => {
-  const tools = await fakeTools();
+test('a system without apt-get installs the deb with dpkg', async () => {
+  const tools = await fakeTools(['pkexec', 'dpkg']);
   const { file, sha512, signature } = await packageFile();
-  const result = await install({ type: 'deb', file, sha512, signature, env: tools.env({ FAKE_DPKG_EXIT: '1' }) });
-  assert.equal(result.outcome, 'installed');
-  assert.deepEqual(await tools.calls('apt-get'), [['install', '-f', '-y']]);
-  assert.equal((await tools.calls('pkexec')).length, 1);
+  assert.equal((await install({ type: 'deb', file, sha512, signature, env: tools.env() })).outcome, 'installed');
+  const [dpkg] = await tools.calls('dpkg');
+  assert.equal(dpkg[0], '-i');
+  assert.match(dpkg[1], /update\.deb$/);
 });
 
-test('when dpkg and apt-get both fail the install failed, with what they printed', async () => {
+test('when apt-get fails the install failed, and dpkg is not tried behind its back', async () => {
   const tools = await fakeTools();
   const { file, sha512, signature } = await packageFile();
-  const result = await install({ type: 'deb', file, sha512, signature, env: tools.env({ FAKE_DPKG_EXIT: '1', FAKE_APT_GET_EXIT: '100' }) });
+  const result = await install({ type: 'deb', file, sha512, signature, env: tools.env({ FAKE_APT_GET_EXIT: '100' }) });
   assert.equal(result.outcome, 'failed');
   assert.equal(result.reason, 'install');
   assert.equal(result.code, 100);
+  assert.deepEqual(await tools.calls('dpkg'), []);
 });
 
 test('a file whose checksum is wrong is never installed, even though it was downloaded', async () => {
@@ -328,19 +336,13 @@ test('through the helper: one pkexec call with the helper, the checked copy is i
   const [call, ...more] = await tools.calls('pkexec');
   assert.deepEqual(more, []);
   assert.deepEqual(call, ['--disable-internal-agent', helper, file, sha512Hex(sha512), 'deb', signature]);
-  const [dpkg] = await tools.calls('dpkg');
-  assert.equal(dpkg[0], '-i');
-  assert.notEqual(dpkg[1], file, 'the copy is installed, not the file in the user cache');
-  assert.match(dpkg[1], /update\.deb$/);
+  await aptCall(tools, file);
 });
 
 test('through the helper: the exit codes are the script\'s', async () => {
-  const fall = await viaHelper({ FAKE_DPKG_EXIT: '1' });
-  assert.equal(fall.result.outcome, 'installed');
-  assert.deepEqual(await fall.tools.calls('apt-get'), [['install', '-f', '-y']]);
-  const failed = await viaHelper({ FAKE_DPKG_EXIT: '1', FAKE_APT_GET_EXIT: '100' });
+  const failed = await viaHelper({ FAKE_APT_GET_EXIT: '100' });
   assert.deepEqual([failed.result.outcome, failed.result.reason, failed.result.code], ['failed', 'install', 100]);
-  const missing = await viaHelper({ FAKE_DPKG_EXIT: '127', FAKE_APT_GET_EXIT: '127' });
+  const missing = await viaHelper({ FAKE_APT_GET_EXIT: '127' });
   assert.deepEqual([missing.result.outcome, missing.result.code], ['failed', 1], 'a missing tool is a failure, never "dismissed"');
   for (const code of ['126', '127']) assert.equal((await viaHelper({ FAKE_PKEXEC_EXIT: code })).result.outcome, 'cancelled', code);
 });
@@ -441,7 +443,7 @@ const notSigned = /not signed with the opendoc-desktop release key/;
 test('through the helper: a good signature installs', async () => {
   const run = await runHelper({});
   assert.equal(run.status, 0, run.stderr);
-  assert.equal((await run.tools.calls('dpkg')).length, 1);
+  assert.equal((await run.tools.calls('apt-get')).length, 1);
 });
 
 test('through the helper: a signature of other bytes, or by another key, is refused with 71 and nothing is installed', async () => {

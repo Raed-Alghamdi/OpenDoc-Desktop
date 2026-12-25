@@ -4,7 +4,7 @@
 // tmp/shell-tests, never in the real data folder.
 import { expect, test } from '@playwright/test';
 import { createRequire } from 'node:module';
-import { lstat, mkdir, readFile, readdir, readlink, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { access, lstat, mkdir, readFile, readdir, readlink, realpath, rm, symlink, writeFile, chmod } from 'node:fs/promises';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -98,7 +98,7 @@ test.describe('refusals: nothing is changed, the lock is released, and the picke
       await waitFor(async () => (await asked(app, 'Upgrade this workspace?')).length === 1, { what: 'the question' });
       const [question] = await asked(app, 'Upgrade this workspace?');
       expect(question.buttons).toEqual(['Upgrade', 'Open read-only', 'Cancel']);
-      expect(question.checkboxLabel).toBe('Upgrade my workspaces without asking from now on');
+      expect(question.checkboxLabel).toBe('Upgrade my workspaces without asking from now on (you can change this in Settings)');
       expect(await exists(join(app.dataFolder, 'backups'))).toBe(false);
       await waitFor(() => exists(join(declined, '.opendoc', 'update.lock')).then(found => !found), { what: 'the lock to be released' });
       expect(workspaceWindow(app)).toBeUndefined();
@@ -314,8 +314,8 @@ test.describe.serial('a folder the app opened without a marker is left as it was
 
 const patchMessage = 'This workspace is on OpenDoc 0.6.9, newer than the 0.6.1 in this app. Update the app to edit it.';
 const minorMessage = 'This workspace was upgraded by OpenDoc 0.7. Update the app to edit it.';
-const declinedMessage = 'You chose to open this workspace read-only. It is still on OpenDoc 0.5.0; upgrade it to 0.6.1 to edit it.';
-const restoredMessage = 'This workspace was restored from a backup and is on OpenDoc 0.5.0 again. It stays read-only here; open it again to upgrade it.';
+const declinedMessage = 'You chose to open this workspace read-only. It is still on OpenDoc 0.5.0. To edit it, choose it again in File > Open Recent and upgrade it to 0.6.1.';
+const restoredMessage = 'This workspace was restored from a backup and is on OpenDoc 0.5.0 again. It stays read-only here until you choose it again in File > Open Recent and upgrade it.';
 
 /** What the page sees of the service: the session (does it say read-only?) and what a write (a logo upload) gets. */
 async function pageView(page) {
@@ -342,6 +342,73 @@ async function expectReadOnly(app, workspace, reason, message) {
   expect(view.body).toMatchObject({ code: 'workspace-read-only', error: message });
   expect((await desktopRecord(workspace)).readOnly).toEqual({ reason, message });
 }
+
+test('a workspace opened read-only is asked about again when it is opened again, and stays read-only until the user says Upgrade', async () => {
+  test.setTimeout(600_000);
+  const workspace = await newWorkspace('reopen');
+  await setPin(workspace, '0.5.0');
+  const { app, picker } = await pickerApp({ native: { messageChoice: { 'Upgrade this workspace?': 'Open read-only' } } });
+  try {
+    await chooseInPicker(app, picker, workspace);
+    await opened(app, workspace);
+    await libraryReady(workspaceWindow(app));
+    await openByMenu(app, workspace);
+    await expect.poll(async () => (await asked(app, 'Upgrade this workspace?')).length).toBe(2);
+    await expect(workspaceWindow(app).locator('.read-only-banner')).toHaveText(declinedMessage);
+    await setNative(app, { messageChoice: { 'Upgrade this workspace?': 'Upgrade' } });
+    await openByMenu(app, workspace);
+    await waitFor(async () => workspaceWindow(app) && (await pinOf(workspace)) === pin('0.6.1') && await desktopRecord(workspace).then(record => !record.readOnly, () => false), { timeout: 300_000, what: 'the upgraded workspace to be open' });
+    await libraryReady(workspaceWindow(app));
+    await expect(workspaceWindow(app).locator('.read-only-banner')).toHaveCount(0);
+    expect((await asked(app, 'Upgrade this workspace?')).length).toBe(3);
+  } finally { await app.close(); }
+});
+
+test('an upgrade asked about again that cannot be made ends on the picker, which says why, never on no window', async () => {
+  test.setTimeout(600_000);
+  const workspace = await newWorkspace('reopen-fails');
+  await setPin(workspace, '0.5.0');
+  const { app, picker } = await pickerApp({ native: { messageChoice: { 'Upgrade this workspace?': 'Open read-only' } } });
+  const backups = join(app.dataFolder, 'backups');
+  try {
+    await chooseInPicker(app, picker, workspace);
+    await opened(app, workspace);
+    await libraryReady(workspaceWindow(app));
+    await mkdir(backups, { recursive: true });
+    await chmod(backups, 0o500); // the backup before the upgrade cannot be written
+    await setNative(app, { messageChoice: { 'Upgrade this workspace?': 'Upgrade' } });
+    await openByMenu(app, workspace);
+    const chooser = await waitFor(() => app.windows().find(window => window.url().startsWith('app://shell/picker.html')), { timeout: 120_000, what: 'the picker' });
+    await expect(chooser.getByText('The backup could not be made, so nothing was changed')).toBeVisible();
+    expect(await pinOf(workspace)).toBe(pin('0.5.0'));
+  } finally {
+    await chmod(backups, 0o700).catch(() => {});
+    await app.close();
+  }
+});
+
+test('a folder that goes away while its upgrade is asked about again is not made again, and the picker says that it is gone', async () => {
+  const workspace = await newWorkspace('reopen-gone');
+  await setPin(workspace, '0.5.0');
+  const { app, picker } = await pickerApp({ native: { messageChoice: { 'Upgrade this workspace?': 'Open read-only' } } });
+  try {
+    await chooseInPicker(app, picker, workspace);
+    await opened(app, workspace);
+    await libraryReady(workspaceWindow(app));
+    await setNative(app, { messageChoice: { 'Upgrade this workspace?': 'Upgrade' } });
+    await app.evaluate(({ dialog }, folder) => {
+      const answer = dialog.showMessageBox;
+      dialog.showMessageBox = async (...args) => {
+        if (args.at(-1).title === 'Upgrade this workspace?') process.getBuiltinModule('node:fs').renameSync(folder, `${folder}-moved`);
+        return answer(...args);
+      };
+    }, workspace);
+    await openByMenu(app, workspace);
+    const chooser = await waitFor(() => app.windows().find(window => window.url().startsWith('app://shell/picker.html')), { timeout: 60_000, what: 'the picker' });
+    await expect(chooser.getByText('The workspace folder is no longer there')).toBeVisible();
+    await expect(access(workspace)).rejects.toThrow();
+  } finally { await app.close(); }
+});
 
 test.describe.serial('read-only rows open read-only for real', () => {
   test.describe.configure({ timeout: 600_000 });
@@ -371,6 +438,27 @@ test.describe.serial('read-only rows open read-only for real', () => {
     await lock.unchanged();
   });
 
+  test('a read-only window offers nothing that starts a change, and still reads, presents and exports', async () => {
+    const page = workspaceWindow(app);
+    const menu = id => app.evaluate(({ Menu }, name) => Menu.getApplicationMenu().getMenuItemById(name).enabled, id);
+    const show = async (hash, heading) => { await page.evaluate(value => { location.hash = value; }, hash); await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible({ timeout: 60_000 }); };
+    const offers = page.getByRole('button', { name: /^(Create|Add (logo|fonts)|Adapt|Use this template)/ });
+    await expect.poll(() => menu('page:search'), { timeout: 60_000 }).toBe(true);
+    expect([await menu('page:new-document'), await menu('page:new-presentation')]).toEqual([false, false]);
+    for (const [hash, heading] of [['#library', 'Documents'], ['#presentations', 'Presentations'], ['#templates', 'Templates'], ['#themes', 'Themes'], ['#assets', 'Media & Assets'], ['#project/getting-started', 'Getting started']]) {
+      await show(hash, heading);
+      await expect(offers).toHaveCount(0);
+    }
+    await page.keyboard.press('Alt+n');
+    await page.waitForTimeout(500);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.locator('.document-card-link').first().click();
+    await expect(page.getByRole('button', { name: /^Export / })).toBeEnabled({ timeout: 60_000 });
+    await expect.poll(() => menu('page:export'), { timeout: 60_000 }).toBe(true);
+    await expect(page.getByRole('button', { name: 'Edit selected text' })).toHaveCount(0);
+    await show('#library', 'Documents');
+  });
+
   test('a newer minor opens read-only with its own message; the service is read-only again after a restart of the host', async () => {
     const workspace = await newWorkspace('ro-minor');
     await setPin(workspace, '0.7.0');
@@ -390,10 +478,19 @@ test.describe.serial('read-only rows open read-only for real', () => {
   test('"Open read-only" in the upgrade dialog opens read-only (declined-upgrade): no backup, the pin stays', async () => {
     const workspace = await newWorkspace('ro-declined');
     await setPin(workspace, '0.5.0');
+    const at = '2026-01-05T09:00:00.000Z';
+    await writeFile(join(workspace, 'documents', 'welcome', 'comments.json'), JSON.stringify(['open', 'resolved'].map(status => ({ id: status, blockId: 'welcome-introduction', text: `The ${status} one.`, quote: '', status, createdAt: at, updatedAt: at, version: 1, history: [{ at, action: 'created' }] }))));
     const lock = await withLock(workspace);
     const before = await userFiles(workspace);
     await open(workspace);
     await expectReadOnly(app, workspace, 'declined-upgrade', declinedMessage);
+    // Comments can be read, resolved ones too, and nothing offers to change them.
+    const page = workspaceWindow(app);
+    await page.getByText('Welcome to OpenDoc').first().click();
+    await page.getByRole('button', { name: 'Comments, 1 open' }).click();
+    await page.getByRole('button', { name: 'Resolved (1)' }).click();
+    await expect(page.getByText('The resolved one.')).toBeVisible();
+    await expect(page.getByRole('button', { name: /^(Resolve|Reopen|Edit|Delete) comment/ })).toHaveCount(0);
     expect(await pinOf(workspace)).toBe(pin('0.5.0'));
     expect(await exists(join(app.dataFolder, 'backups'))).toBe(false);
     expect(await userFiles(workspace)).toEqual(before);
@@ -494,12 +591,12 @@ test.describe.serial('the CLI next to the app: check works, a write is refused w
       expect(write.code).not.toBe(0);
       expect(write.text).toContain('workspace-read-only');
       expect(write.text).toContain(declinedMessage);
-      expect(write.text).not.toContain('Open this workspace in opendoc-desktop to upgrade it.');
+      expect(write.text).not.toContain('Open this workspace in OpenDoc Desktop to upgrade it.');
     } finally { await app.close(); }
     expect(await exists(join(workspace, '.opendoc', 'desktop.json'))).toBe(false);
     const after = await writeAttempt(workspace, home);
     expect(after.code).not.toBe(0);
-    expect(after.text).toContain('Open this workspace in opendoc-desktop to upgrade it.');
+    expect(after.text).toContain('Open this workspace in OpenDoc Desktop to upgrade it.');
     expect(after.text).not.toContain('workspace-read-only');
     await lock.unchanged();
     expect(await waitForNoElectron(5000)).toEqual([]);
@@ -516,7 +613,7 @@ test.describe.serial('the CLI next to the app: check works, a write is refused w
       expect(app.kind === 'readonly' ? app.reason : app.kind, `the app's answer for ${version}`).toBe(expected);
       const result = await writeAttempt(workspace, home);
       if (expected === 'open') { expect(result.text, version).not.toMatch(/workspace-read-only|desktop to upgrade|opendoc-desktop to upgrade/); }
-      else if (expected === 'upgrade') expect(result.text, version).toContain('Open this workspace in opendoc-desktop to upgrade it.');
+      else if (expected === 'upgrade') expect(result.text, version).toContain('Open this workspace in OpenDoc Desktop to upgrade it.');
       else { expect(result.text, version).toContain('workspace-read-only'); expect(result.text, version).toContain(app.message); }
       const check = await cli(workspace, ['check'], home);
       if (expected === 'upgrade') expect(check.code, version).not.toBe(0); else expect(check.code, `${version}: ${check.text}`).toBe(0);
@@ -534,7 +631,8 @@ async function createWorkspaceByPicker(name, env = {}) {
   await mkdir(bin, { recursive: true });
   const { app, picker } = await pickerApp({ env: { PATH: bin, OPENDOC_PACKAGE_TARBALL: '', npm_config_cache: join(bin, 'no-npm-cache'), ...env } });
   await stubNative(app, { openDialog: { canceled: false, filePaths: [target] } });
-  await picker.getByRole('button', { name: /Create new workspace/ }).click();
+  await picker.getByRole('button', { name: 'Change the folder' }).click();
+  await picker.getByRole('button', { name: 'Create workspace' }).click();
   await opened(app, target);
   await libraryReady(workspaceWindow(app));
   return { app, target, bin };
@@ -617,8 +715,8 @@ test.describe.serial('upgrade', () => {
       expect((await readJson(join(backups, name, 'workspace', 'package.json'))).dependencies.opendoc).toBe(pin('0.5.0'));
       // check and review ran: the review left its output in the workspace.
       expect(await exists(join(one, 'output', 'reviews'))).toBe(true);
-      // The success message says where the backup is.
-      const [done] = await asked(app, 'Workspace upgraded');
+      // The success message says where the backup is. It comes once the workspace is open.
+      const [done] = await waitFor(async () => { const said = await asked(app, 'Workspace upgraded'); return said.length && said; }, { what: 'the message' });
       expect(done.detail).toContain(join(backups, name));
       expect((await readConfig(app.profile)).upgradeWithoutAsking).toBe(true);
       expect(Object.keys(await readConfig(app.profile)).includes('skipUpgradePrompt')).toBe(false);
@@ -634,14 +732,14 @@ test.describe.serial('upgrade', () => {
       await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.find(item => item.label === 'File').submenu.items.find(item => item.label === 'Workspace Backups…').click());
       await waitFor(() => windowAt(app, 'backups.html'), { what: 'the backups window' });
       const list = windowAt(app, 'backups.html');
-      await expect(list.locator('tr[data-backup]')).toHaveCount(2);
-      const row = list.locator(`tr[data-backup="${name}"]`);
-      await expect(row).toContainText(await realpath(one));
-      await expect(row).toContainText('0.5.0 to 0.6.1');
-      await row.getByRole('button', { name: 'Reveal' }).click();
+      await expect(list.locator('li[data-backup]')).toHaveCount(2);
+      const row = list.locator(`li[data-backup="${name}"]`);
+      await expect(list.locator('.backup-group', { has: row })).toContainText(await realpath(one)); // the folder heads its group
+      await expect(row).toContainText('OpenDoc 0.5 · Before an upgrade to OpenDoc 0.6');
+      await row.getByRole('button', { name: /^Show files/ }).click();
       await waitFor(async () => (await nativeCalls(app)).folders.includes(join(backups, name)), { what: 'Reveal' });
       await row.getByRole('button', { name: /Delete/ }).click();
-      await expect(list.locator('tr[data-backup]')).toHaveCount(1);
+      await expect(list.locator('li[data-backup]')).toHaveCount(1);
       const [confirm] = await asked(app, 'Delete this backup?');
       expect(confirm.buttons).toEqual(['Move to trash', 'Cancel']);
       expect((await nativeCalls(app)).trashed).toContain(join(backups, name));
@@ -742,16 +840,18 @@ test.describe('an AppImage', () => {
   });
 
   test('an AppImage whose runtime copy fails says so when a workspace is opened, and opens nothing', async () => {
-    // The data folder cannot be created: its parent is a file.
+    // The data folder cannot be created: its parent is a file. Its name is long, with nowhere for a line to break.
     const home = newHome('appimage-full');
-    await rm(join(home, '.local', 'share'), { recursive: true });
-    await writeFile(join(home, '.local', 'share'), 'not a folder');
-    const { app, picker } = await pickerApp({ env: { HOME: home, XDG_DATA_HOME: join(home, '.local', 'share'), APPIMAGE: join(home, 'no-such.AppImage') } });
+    const data = join(home, 'data'.repeat(40));
+    await writeFile(data, 'not a folder');
+    const { app, picker } = await pickerApp({ env: { HOME: home, XDG_DATA_HOME: data, APPIMAGE: join(home, 'no-such.AppImage') } });
     try {
       const workspace = await newWorkspace('appimage-failed');
       const before = await listing(workspace);
       await chooseInPicker(app, picker, workspace);
       await expect(picker.locator('#message')).toContainText('could not be copied', { timeout: 60_000 });
+      // The message names whole paths: it wraps, and nothing scrolls sideways.
+      expect(await picker.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
       expect(await listing(workspace)).toEqual(before);
       expect(workspaceWindow(app)).toBeUndefined();
     } finally { await app.close(); }

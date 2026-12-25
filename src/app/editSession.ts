@@ -1,5 +1,5 @@
 import { numberSourceError, numberSourceText, type TextEditInput, type TextSourceValue, type TextTarget } from '../shared/selection';
-import { componentCorrection } from './componentCorrection';
+import { componentCorrection, correctionRefusal } from './componentCorrection';
 
 export type PendingTextEdit = Pick<TextEditInput, 'targetId' | 'start' | 'end' | 'replacement'>;
 export interface DraftTextEdit extends PendingTextEdit { sourceId: string }
@@ -75,7 +75,7 @@ export function updateComponent(session: EditSession, targetId: string, text: st
   if (!target) return { session, error: 'This component is no longer available.' };
   if (text === target.text) return { session };
   const correction = componentCorrection(target, text);
-  if (!correction) return { session, error: 'Change one text value at a time. Formatting and generated content need an agent.' };
+  if (!correction) return { session, error: correctionRefusal(target) };
   if (correction.replacement.length > MAX_REPLACEMENT) return { session, error: 'Keep each text value under 8,000 characters.' };
   const run = target.runs.find(run => run.source && !run.protected && run.start === correction.start && run.end === correction.end);
   if (!run?.source) return { session, error: 'This text value is no longer editable.' };
@@ -109,12 +109,18 @@ export function redo(session: EditSession): EditSession {
   return { ...session, pending: session.future[session.future.length - 1], past: [...session.past, session.pending].slice(-HISTORY_LIMIT), future: session.future.slice(0, -1), group: undefined };
 }
 
+/** A file of the document, without the document's folder: one that comes back from Trash may have another ID. */
+const ownFile = (file: string) => file.replace(/^documents\/[^/]+\//, '');
+
+/** What a refresh says when the same text also changed in the document. It names the two ways on. */
+export const draftConflict = 'This text also changed in the document. Copy your wording, then choose Discard.';
+
 /** Rebase only after an explicit refresh; ambiguous or externally changed values stay untouched. */
 export function rebaseSession(session: EditSession, baseline: EditSessionBaseline): EditSessionUpdate {
   const next = createSession(baseline);
   const bindings = sourceBindings(next.targets);
   const pending = new Map<string, DraftTextEdit>();
-  const conflict = (): EditSessionUpdate => ({ session, error: 'Some edited text changed outside this draft. Keep the draft open and ask your agent to reconcile it.' });
+  const conflict = (): EditSessionUpdate => ({ session, error: draftConflict });
   for (const edit of session.pending) {
     let nextSourceId: string | undefined;
     for (const previousTarget of session.targets) {
@@ -129,7 +135,7 @@ export function rebaseSession(session: EditSession, baseline: EditSessionBaselin
           && ((run.source as TextSourceValue & { bindingId?: string }).bindingId ?? sourceIdentity(run.source)) === identity);
         if (!candidates.length && target.text === previousTarget.text) {
           candidates = target.runs.filter(run => run.source && !run.protected && run.start === previousRun.start && run.end === previousRun.end
-            && run.source.file === source.file && run.source.kind === source.kind && run.source.value === source.value);
+            && ownFile(run.source.file) === ownFile(source.file) && run.source.kind === source.kind && run.source.value === source.value);
         }
         if (!candidates.length || new Set(candidates.map(run => sourceIdentity(run.source!))).size !== 1
           || candidates.some(run => run.source!.value !== source.value || target.text.slice(run.start, run.end) !== source.value)) return conflict();
@@ -228,7 +234,10 @@ export function createSessionStore(storage: SessionStorage | (() => SessionStora
       }
     },
     write(documentId: string, session: EditSession): boolean {
-      try { access().setItem(key(documentId), JSON.stringify({ version: 1, session: { ...session, group: undefined, past: session.past.slice(-HISTORY_LIMIT), future: session.future.slice(-HISTORY_LIMIT) } })); return true; }
+      const put = (past: DraftTextEdit[][], future: DraftTextEdit[][]) => access().setItem(key(documentId), JSON.stringify({ version: 1, session: { ...session, group: undefined, past, future } }));
+      try { put(session.past.slice(-HISTORY_LIMIT), session.future.slice(-HISTORY_LIMIT)); return true; }
+      catch { /* Each undo step is a copy of all changes: the changes themselves may still fit. */ }
+      try { put([], []); return true; }
       catch { return false; }
     },
     clear(documentId: string): boolean {

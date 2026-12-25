@@ -228,6 +228,10 @@ test('a service that cannot start is a TransportError that carries what it print
   } finally { delete process.env.FAKE_SERVICE_FAIL; }
 });
 
+test('a service whose folder is gone fails at once, and does not wait for an exit that never comes', { timeout: 10_000 }, async () => {
+  await assert.rejects(startTransport({ root: join(folder, 'moved-away'), location }), error => error instanceof TransportError && /could not be started/.test(error.message) && /ENOENT/.test(error.tail.join('\n')));
+});
+
 test('a service that never comes up is stopped after the start-up time', async () => {
   process.env.FAKE_SERVICE_HANG = '1';
   try {

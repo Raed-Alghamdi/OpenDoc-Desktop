@@ -7,14 +7,14 @@ import type { DocumentFormat } from '../shared/types';
 
 /** A waiting card gives up after a day; by then the work was done elsewhere or abandoned. */
 export const handoffLifetime = 24 * 60 * 60 * 1000;
-/** A ready card stays long enough to be noticed, then the document card alone shows the result. */
+/** A finished card stays long enough to be noticed, then the document card alone shows the result. */
 export const readyLifetime = 15 * 60 * 1000;
 const handoffLimit = 20;
 const storageKey = 'opendoc:pending-handoffs';
 
 export interface PendingHandoff {
   id: string;
-  /** When the prompt was copied, in milliseconds. */
+  /** When the prompt was first copied or sent, in milliseconds. */
   copiedAt: number;
   format: DocumentFormat;
   projectId?: string;
@@ -26,11 +26,19 @@ export interface PendingHandoff {
   prompt: string;
   /** Every document ID in the workspace when the prompt was copied; anything else is new. */
   knownIds: string[];
+  /** Known documents deleted since, and when each was made: the agent may use the ID again, for one made at another time. */
+  deleted?: Record<string, number>;
+  /** The document that answered it, and when that appeared: the agent has started. */
   documentId?: string;
   resolvedAt?: number;
+  /** The agent the app started with the prompt; absent for a copied one, and in cards an older version stored. */
+  sentTo?: 'claude' | 'codex';
+  sentAt?: number;
+  /** When the agent was done with that document (workWatch.ts). It is announced once, also after another load of the page. */
+  settledAt?: number;
 }
 
-export type HandoffDocument = { id: string; projectId?: string | null; format?: DocumentFormat };
+export type HandoffDocument = { id: string; projectId?: string | null; format?: DocumentFormat; made?: number };
 
 const formatOf = (document: HandoffDocument): DocumentFormat => document.format ?? 'document';
 
@@ -39,8 +47,9 @@ const formatOf = (document: HandoffDocument): DocumentFormat => document.format 
  * port. A handoff whose snapshot shares no document with this workspace belongs to that other one.
  */
 export function belongsHere(handoff: PendingHandoff, ids: ReadonlySet<string>) {
-  return !handoff.knownIds.length || !ids.size || handoff.knownIds.some(id => ids.has(id));
+  return !ids.size || handoff.knownIds.every(id => deletedMade(handoff, id)) || handoff.knownIds.some(id => ids.has(id));
 }
+const deletedMade = ({ deleted }: PendingHandoff, id: string) => deleted && Object.hasOwn(deleted, id) ? deleted[id] : undefined;
 
 /**
  * Matches waiting handoffs to new documents and drops expired, finished, or orphaned ones.
@@ -52,8 +61,7 @@ export function reconcileHandoffs(handoffs: readonly PendingHandoff[], documents
   const ids = new Set(documents.map(document => document.id));
   let changed = false;
   const kept = handoffs.filter(handoff => {
-    const live = now - handoff.copiedAt < handoffLifetime
-      && (!handoff.resolvedAt || now - handoff.resolvedAt < readyLifetime)
+    const live = (handoff.settledAt ? now - handoff.settledAt < readyLifetime : now - (handoff.resolvedAt ?? handoff.copiedAt) < handoffLifetime)
       // A resolved document that was deleted or moved to the trash has nothing left to open.
       && (!handoff.documentId || ids.has(handoff.documentId) || !belongsHere(handoff, ids));
     if (!live) changed = true;
@@ -66,7 +74,9 @@ export function reconcileHandoffs(handoffs: readonly PendingHandoff[], documents
     for (const handoff of waiting) {
       if (answers.has(handoff.id)) continue;
       const known = new Set(handoff.knownIds);
-      const match = documents.find(document => !known.has(document.id) && !claimed.has(document.id)
+      // A list that is behind, in this tab or another, still has the deleted one: that is not the answer.
+      const reused = ({ id, made }: HandoffDocument) => { const before = deletedMade(handoff, id); return Boolean(before && made && made !== before); };
+      const match = documents.find(document => (!known.has(document.id) || reused(document)) && !claimed.has(document.id)
         && (!handoff.projectId || document.projectId === handoff.projectId)
         && (!sameFormat || formatOf(document) === handoff.format));
       if (match) { answers.set(handoff.id, match.id); claimed.add(match.id); }
@@ -165,7 +175,7 @@ export function recordHandoff(handoff: PendingHandoff) {
   const existing = current.find(item => item.id === handoff.id);
   // A second copy keeps the first snapshot, so work that started after the first copy still counts.
   // Once answered, copying again starts a new wait.
-  const next = existing && !existing.documentId ? { ...handoff, copiedAt: existing.copiedAt, knownIds: existing.knownIds, documentId: existing.documentId, resolvedAt: existing.resolvedAt } : handoff;
+  const next = existing && !existing.documentId ? { ...handoff, copiedAt: existing.copiedAt, knownIds: existing.knownIds, deleted: existing.deleted, documentId: existing.documentId, resolvedAt: existing.resolvedAt } : handoff;
   savePendingHandoffs([next, ...current.filter(item => item.id !== handoff.id)]);
 }
 
@@ -173,9 +183,33 @@ export function dismissHandoff(id: string) {
   savePendingHandoffs(pendingHandoffs().filter(item => item.id !== id));
 }
 
+/** The agent is done with these documents of the workspace, which has `ids`. Returns the cards that turned, so each is announced once. */
+export function markSettled(documentIds: readonly string[], ids: ReadonlySet<string>, now = Date.now()): PendingHandoff[] {
+  const turned: PendingHandoff[] = [];
+  const next = pendingHandoffs().map(item => {
+    if (item.settledAt || !item.documentId || !documentIds.includes(item.documentId) || !belongsHere(item, ids)) return item;
+    turned.push({ ...item, settledAt: now });
+    return turned[turned.length - 1];
+  });
+  if (turned.length) savePendingHandoffs(next);
+  return turned;
+}
+
 /** Work OpenDoc itself adds, such as a duplicate or a restored document, is not the agent's answer. */
 export function ignoreDocument(id: string) {
   const current = pendingHandoffs();
-  if (current.every(item => item.documentId || item.knownIds.includes(id))) return;
-  savePendingHandoffs(current.map(item => item.documentId || item.knownIds.includes(id) ? item : { ...item, knownIds: [...item.knownIds, id] }));
+  const done = (item: PendingHandoff) => item.documentId || (item.knownIds.includes(id) && !deletedMade(item, id));
+  if (current.every(done)) return;
+  savePendingHandoffs(current.map(item => {
+    if (done(item)) return item;
+    const { [id]: _, ...deleted } = item.deleted ?? {};
+    return { ...item, knownIds: [...new Set([...item.knownIds, id])], deleted };
+  }));
+}
+
+/** A document was deleted here, and the agent may use its ID again. Where nobody knows when it was made, its ID stays known. */
+export function forgetDocument({ id, made }: Pick<HandoffDocument, 'id' | 'made'>) {
+  const current = pendingHandoffs();
+  const waits = (item: PendingHandoff) => !item.documentId && item.knownIds.includes(id);
+  if (made && current.some(waits)) savePendingHandoffs(current.map(item => waits(item) ? { ...item, deleted: { ...item.deleted, [id]: made } } : item));
 }

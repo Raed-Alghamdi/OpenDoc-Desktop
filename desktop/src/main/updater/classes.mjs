@@ -3,10 +3,10 @@
 // adapter); only a MacUpdater needs Electron's autoUpdater, in its constructor.
 import { createRequire } from 'node:module';
 import { constants } from 'node:fs';
-import { access, rename, stat, writeFile } from 'node:fs/promises';
+import { access, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { statSync } from 'node:fs';
-import { dirname } from 'node:path';
-import { enoughSpace, swapAppImage } from './appimage-swap.mjs';
+import { dirname, join } from 'node:path';
+import { enoughSpace, releaseName, removeStaleStaged, swapAppImage } from './appimage-swap.mjs';
 import { parseBuild, withBuildCompare } from './build-compare.mjs';
 import { installMacUpdate, macBundleState, decideMacInstall } from './mac-install.mjs';
 import { packageTypes } from './install-type.mjs';
@@ -49,6 +49,23 @@ function withReleaseFile(Base, type, getFeedBase) {
   };
 }
 
+/** What every installation says where electron-updater would send a number of its own. */
+export const noInstallNumber = '00000000-0000-0000-0000-000000000000';
+
+/**
+ * electron-updater makes a random number for each installation, keeps it in `.updaterId` and sends it with every check, so that a release
+ * can go to a share of the installations first. Here a release goes to everyone, so no such number is made, and one that an earlier
+ * version left behind is removed.
+ */
+function withoutInstallNumber(Base) {
+  return class extends Base {
+    async getOrCreateStagingUserId() {
+      await rm(join(this.app.userDataPath, '.updaterId'), { force: true }).catch(error => this._logger.warn(`The number of an earlier version could not be removed: ${error.message}`));
+      return noInstallNumber;
+    }
+  };
+}
+
 /** Releases built by electron-builder carry app-update.yml; a build without it (or a test run) still needs a cache folder name. */
 function withConfigFallback(Base) {
   return class extends Base {
@@ -77,7 +94,7 @@ const writable = path => access(path, constants.W_OK).then(() => true, () => fal
 export function createUpdaterClass(type, { getBuild, getFeedBase = () => null, isLoopbackFeed = () => false, getResourcesPath = () => undefined, seams = {} }) {
   const Base = bases[type];
   if (!Base) throw new Error(`No updater for install type ${type}.`);
-  const Checked = withConfigFallback(withReleaseFile(withBuildCompare(Base, getBuild), type, getFeedBase));
+  const Checked = withoutInstallNumber(withConfigFallback(withReleaseFile(withBuildCompare(Base, getBuild), type, getFeedBase)));
   /**
    * Every type can empty the folder the download sits in (the file and update-info.json): after a package install, and at a check that
    * finds nothing newer (which clears what an AppImage swap or a macOS swap left there). The controller never calls it while a downloaded
@@ -98,6 +115,9 @@ export function createUpdaterClass(type, { getBuild, getFeedBase = () => null, i
         if (!file) return { ok: false, reason: 'no-appimage', message: 'The APPIMAGE variable is not set.' };
         const folder = dirname(file);
         if (!(await writable(folder))) return { ok: false, reason: 'not-writable', folder, message: `OpenDoc Desktop is an AppImage in ${folder}, a folder you cannot write to, so it cannot replace itself there. Move the AppImage to a folder of yours (for example ~/Applications) and start it from there, or update it by hand.` };
+        // At every check, so a killed swap does not stay until the next release. An AppImage with a version in its name is
+        // replaced under the release's name (destinationFor), so its swap staged the copy under that one.
+        for (const staged of new Set([file, join(folder, releaseName)])) removeStaleStaged(staged, { log: message => this._logger.info(message) });
         let size = 0;
         try { size = statSync(file).size; } catch { /* the file is gone: the swap will say so */ }
         const space = enoughSpace(folder, size, seams.statfs);

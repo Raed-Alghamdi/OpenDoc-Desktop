@@ -30,10 +30,27 @@ test.describe.serial('hardening', () => {
   });
 
   test('the workspace page gets the bridge functions, and nothing else of the shell', async () => {
-    const bridge = await page.evaluate(() => ({ keys: Object.keys(window.opendocDesktop ?? {}).sort(), types: Object.values(window.opendocDesktop ?? {}).map(item => typeof item) }));
-    expect(bridge).toEqual({ keys: ['onChange', 'onHostState', 'onImportPack', 'showInFolder'], types: ['function', 'function', 'function', 'function'] });
+    const bridge = await page.evaluate(() => Object.fromEntries(Object.entries(window.opendocDesktop ?? {}).map(([name, value]) => [name, typeof value])));
+    expect(bridge).toEqual({
+      onChange: 'function',
+      onCommand: 'function',
+      onHostState: 'function',
+      onImportPack: 'function',
+      setCommands: 'function',
+      showInFolder: 'function',
+      setAppearance: 'function',
+      onAppearance: 'function',
+      agentApps: 'function',
+      sendToAgent: 'function',
+      connectAiApps: 'function',
+      openSettings: 'function',
+      notify: 'function',
+      onOpenDocument: 'function',
+      printFile: 'function',
+      draftsChanged: 'function',
+    });
     // Each subscription returns the function that stops it.
-    expect(await page.evaluate(() => [window.opendocDesktop.onChange(() => {}), window.opendocDesktop.onHostState(() => {}), window.opendocDesktop.onImportPack(() => {})].map(item => typeof item))).toEqual(['function', 'function', 'function']);
+    expect(await page.evaluate(() => ['onChange', 'onCommand', 'onHostState', 'onImportPack', 'onAppearance'].map(name => typeof window.opendocDesktop[name](() => {})))).toEqual(['function', 'function', 'function', 'function', 'function']);
     // A page that is not the workspace (a window the page opens, an iframe, the app's own pages) has no bridge.
     const frame = await page.evaluate(async () => {
       const element = document.createElement('iframe');
@@ -98,7 +115,7 @@ test.describe.serial('hardening', () => {
     expect(urls.filter(url => url.startsWith('file:'))).toEqual([]);
   });
 
-  test('permission requests are denied, except copying text after a click', async () => {
+  test('permission requests are denied, except copying text after a click and filling the screen', async () => {
     const outcomes = await page.evaluate(async () => {
       const position = await new Promise(accept => navigator.geolocation.getCurrentPosition(() => accept('granted'), error => accept(`denied:${error.code}`), { timeout: 5000 }));
       return { notifications: await Notification.requestPermission(), position };
@@ -112,6 +129,24 @@ test.describe.serial('hardening', () => {
     const copied = await page.evaluate(() => navigator.clipboard.writeText('opendoc-desktop clipboard check').then(() => 'copied', error => error.name));
     expect(copied).toBe('copied');
     expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe('opendoc-desktop clipboard check');
+  });
+
+  test('the workspace page may fill the screen, to present; the app\'s own pages may not', async () => {
+    expect(await page.evaluate(() => document.documentElement.requestFullscreen().then(() => document.fullscreenElement?.tagName))).toBe('HTML');
+    await page.evaluate(() => document.exitFullscreen());
+    const opened = app.waitForEvent('window');
+    await app.evaluate(async ({ BrowserWindow }) => {
+      const session = BrowserWindow.getAllWindows()[0].webContents.session;
+      await new BrowserWindow({ show: false, webPreferences: { session, sandbox: true, contextIsolation: true } }).loadURL('app://shell/crash.html');
+    });
+    const other = await opened;
+    // A refused request never settles, so it is given a moment and then looked at.
+    expect(await other.evaluate(async () => {
+      void document.documentElement.requestFullscreen().catch(() => {});
+      await new Promise(accept => setTimeout(accept, 1000));
+      return document.fullscreenElement;
+    })).toBeNull();
+    await other.close();
   });
 
   test('no cookies are stored, and the session has its own per-workspace partition', async () => {

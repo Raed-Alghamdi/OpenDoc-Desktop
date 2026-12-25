@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
-import { resolve, relative } from 'node:path';
+import { basename, resolve, relative } from 'node:path';
 import { createReadStream } from 'node:fs';
 import { scanMaterials } from './materials';
 import { AssetStore, AssetError } from '../assets/store';
@@ -12,7 +12,10 @@ import { watch, type FSWatcher } from 'chokidar';
 import { GuideError, readGuide } from './guides';
 import { Workspace } from './workspace';
 import { addComment, changeComment, editComment, deleteComment, restoreComment, readComments, recentlyDeletedComments, Conflict, withCommentLock } from './comments';
-import { renameDocument, duplicateDocument, deleteDocument, restoreDocument } from './documents';
+import { renameDocument, duplicateDocument, deleteDocument } from './documents';
+import { handleTrashRequest } from './trash-http';
+import { handleSearchRequest } from './search-http';
+import { searchWarmer } from './search';
 import { validId } from './render';
 import { createDocument, listStarters, CreateDocumentError } from './create';
 import { publishFile, ExportChangedError } from './export-file';
@@ -21,9 +24,11 @@ import { readPresentationBytes } from './pptx';
 import { ExportStore, ExportError, exportFormat } from './exports';
 import { canCopyFile } from './clipboard';
 import { getBlock, summarizeDocument } from '../shared/types';
+import { maxTextEditBytes, maxTextEdits, tooManyTextEdits } from '../shared/selection';
 import { anchorForSelection, commentTargets, commentTargetsForSelections, getTextTarget } from '../shared/anchors';
 import { readSelection, readSelections, selectionContext } from './selection';
 import { TextEditService } from './edits';
+import { MisfitError } from './misfit';
 import { ThemeCatalog, readThemeGuide, themeFile } from './themes';
 import { TemplateCatalog, createFromTemplate, readTemplateGuide } from './templates';
 import { assignProject, createProject, deleteProject, ProjectError, readProjects, requireProject, updateProject } from './projects';
@@ -33,7 +38,7 @@ import { TagsError, tagsFile } from './tags';
 import { handleTagsRequest } from './tags-http';
 import { clearPendingPackUploads, handlePacksRequest, PackHttpError, type PackHooks } from './packs-http';
 import { sourceLanguage } from './language';
-import { sourceFiles, sourceUpdatedAt } from './source-files';
+import { sourceFiles, documentUpdatedAt } from './source-files';
 import { coverImage } from './covers';
 
 import { readAssetHead as selectedAssetHead, readAssetRevision as selectedAssetRevision } from '../assets/files';
@@ -60,14 +65,14 @@ export interface OpenDocService {
 }
 
 export function json(res: ServerResponse, value: unknown, status = 200) { res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(value)); }
-async function body(req: IncomingMessage, limit = 32_000) {
+async function body(req: IncomingMessage, limit = 32_000, tooLarge = 'Request too large.') {
   if (!req.headers['content-type']?.startsWith('application/json')) throw new Error('Use application/json.');
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
     const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     size += bytes.length;
-    if (size > limit) throw new Error('Request too large.');
+    if (size > limit) throw new Error(tooLarge);
     chunks.push(bytes);
   }
   let value;
@@ -118,6 +123,7 @@ export async function prepareOpenDocService(options: { root: string; production:
   const exports = new ExportStore(root);
   const assets = new AssetStore(root, () => workspace.list());
   workspace.manualEditSummary = id => edits.summary(id);
+  workspace.on('change', searchWarmer(() => workspace.states.values()));
   const historyStore = new HistoryStore(root);
   const history = new HistoryRecorder(historyStore, error => console.error('Could not record document history:', error));
   const templates = new TemplateCatalog(root);
@@ -159,7 +165,10 @@ export async function prepareOpenDocService(options: { root: string; production:
       if (readOnly && !readOnlyAllows(req.method, url.pathname)) {
         json(res, { error: readOnly.message, code: readOnlyCode, readOnly }, 403); return;
       }
+      // A workspace that was moved, or whose drive is gone: a write here would start a second one at its old path.
+      if (!['GET', 'HEAD'].includes(req.method ?? 'GET') && !workspace.present()) { json(res, { error: 'The workspace folder is no longer there, so nothing was saved. Put it back, or choose another workspace.' }, 503); return; }
       if (req.method === 'GET' && url.pathname === '/api/session') { json(res, readOnly ? { token, readOnly } : { token }); return; }
+      if (req.method === 'GET' && url.pathname === '/api/workspace') { json(res, { name: basename(root) }); return; }
       if (req.method === 'GET' && url.pathname === '/api/guides') { json(res, await readGuide(root, url.searchParams.get('path'))); return; }
       if (await handlePacksRequest(root, req, res, url, json, body, () => workspace.changed(), packHooks)) return;
       if (await handleAssetRequest(root, assets, req, res, url, json, body, () => workspace.changed())) return;
@@ -211,7 +220,7 @@ export async function prepareOpenDocService(options: { root: string; production:
         // The same files give the last-edited time used to sort the library.
         json(res, await Promise.all(states.map(async state => {
           const files = await sourceFiles(root, 'documents', state.id).catch(() => []);
-          return { ...summarizeDocument(state), language: await sourceLanguage(root, 'documents', state.id, files).catch(() => undefined), updatedAt: sourceUpdatedAt(files) };
+          return { ...summarizeDocument(state), language: await sourceLanguage(root, 'documents', state.id, files).catch(() => undefined), updatedAt: await documentUpdatedAt(root, state.id, files) };
         }))); return;
       }
       if (req.method === 'GET' && url.pathname === '/api/projects') { json(res, await readProjects(root)); return; }
@@ -231,20 +240,17 @@ export async function prepareOpenDocService(options: { root: string; production:
       }
       if (documentRoute && req.method === 'DELETE') {
         const id = documentRoute[1];
-        const removed = await edits.withDocument(id, () => withCommentLock(root, id, () => deleteDocument(root, id)));
+        const removed = await edits.withDocument(id, () => withCommentLock(root, id, () => deleteDocument(root, id, workspace.states.get(id)?.artifact?.meta.title ?? workspace.states.get(id)?.title)));
         await workspace.refreshProjects(); json(res, removed); return;
       }
       const duplicateRoute = url.pathname.match(/^\/api\/documents\/([a-z0-9-]+)\/duplicate$/);
       if (duplicateRoute && req.method === 'POST') {
         const id = duplicateRoute[1];
-        const copied = await edits.withDocument(id, () => withCommentLock(root, id, () => duplicateDocument(root, id, workspace.states.get(id)?.artifact?.meta.title ?? id)));
+        const copied = await edits.withDocument(id, () => withCommentLock(root, id, () => duplicateDocument(root, id, workspace.states.get(id)?.artifact?.meta.title ?? workspace.states.get(id)?.title ?? id)));
         await workspace.refreshProjects(); workspace.invalidate(copied.id); json(res, copied, 201); return;
       }
-      const restoreRoute = url.pathname.match(/^\/api\/document-trash\/([a-f0-9-]+)\/restore$/);
-      if (restoreRoute && req.method === 'POST') {
-        const restored = await restoreDocument(root, restoreRoute[1]);
-        await workspace.refreshProjects(); workspace.invalidate(restored.id); json(res, restored); return;
-      }
+      if (handleSearchRequest(() => workspace.states.values(), req, res, url, json)) return;
+      if (await handleTrashRequest(root, req, res, url, json, body, async id => { await workspace.refreshProjects(); workspace.invalidate(id); })) return;
       if (req.method === 'POST' && url.pathname === '/api/projects') {
         const project = await createProject(root, await body(req));
         await workspace.refreshProjects(); json(res, project, 201); return;
@@ -368,7 +374,7 @@ export async function prepareOpenDocService(options: { root: string; production:
           if (selection.page > contextPages) throw new Error('Invalid selection page.');
         }
         if (value.editing !== undefined && typeof value.editing !== 'boolean') throw new Error('Invalid editor state.');
-        if (value.pendingEdits !== undefined && (!Number.isInteger(value.pendingEdits) || value.pendingEdits < 0 || value.pendingEdits > 100)) throw new Error('Invalid pending edit count.');
+        if (value.pendingEdits !== undefined && (!Number.isInteger(value.pendingEdits) || value.pendingEdits < 0 || value.pendingEdits > maxTextEdits)) throw new Error('Invalid pending edit count.');
         if (value.draftPreview !== undefined && typeof value.draftPreview !== 'boolean') throw new Error('Invalid draft preview state.');
         await workspace.setContext({ themeId, projectId, selectedAsset, documentId: value.documentId, blockId: value.blockId, page: value.page, mediaId: value.mediaId ?? null, ...selectionContext(selections), editing: value.editing ?? false, pendingEdits: value.pendingEdits ?? 0, draftPreview: value.draftPreview ?? false });
         json(res, { ok: true }); return;
@@ -382,14 +388,16 @@ export async function prepareOpenDocService(options: { root: string; production:
       if (editPreview && req.method === 'POST' && validId(editPreview[1])) {
         const state = workspace.states.get(editPreview[1]);
         if (!state) { json(res, { error: 'Document not found.' }, 404); return; }
-        json(res, await edits.preview(state.id, await body(req, 256_000), state)); return;
+        const gone = new AbortController();
+        res.once('close', () => gone.abort());
+        json(res, await edits.preview(state.id, await body(req, maxTextEditBytes, tooManyTextEdits), state, gone.signal)); return;
       }
       const editRoute = url.pathname.match(/^\/api\/documents\/([^/]+)\/edits(?:\/([^/]+)\/undo)?$/);
       if (editRoute && req.method === 'POST' && validId(editRoute[1])) {
         const [, id, editId] = editRoute;
         const state = workspace.states.get(id);
         if (!state) { json(res, { error: 'Document not found.' }, 404); return; }
-        const input = await body(req, 256_000);
+        const input = await body(req, maxTextEditBytes, tooManyTextEdits);
         // Outside changes made before this save keep their own version.
         await history.flush(id).catch(error => console.error('Could not record document history:', error));
         state.manualEdit = editId ? await edits.undo(id, editId) : await edits.apply(id, input, state);
@@ -501,7 +509,7 @@ export async function prepareOpenDocService(options: { root: string; production:
         }
       }
       json(res, { error: 'Not found.' }, 404);
-    } catch (error) { json(res, { error: (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'That local file is missing. Restore it or reload the library.' : error instanceof Error ? error.message : String(error) }, error instanceof CreateDocumentError || error instanceof ProjectError || error instanceof ThemeFoldersError || error instanceof TagsError || error instanceof ExportError || error instanceof AssetError || error instanceof GuideError || error instanceof HistoryError || error instanceof PackHttpError ? error.status : error instanceof RestoreRefusal ? 422 : error instanceof Conflict || error instanceof ExportChangedError ? 409 : (error as NodeJS.ErrnoException).code === 'ENOENT' ? 404 : 400); }
+    } catch (error) { json(res, { error: (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'That local file is missing. Restore it or reload the library.' : error instanceof Error ? error.message : String(error), ...(error instanceof MisfitError ? { misfit: error.misfit } : {}) }, error instanceof CreateDocumentError || error instanceof ProjectError || error instanceof ThemeFoldersError || error instanceof TagsError || error instanceof ExportError || error instanceof AssetError || error instanceof GuideError || error instanceof HistoryError || error instanceof PackHttpError ? error.status : error instanceof RestoreRefusal ? 422 : error instanceof Conflict || error instanceof ExportChangedError ? 409 : (error as NodeJS.ErrnoException).code === 'ENOENT' ? 404 : 400); }
   }
   const active = new Set<Promise<void>>();
   let closed = false;
@@ -566,7 +574,7 @@ export async function prepareOpenDocService(options: { root: string; production:
         workspace.on('workspace-error', error => console.error('Workspace refresh failed:', error));
         await workspace.refresh();
         // Record any change made while OpenDoc was closed, and apply the retention period.
-        if (!readOnly) void (async () => { for (const id of workspace.states.keys()) await history.record(id, 'external').catch(error => console.error('Could not record document history:', error)); })();
+        if (!readOnly) void (async () => { for (const id of workspace.states.keys()) if (!closed) await history.record(id, 'external').catch(error => console.error('Could not record document history:', error)); })();
       } catch (error) { await close(); throw error; }
     })();
     return started;

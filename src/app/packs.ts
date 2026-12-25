@@ -126,8 +126,6 @@ export type PackFileInput = File | { name: string; bytes: ArrayBuffer | Uint8Arr
 export interface PackBridge extends DesktopBridge {
   /** Called with the pack the user double-clicked, dropped on the window, or chose in File > Import. Returns the unsubscribe function. */
   onImportPack?(listener: (file: { name: string; bytes: ArrayBuffer | Uint8Array }) => void): () => void;
-  /** Shows a file in the system file manager. The shell must allow only files inside the open workspace's `output/packs/`. */
-  showInFolder?(path: string): Promise<void> | void;
 }
 export const packBridge = (scope: object = window) => desktopBridge(scope) as PackBridge | undefined;
 

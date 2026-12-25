@@ -16,6 +16,8 @@ on:
   pull_request:
     paths:
       - 'desktop/**'
+      - '.github/README.md'
+      - 'docs/showcase/desktop/**'
       - '.github/workflows/desktop.yml'
       - 'scripts/pack.mjs'
   workflow_dispatch:
@@ -116,6 +118,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-linux
+          overwrite: true
           path: |
             desktop/dist/*.deb
             desktop/dist/*.rpm
@@ -142,9 +145,14 @@ jobs:
       - name: Check the plugin files
         run: node desktop/integrations/check.mjs
 
+  # One job for everything only a Mac can show (they are scarce): the build, the app, its command, a design pack opened with it,
+  # and one real update.
   mac:
-    runs-on: macos-latest
-    timeout-minutes: 40
+    # Not for each pull request into `next`: the one from `next` into the default branch builds and starts the Mac app (see verify.yml).
+    if: github.base_ref != 'next'
+    # Either Apple Silicon pool may have a machine free, and nobody can say which: every even try asks the other one.
+    runs-on: ${{ contains(fromJSON('["2","4","6","8","10","12","14","16","18","20","22","24","26","28","30"]'), github.run_attempt) && 'macos-15' || 'macos-latest' }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -183,14 +191,18 @@ jobs:
       # The zip's app.asar must be free of the test build mark, before anything is uploaded (the dmg holds the same app).
       - name: Check that no installer is a test build
         run: node desktop/tests/packaging/check-release.mjs --skip-signatures desktop/dist
-      # The packaged app (production fuses) in the runner's own session: library, PDF, comment, export, `opendoc --version`, quit.
+      # The packaged app (production fuses) in the runner's own session: library, PDF, comment, export, the `opendoc` command as the
+      # app installs it (into a scratch home), a design pack opened with the app (`open -a`), quit.
       - name: Smoke test the packaged app
+        timeout-minutes: 15
         run: node desktop/tests/smoke/run.mjs
       - name: Sizes
         run: ls -l desktop/dist | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-mac-arm64
+          # A later try of this run replaces the first one's files: the Mac job uploads before its last step, which can fail.
+          overwrite: true
           path: |
             desktop/dist/*.zip
             desktop/dist/*.dmg
@@ -198,6 +210,11 @@ jobs:
             desktop/dist/latest-mac.yml
           if-no-files-found: error
           retention-days: 5
+      # After the upload, and in desktop/build: two TEST builds from the same runtime, the first installed and the second offered
+      # by a feed on 127.0.0.1. The app downloads it, swaps itself and starts again. It uses the runner account's settings folder.
+      - name: Update the app from one build to the next
+        timeout-minutes: 20
+        run: node desktop/tests/shell/updater/mac-run.mjs
 
   # A draft release, for a desktop-v tag or for a call from upstream-watch.yml that names one. Nothing is published here; a maintainer
   # reads the draft and publishes by hand, or upstream-watch publishes it when every gate allows.
@@ -228,6 +245,10 @@ jobs:
       # the app archive of every file about to be attached, and fails the job (and so the release) if one has the mark.
       - name: Check that no release file is a test build
         run: node desktop/tests/packaging/check-release.mjs --skip-signatures release
+      # A copy of the deb, rpm, pacman and dmg files under names without the version, which the front page links to
+      # (/releases/latest/download/<name>). No update metadata lists them. Before signing, so that each is signed too.
+      - name: Add the download names without a version
+        run: node desktop/release/fixed-names.mjs release/desktop-linux release/desktop-mac-*
       # Every installer (AppImage, deb, rpm, pacman, dmg, zip; not the block maps or the update metadata) gets <file>.sig, a raw
       # Ed25519 signature over the whole file. The key reaches this one step through its environment and is never printed. A missing
       # or empty secret, a key that is not Ed25519 and a key that does not match desktop/resources/updater/release-key.pem all fail

@@ -20,7 +20,7 @@ ${edition === 'headless'
     : `  npx --yes ${packageNames.normal} init [folder]\n                                   Create a workspace and open OpenDoc\n  npx opendoc start [folder]         Start its installed runtime`}
   npx opendoc create <id>            Create a document or presentation
   npx opendoc projects              Manage projects and membership
-  npx opendoc documents             List, show, rename, duplicate, delete, and restore documents
+  npx opendoc documents             List, show, rename, duplicate, delete, and restore documents; search their text
   npx opendoc templates             Inspect, check, and preview templates
   npx opendoc themes                Inspect, check, and preview themes
   npx opendoc tags                  Set types, status, and tags; find work
@@ -100,6 +100,8 @@ export async function main(rawArgs = process.argv.slice(2)) {
     const identity = packageIdentity(await packageMetadata());
     const usage = usageFor(identity.edition);
     const [command, ...args] = parsed.args;
+    // Loaded only for help, as errors.ts is only for a failure.
+    if (!command || command === 'help' || parsed.args.some(arg => arg === '--help' || arg === '-h')) (await import('./app-help')).sayHelpAsApp();
     if (!command || ['--help', '-h', 'help'].includes(command)) {
       // `help --json` is the catalogue of every command; --help --json keeps printing the usage text.
       if (json && command === 'help') console.log(JSON.stringify((await import('./registry')).helpCatalogue(identity.version, identity.edition)));
@@ -118,7 +120,7 @@ export async function main(rawArgs = process.argv.slice(2)) {
       if (startFolder && parsed.workspace) throw usageError('Choose start <folder> or --workspace <folder>, not both.');
     }
     const root = parsed.workspace || startFolder
-      ? await explicitWorkspace(parsed.workspace ?? startFolder!)
+      ? await explicitWorkspace(parsed.workspace ?? startFolder!).catch(error => { throw error.code === 'ENOENT' ? failing(`The folder ${parsed.workspace ?? startFolder} was not found.`, 'no-workspace') : error; })
       : await discoverWorkspace();
     if (root) {
       // A broken installation still answers --version; every other command needs it.
@@ -139,6 +141,8 @@ export async function main(rawArgs = process.argv.slice(2)) {
     if (!root && command === 'packs') {
       await (await import('../packs/cli')).runPacksCli([...(json ? ['--json'] : []), ...args]); return;
     }
+    // A mistyped command is one wherever it is run, not a missing workspace.
+    if (!root && !(await import('./registry')).commandNames.includes(command)) throw usageError(`Unknown command: ${command}. Use npx opendoc --help.`);
     if (!root) throw failing(`No OpenDoc workspace found. Run npx --yes ${identity.name} init <folder>, or use --workspace <folder> for an existing workspace.`, 'no-workspace');
     const flags = [...(json ? ['--json'] : []), ...args];
     // A workspace the app opened read-only refuses every command that writes (the version policy); reading, rendering and exporting go on.
@@ -187,7 +191,7 @@ export async function main(rawArgs = process.argv.slice(2)) {
     else await dispatch();
   } catch (error) {
     const { message, code, exitCode } = (await import('./errors')).failureOf(error);
-    console.error(message);
+    console.error((await import('./app-help')).inAppWords(message));
     if (json) console.log(JSON.stringify({ ok: false, error: message, code, ...(error instanceof RenderFailure ? { issues: error.issues } : {}) }));
     if (!process.exitCode) process.exitCode = exitCode;
   }

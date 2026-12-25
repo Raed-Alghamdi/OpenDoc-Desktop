@@ -230,7 +230,7 @@ export function createIntegrations(options = {}) {
     const steps = [];
     const prefix = environmentPrefix(app, target, record);
     const context = {
-      app, target, home, copyDirectory, record, steps, prefix: '', wasConnected: Boolean(existing), failureCode,
+      app, target, home, sourceDirectory, copyDirectory, record, steps, prefix: '', wasConnected: Boolean(existing), failureCode,
       async exec(label, args) {
         await mkdir(workingDirectory, { recursive: true, mode: 0o700 });
         const result = await runProgram(executable, args, { env: vendorEnv, cwd: workingDirectory, timeoutMs: commandTimeoutMs });
@@ -465,7 +465,13 @@ export function createIntegrations(options = {}) {
     });
   }
 
-  return { detect, overview, checkApp, connect, disconnect, status, refresh, copyDirectory, manifestFile: manifest.file };
+  /** For starting a program in the user's terminal (agent-launch.mjs): the login shell's PATH and settings as overview() reads them. */
+  async function terminalEnvironment() {
+    const { login, variables, pathDirectories } = await readEnvironment({ reuse: true });
+    return { env, home, platform, pathDirectories, variables, terminal: login.variables.TERMINAL ?? env.TERMINAL ?? '' };
+  }
+
+  return { terminalEnvironment, detect, overview, checkApp, connect, disconnect, status, refresh, copyDirectory, manifestFile: manifest.file };
 }
 
 export { appIds } from './apps.mjs';

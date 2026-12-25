@@ -4,8 +4,10 @@
 import { expect, test } from '@playwright/test';
 import { chmod, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { readConfig } from '../support/app.mjs';
-import { waitFor } from '../support/helpers.mjs';
+import { createBackup } from '../../../src/main/workspace/backup.mjs';
+import { newWorkspace, readConfig } from '../support/app.mjs';
+import { libraryReady, waitFor } from '../support/helpers.mjs';
+import { newHold } from '../support/hold.mjs';
 import { workDir } from '../support/paths.mjs';
 import { fakeTools, testReleaseKey } from '../support/updater.mjs';
 import { fakePackage, publish, sha512, startFeed } from './support/feed.mjs';
@@ -14,6 +16,7 @@ import { clickItem, menuLabels, updaterApp } from './support/launch.mjs';
 // The tests' runtime is build 7 (global-setup.mjs), so the feed offers build 8.
 const deb = { name: 'opendoc-desktop_0.6.1-8_amd64.deb', bytes: fakePackage(120_000) };
 const ready = 'A new version is ready: 0.6.1, build 8';
+const edits = 'You have text edits that are not saved.';
 // The release key of these runs: a throwaway one. The stand-in resources folder holds its public half where the app looks for the release
 // key, and the feed serves a .sig made with the private half for each file, as a release does.
 const key = testReleaseKey();
@@ -60,17 +63,108 @@ test.describe('a package install updates through one pkexec call', () => {
       expect(call).toHaveLength(9);
       // The script carries the stand-in release key, and the key the checks use is not an argument.
       expect(call[3]).toContain(key.publicPem.trimEnd());
-      const [dpkg] = await tools.calls('dpkg');
-      expect(dpkg[0]).toBe('-i');
-      expect(dpkg[1]).toMatch(/\/update\.deb$/);
-      expect(dpkg[1]).not.toBe(call[5]);
-      expect(await tools.calls('apt-get')).toEqual([]);
+      const [apt] = await tools.calls('apt-get');
+      expect(apt[0]).toBe('install');
+      expect(apt.at(-1)).toMatch(/\/update\.deb$/);
+      expect(apt.at(-1)).not.toBe(call[5]);
+      expect(await tools.calls('dpkg')).toEqual([]);
 
       // Only the metadata and the one file were asked for, and the dialogs were the offer and nothing else.
       const asked = (await feed.requests()).map(request => request.path.split('?')[0]);
       expect(asked).toEqual(['/generic/latest-linux.yml', `/generic/${deb.name}`, `/generic/${deb.name}.sig`]);
       expect((await run.dialogs()).map(dialog => dialog.message)).toEqual([ready]);
     } finally { await run.app.close().catch(() => {}); }
+  });
+
+  /** An app with an unsaved text edit and a downloaded update, "Later" answered, and every Leave or Stay answered with `answer`. */
+  const unsaved = async answer => {
+    await publish(feed, { version: '0.6.1', build: 8, files: [deb], signWith: key });
+    const run = await updaterApp({ config: { updateFeed: feed.url, defaultWorkspace: await newWorkspace('updater-unsaved') }, resources, path: [tools.bin], answers: [[ready, 'Later'], [edits, answer]] });
+    const page = await run.app.firstWindow();
+    await libraryReady(page);
+    await run.waitForDialog(ready);
+    await page.getByText('Welcome to OpenDoc').first().click();
+    await page.waitForSelector('canvas', { state: 'attached' });
+    await page.locator('button[data-text-target][aria-label^="Paragraph: A local place"]').first().click({ timeout: 180_000 });
+    await page.getByRole('button', { name: 'Edit selected text' }).click();
+    const field = page.getByLabel('Text correction');
+    await field.fill((await field.inputValue()).replace('A local place', 'A tiny local place'));
+    await page.keyboard.press('Control+Enter');
+    await expect.poll(() => page.evaluate(() => Object.keys(sessionStorage).some(name => name.startsWith('opendoc:text-draft:')))).toBe(true);
+    await waitFor(async () => (await menuLabels(run.app, ['Help'])).includes('Restart to Update'), { what: 'the Restart to Update menu item' });
+    return { run, page };
+  };
+  const asked = run => waitFor(async () => (await run.dialogs()).some(dialog => dialog.message === edits), { what: 'the Leave or Stay question' });
+  const quit = app => app.evaluate(({ app }) => { setImmediate(() => app.quit()); });
+
+  test('Restart to Update, then Leave: the app relaunches', async () => {
+    const { run } = await unsaved('Leave');
+    try {
+      await clickItem(run.app, ['Help', 'Restart to Update']);
+      expect(await exited(run.app, 60_000)).toBe(true);
+      expect(await run.relaunched()).toBe(true);
+    } finally { await run.app.close().catch(() => {}); }
+  });
+
+  test('Restart to Update, then Stay: a later quit does not start the app again', async () => {
+    const { run } = await unsaved('Stay');
+    try {
+      await clickItem(run.app, ['Help', 'Restart to Update']);
+      await asked(run);
+      expect(await exited(run.app, 3000)).toBe(false);
+      expect(await run.relaunched()).toBe(false);
+      await run.setAnswers([[edits, 'Leave']]);
+      await quit(run.app);
+      expect(await exited(run.app, 60_000)).toBe(true);
+      expect(await run.relaunched()).toBe(false);
+    } finally { await run.app.close().catch(() => {}); }
+  });
+
+  test('the page\u2019s own prompt answered with Stay forgets the restart too', async () => {
+    await publish(feed, { version: '0.6.1', build: 8, files: [deb], signWith: key });
+    const run = await updaterApp({ config: { updateFeed: feed.url, defaultWorkspace: await newWorkspace('updater-prompt') }, resources, path: [tools.bin], answers: [[ready, 'Later']] });
+    try {
+      const page = await run.app.firstWindow();
+      await libraryReady(page);
+      await waitFor(async () => (await menuLabels(run.app, ['Help'])).includes('Restart to Update'), { what: 'the Restart to Update menu item' });
+      // What the page does when it could not store a draft (useTextEditing.ts). Chromium asks only after a click.
+      await page.evaluate(() => { window.addEventListener('beforeunload', event => { if (!window.letGo) event.preventDefault(); }); });
+      await page.locator('body').click({ position: { x: 2, y: 2 } });
+      await run.app.evaluate(({ dialog }) => { globalThis.__stayed = 0; dialog.showMessageBoxSync = () => { globalThis.__stayed++; return 1; }; });
+      await clickItem(run.app, ['Help', 'Restart to Update']);
+      await waitFor(async () => (await run.app.evaluate(() => globalThis.__stayed)) > 0, { what: 'the page\u2019s prompt' });
+      expect(await exited(run.app, 3000)).toBe(false);
+      await page.evaluate(() => { window.letGo = true; });
+      await quit(run.app);
+      expect(await exited(run.app, 60_000)).toBe(true);
+      expect(await run.relaunched()).toBe(false);
+    } finally { await run.app.close().catch(() => {}); }
+  });
+
+  test('Restart to Update while a restore writes: the restore goes on, and a later quit does not start the app again', async () => {
+    await publish(feed, { version: '0.6.1', build: 8, files: [deb], signWith: key });
+    const workspace = await newWorkspace('updater-restore');
+    const hold = newHold();
+    const run = await updaterApp({ config: { updateFeed: feed.url, defaultWorkspace: workspace }, resources, path: [tools.bin], args: hold.args, env: hold.env, answers: [[ready, 'Later']] });
+    try {
+      await libraryReady(await run.app.firstWindow());
+      await waitFor(async () => (await menuLabels(run.app, ['Help'])).includes('Restart to Update'), { what: 'the Restart to Update menu item' });
+      await createBackup({ root: workspace, dataDir: join(run.home, '.local', 'share', 'opendoc-desktop'), from: '0.6.1', to: '0.6.1' });
+      await writeFile(join(workspace, 'later.txt'), 'made after the backup');
+      hold.hold('copy', workspace);
+      await clickItem(run.app, ['File', 'Workspace Backups…']);
+      const backups = await waitFor(() => run.app.windows().find(page => page.url() === 'app://shell/backups.html'), { what: 'the backups window' });
+      await backups.locator('li[data-backup]').getByRole('button', { name: /^Restore/ }).click();
+      await expect(backups.getByText('Keeping a copy of the files as they are…')).toBeVisible({ timeout: 60_000 });
+      await clickItem(run.app, ['Help', 'Restart to Update']);
+      await waitFor(async () => (await tools.calls('pkexec')).length === 1, { what: 'the installation' });
+      expect(await exited(run.app, 3000)).toBe(false);
+      hold.let('copy');
+      await run.waitForDialog('is as it was on');
+      await quit(run.app);
+      expect(await exited(run.app, 60_000)).toBe(true);
+      expect(await run.relaunched()).toBe(false);
+    } finally { hold.let('copy'); await run.app.close().catch(() => {}); }
   });
 
   test('a cancelled password prompt says so, keeps the download, and the app carries on', async () => {
@@ -81,6 +175,7 @@ test.describe('a package install updates through one pkexec call', () => {
       await run.waitForDialog('Update cancelled');
       expect(await tools.calls('pkexec')).toHaveLength(1);
       expect(await tools.calls('dpkg')).toEqual([]);
+      expect(await tools.calls('apt-get')).toEqual([]);
       expect(await run.relaunched()).toBe(false);
       expect(await exited(run.app, 1500)).toBe(false);
       expect(await readdir(join(run.updaterCache, 'pending'))).toContain(deb.name);
@@ -118,6 +213,7 @@ test.describe('a package install updates through one pkexec call', () => {
       expect(failure.detail).not.toContain('sudo apt install');
       expect(await tools.calls('pkexec')).toEqual([]);
       expect(await tools.calls('dpkg')).toEqual([]);
+      expect(await tools.calls('apt-get')).toEqual([]);
       expect(await run.relaunched()).toBe(false);
       // Asked for when the download finished, and once more when the install was tried.
       const signatureRequests = (await feed.requests()).filter(request => request.path.endsWith('.sig'));
@@ -136,6 +232,7 @@ test.describe('a package install updates through one pkexec call', () => {
       expect(failure.detail).not.toContain('sudo apt install');
       expect(await tools.calls('pkexec')).toHaveLength(1);
       expect(await tools.calls('dpkg')).toEqual([]);
+      expect(await tools.calls('apt-get')).toEqual([]);
       expect(await run.relaunched()).toBe(false);
     } finally { await run.app.close().catch(() => {}); }
   });
@@ -148,6 +245,7 @@ test.describe('a package install updates through one pkexec call', () => {
       const failure = await run.waitForDialog('The update could not be installed');
       expect(failure.detail).toContain('not signed with the OpenDoc Desktop release key');
       expect(await tools.calls('dpkg')).toEqual([]);
+      expect(await tools.calls('apt-get')).toEqual([]);
     } finally { await run.app.close().catch(() => {}); }
   });
 

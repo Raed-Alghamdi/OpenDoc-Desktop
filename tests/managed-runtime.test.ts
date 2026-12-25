@@ -176,7 +176,7 @@ test('the version table in a managed workspace: older patch opens, newer patch a
   if (minor > 0) {
     result = await opendoc(workspace, 'projects', 'list', '--json');
     assert.equal(result.code, 1);
-    assert.match(json(result.stdout).error, /Open this workspace in opendoc-desktop to upgrade it\./);
+    assert.match(json(result.stdout).error, /Open this workspace in OpenDoc Desktop to upgrade it\./);
     assert.doesNotMatch(json(result.stdout).error, /npm install/);
     assert.equal((await opendoc(workspace, '--version')).code, 0);
   }
@@ -262,20 +262,28 @@ test('opendoc start never serves a writable UI on a workspace whose pin is newer
   let logs = '';
   child.stdout.on('data', value => { logs += value; }); child.stderr.on('data', value => { logs += value; });
   const exited = new Promise(accept => child.once('exit', accept));
-  t.after(async () => { child.kill('SIGINT'); await exited; });
-  const deadline = Date.now() + 120_000;
-  let origin: string | undefined;
-  while (!origin && Date.now() < deadline) {
-    origin = logs.split('\n').map(line => { try { return JSON.parse(line).origin as string | undefined; } catch { return undefined; } }).find(Boolean);
-    if (!origin) { if (child.exitCode !== null) throw new Error(logs); await new Promise(accept => setTimeout(accept, 200)); }
+  try {
+    const deadline = Date.now() + 120_000;
+    let origin: string | undefined;
+    while (!origin && Date.now() < deadline) {
+      origin = logs.split('\n').map(line => { try { return JSON.parse(line).origin as string | undefined; } catch { return undefined; } }).find(Boolean);
+      if (!origin) { if (child.exitCode !== null) throw new Error(logs); await new Promise(accept => setTimeout(accept, 200)); }
+    }
+    assert.ok(origin, logs);
+    const session = await fetch(`${origin}/api/session`).then(response => response.json()) as { token: string; readOnly?: { reason: string; message: string } };
+    assert.equal(session.readOnly?.reason, 'newer-patch');
+    assert.match(session.readOnly!.message, /Update the app to edit it\./);
+    const write = await fetch(`${origin}/api/projects`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-OpenDoc-Token': session.token, Origin: origin }, body: '{"name":"Nope"}' });
+    assert.equal(write.status, 403);
+    assert.equal(((await write.json()) as { code: string }).code, 'workspace-read-only');
+  } finally {
+    // Before the folder is deleted, and so not in t.after: the service still writes into it, the deletion then fails, and a
+    // step registered later is skipped. The service would live on and hold up the whole run.
+    const stuck = setTimeout(() => child.kill('SIGKILL'), 15_000);
+    child.kill('SIGINT');
+    await exited;
+    clearTimeout(stuck);
   }
-  assert.ok(origin, logs);
-  const session = await fetch(`${origin}/api/session`).then(response => response.json()) as { token: string; readOnly?: { reason: string; message: string } };
-  assert.equal(session.readOnly?.reason, 'newer-patch');
-  assert.match(session.readOnly!.message, /Update the app to edit it\./);
-  const write = await fetch(`${origin}/api/projects`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-OpenDoc-Token': session.token, Origin: origin }, body: '{"name":"Nope"}' });
-  assert.equal(write.status, 403);
-  assert.equal(((await write.json()) as { code: string }).code, 'workspace-read-only');
 });
 
 /**
@@ -325,7 +333,7 @@ for (const reason of ['declined-upgrade', 'restored-backup'] as const) {
     await rm(record);
     const gone = await opendoc(workspace, 'projects', 'list', '--json');
     assert.equal(gone.code, 1);
-    assert.match(json(gone.stdout).error, /Open this workspace in opendoc-desktop to upgrade it\./);
+    assert.match(json(gone.stdout).error, /Open this workspace in OpenDoc Desktop to upgrade it\./);
     // A record whose app has stopped does not count either.
     await writeFile(record, JSON.stringify({ pid: 2 ** 22 - 3, startedAt: '2026-01-01T00:00:00.000Z', version: pkg.version, build: 1, readOnly: { reason, message } }));
     assert.match(json((await opendoc(workspace, 'projects', 'list', '--json')).stdout).error, /to upgrade it\./);

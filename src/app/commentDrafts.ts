@@ -1,4 +1,5 @@
 import type { DocumentSelection } from "../shared/selection";
+import { keptInMemory } from "./documentKey";
 
 /** Range drafts must not silently move to another phrase in the same paragraph. */
 export function commentDraftKey(selection: DocumentSelection | null) {
@@ -23,8 +24,7 @@ export type CommentDrafts = Readonly<Record<string, string>>;
 type DraftStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 // The browser session is the boundary: drafts stay local and expire with the tab.
-export function createCommentDraftStore(storage: () => DraftStorage | undefined = () => window.sessionStorage) {
-  const memory = new Map<string, CommentDrafts>();
+export function createCommentDraftStore(storage: () => DraftStorage | undefined = () => window.sessionStorage, memory = new Map<string, CommentDrafts>()) {
   const key = (documentId: string) => `opendoc:comment-drafts:${documentId}`;
 
   function read(documentId: string): CommentDrafts {
@@ -72,4 +72,4 @@ export function createCommentDraftStore(storage: () => DraftStorage | undefined 
   return { read, set, clearSubmitted };
 }
 
-export const commentDrafts = createCommentDraftStore();
+export const commentDrafts = createCommentDraftStore(undefined, keptInMemory('opendoc:comment-drafts:'));

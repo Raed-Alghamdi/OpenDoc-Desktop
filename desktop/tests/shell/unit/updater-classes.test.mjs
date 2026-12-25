@@ -8,7 +8,7 @@ import { createServer, request as httpRequest } from 'node:http';
 import { chmod, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { createUpdaterClass, noSignatureMessage, signatureUrl } from '../../../src/main/updater/classes.mjs';
+import { createUpdaterClass, noInstallNumber, noSignatureMessage, signatureUrl } from '../../../src/main/updater/classes.mjs';
 import { fakeTools, newUpdater, scratch } from '../support/updater.mjs';
 
 // electron-updater needs an HTTP executor of its own when it is not given Electron's: builder-util-runtime's, on Node's http module.
@@ -130,6 +130,7 @@ test('a refusal for a missing signature never starts pkexec', async () => {
   assert.deepEqual([result.outcome, result.reason], ['failed', 'no-signature']);
   assert.deepEqual(await tools.calls('pkexec'), []);
   assert.deepEqual(await tools.calls('dpkg'), []);
+  assert.deepEqual(await tools.calls('apt-get'), []);
   // With PATH pointing at the fake tools the real install would have called pkexec; here the class stops before it.
   const before = process.env.PATH;
   process.env.PATH = tools.bin;
@@ -171,6 +172,28 @@ async function downloadFrom({ sig, loopback = true, type = 'deb' }) {
     return { updater, file, requests, signature: await readFile(`${file}.ed25519.sig`).catch(() => null) };
   } finally { server.close(); }
 }
+
+test('a check says nothing that tells one installation from another, and an older version\'s number is removed', async () => {
+  const asked = [];
+  const server = createServer((request, response) => { asked.push(request.headers); response.statusCode = 404; response.end('no'); });
+  await new Promise(accept => server.listen(0, '127.0.0.1', accept));
+  try {
+    for (const earlier of [null, '1d1f9c4e-9d3f-5a53-8c1b-2f6f0f6f7a10']) {
+      const folder = await scratch('number');
+      const file = join(folder, '.updaterId');
+      if (earlier) await writeFile(file, earlier);
+      const updater = newUpdater(createUpdaterClass('deb', { getBuild: () => 1 }), '0.6.1', folder);
+      assert.equal(updater.app.userDataPath, folder); // where electron-updater keeps the number
+      updater.httpExecutor = new NodeExecutor();
+      updater.setFeedURL({ provider: 'generic', url: `http://127.0.0.1:${server.address().port}/` });
+      await assert.rejects(updater.checkForUpdates());
+      assert.equal(existsSync(file), false);
+    }
+  } finally { server.close(); }
+  assert.equal(asked.length, 2);
+  assert.deepEqual(asked[0], asked[1]);
+  assert.equal(asked[0]['x-user-staging-id'], noInstallNumber);
+});
 
 test('after the package is downloaded its .sig is fetched from the same folder and stored beside it', async () => {
   const sig = Buffer.alloc(64, 9);
@@ -284,6 +307,20 @@ test('the AppImage preflight also checks free space (about the size of the AppIm
   assert.match(blocked.message, /not enough free space/);
   const roomy = await appImageSetup({ seams: { statfs: () => ({ bavail: 1e9, bsize: 4096 }) } });
   assert.deepEqual(await roomy.updater.preflight(), { ok: true });
+});
+
+test('the AppImage preflight removes the copy a killed swap left, before it counts the room', async () => {
+  const { updater, apps } = await appImageSetup();
+  await writeFile(join(apps, `.opendoc-desktop-x86_64.AppImage.update-${process.pid}`), 'copy');
+  assert.deepEqual(await updater.preflight(), { ok: true });
+  assert.deepEqual(await readdir(apps), ['opendoc-desktop-x86_64.AppImage']);
+});
+
+test('the preflight finds the copy of an AppImage with a version in its name, which was staged under the release name', async () => {
+  const { updater, apps } = await appImageSetup({ name: 'OpenDoc-0.6.1.AppImage' });
+  await writeFile(join(apps, `.opendoc-desktop-x86_64.AppImage.update-${process.pid}`), 'copy');
+  assert.deepEqual(await updater.preflight(), { ok: true });
+  assert.deepEqual(await readdir(apps), ['OpenDoc-0.6.1.AppImage']);
 });
 
 test('the stock swap is not used: doInstall does not unlink the AppImage first', async () => {

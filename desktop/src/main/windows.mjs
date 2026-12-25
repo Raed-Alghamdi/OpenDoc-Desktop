@@ -141,10 +141,14 @@ export class WorkspaceWindow {
     // Answer the page's own beforeunload prompt (the page registers one only when it could not store a draft):
     // without an answer, Electron ignores close and quit while the page holds one. preventDefault means leave.
     window.webContents.on('will-prevent-unload', event => {
+      clearTimeout(this.silent); // it does answer, and the user may take as long as they like
       if (this.approved || confirmLeaveNow(window)) {
         event.preventDefault();
         void this.drafts?.forget();
-      } else forgetRestart(); // "Stay": a later quit is not the restart an update asked for
+      } else {
+        forgetRestart(); // "Stay": a later quit is not the restart an update asked for
+        this.onStays?.();
+      }
     });
     window.on('close', event => {
       this.#remember();
@@ -157,7 +161,7 @@ export class WorkspaceWindow {
     const later = () => { clearTimeout(timer); timer = setTimeout(() => this.#remember(), 400); };
     window.on('resize', later);
     window.on('move', later);
-    window.on('closed', () => { clearTimeout(timer); this.onClosed(); });
+    window.on('closed', () => { clearTimeout(timer); clearTimeout(this.silent); this.onClosed(); });
     return window;
   }
 
@@ -201,9 +205,12 @@ export class WorkspaceWindow {
       this.checked = true;
       // From here a new close request is a new attempt (the page's own prompt may have been answered with Stay).
       this.asking = null;
+      // The page's own prompt may still keep the window open. A page that neither asks nor goes hangs, and its window goes as above.
+      const stays = new Promise(accept => { this.onStays = () => accept(false); });
+      clearTimeout(this.silent);
+      this.silent = setTimeout(() => this.window.destroy(), answerMs);
       this.window.close();
-      // The page's own prompt may still keep the window open.
-      return await Promise.race([this.closed.then(() => true), new Promise(accept => setTimeout(accept, 1500, false))]);
+      return await Promise.race([this.closed.then(() => true), stays]);
     })();
     this.asking = pending;
     // Only the question itself blocks a second request; a refusal clears it too.

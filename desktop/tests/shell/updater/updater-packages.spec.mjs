@@ -335,18 +335,50 @@ done
     } finally { await run.app.close().catch(() => {}); }
   });
 
-  test('the page\u2019s own prompt answered with Stay installs nothing either', async () => {
+  /** An app with a downloaded update, "Later" answered, whose page may hold its closing up. */
+  const closing = async () => {
     await publish(feed, { version: '0.6.1', build: 8, files: [deb], signWith: key });
     const run = await updaterApp({ config: { updateFeed: feed.url, defaultWorkspace: await newWorkspace('updater-prompt') }, resources, path: [tools.bin], answers: [[ready, 'Later']] });
+    const page = await run.app.firstWindow();
+    await libraryReady(page);
+    await page.locator('body').click({ position: { x: 2, y: 2 } }); // Chromium lets a page ask only after a click
+    return { run, page };
+  };
+  /** Answer the page's own prompt (the page has one when it could not store a draft: useTextEditing.ts) after `ms`. The app stands still until then. */
+  const answerPrompt = (app, response, ms) => app.evaluate(({ dialog }, given) => {
+    dialog.showMessageBoxSync = () => { globalThis.__prompted = true; for (const until = Date.now() + given.ms; Date.now() < until;); return given.response; };
+  }, { response, ms });
+
+  test('the page\u2019s own prompt answered with Leave after a while: the update is installed all the same', async () => {
+    const { run, page } = await closing();
     try {
-      const page = await run.app.firstWindow();
-      await libraryReady(page);
-      // What the page does when it could not store a draft (useTextEditing.ts). Chromium asks only after a click.
-      await page.evaluate(() => { window.addEventListener('beforeunload', event => { if (!window.letGo) event.preventDefault(); }); });
-      await page.locator('body').click({ position: { x: 2, y: 2 } });
-      await run.app.evaluate(({ dialog }) => { globalThis.__stayed = 0; dialog.showMessageBoxSync = () => { globalThis.__stayed++; return 1; }; });
+      await page.evaluate(() => { window.addEventListener('beforeunload', event => { event.preventDefault(); }); });
+      await answerPrompt(run.app, 0, 2500);
       await restartToUpdate(run.app);
-      await waitFor(async () => (await run.app.evaluate(() => globalThis.__stayed)) > 0, { what: 'the page\u2019s prompt' });
+      expect(await exited(run.app, 60_000)).toBe(true);
+      expect(await tools.calls('pkexec')).toHaveLength(1);
+      expect(await run.relaunched()).toBe(true);
+    } finally { await run.app.close().catch(() => {}); }
+  });
+
+  test('a page that hangs as it closes loses its window after a few seconds, and the update is installed', async () => {
+    const { run, page } = await closing();
+    try {
+      await page.evaluate(() => { window.addEventListener('beforeunload', () => { for (;;); }); });
+      await restartToUpdate(run.app);
+      expect(await exited(run.app, 60_000)).toBe(true);
+      expect(await tools.calls('pkexec')).toHaveLength(1);
+      expect(await run.relaunched()).toBe(true);
+    } finally { await run.app.close().catch(() => {}); }
+  });
+
+  test('the page\u2019s own prompt answered with Stay installs nothing either, however long the answer takes', async () => {
+    const { run, page } = await closing();
+    try {
+      await page.evaluate(() => { window.addEventListener('beforeunload', event => { if (!window.letGo) event.preventDefault(); }); });
+      await answerPrompt(run.app, 1, 5500);
+      await restartToUpdate(run.app);
+      await waitFor(() => run.app.evaluate(() => globalThis.__prompted === true), { what: 'the page\u2019s prompt' });
       expect(await exited(run.app, 3000)).toBe(false);
       expect(await tools.calls('pkexec')).toEqual([]);
       await page.evaluate(() => { window.letGo = true; });

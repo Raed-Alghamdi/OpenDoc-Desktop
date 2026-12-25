@@ -454,7 +454,7 @@ A journal found at the next open of the workspace, or on the backups page, is ac
 ### Window behaviour
 
 - Closing the window (or quitting) while the page holds an unsaved text draft (a `sessionStorage` key starting `opendoc:text-draft:`) asks Leave or Stay. Stay keeps the window, the service and the draft.
-- The page's own `beforeunload` prompt (registered only when a draft could not be stored) is answered with the same question. Without an answer, Electron would ignore every close and quit.
+- The page's own `beforeunload` prompt (registered only when a draft could not be stored) is answered with the same question, and the app waits for the answer however long it takes. Without an answer, Electron would ignore every close and quit. A page that hangs as it closes loses its window after five seconds, as one that does not say whether it has unsaved edits does.
 - "Show in folder" goes through the bridge's `showInFolder`, which selects the file. The service's own reveal route, which the browser edition uses, still starts a file manager from the host (`xdg-open`; `open -R` on macOS). The service removes `ELECTRON_RUN_AS_NODE` from the environment of programs it starts for the user (`externalEnv()`, `src/server/external-env.ts`); `workspace-flow.spec.mjs` checks that a stub `xdg-open` does not see it.
 - The window title is the page title followed by `OpenDoc Desktop`, the name the app shows people in titles, About, the menus and its messages (`displayName` in `identity.mjs`). Files, folders, the process and the package keep `opendoc-desktop` (`appName`). On macOS the app menu's title comes from the bundle's name, which is still `opendoc-desktop`.
 - The window cannot be made smaller than 640 by 480, the same floor a saved size is restored with.

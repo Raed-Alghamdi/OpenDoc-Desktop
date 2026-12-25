@@ -81,10 +81,10 @@ test('the text that takes the room is named, and not the one below that it pushe
 });
 
 test('a text that would fit by itself is not blamed for a smaller one that would not, however much it grew', async () => {
-  // A small line above the box of a large title, a label in that box, a row that is cut off (its edge is out of the box then, and
-  // not its text), and a line at the foot.
-  const draft = await draftOf(deck(`<View style={{position:'absolute',left:40,top:30,width:300,height:28,overflow:'hidden'}}><Paragraph id="a-small" style={{fontSize:10}}>Small line</Paragraph></View>
-<View style={{position:'absolute',left:40,top:66,width:500,height:130,overflow:'hidden'}}><Paragraph id="a-label" style={{fontSize:10}}>Label</Paragraph><Heading id="a-title" level={1} style={{fontSize:30}}>First head</Heading><Paragraph id="a-copy" style={{fontSize:10}}>Copy</Paragraph></View>
+  // A small line with a number under it, a label above a large title in the next box, a row that is cut off (its edge is out of the
+  // box then, and not its text), and a line at the foot.
+  const draft = await draftOf(deck(`<View style={{position:'absolute',left:40,top:30,width:300,height:44,overflow:'hidden'}}><Paragraph id="a-small" style={{fontSize:10}}>Small line</Paragraph><Paragraph id="a-number" style={{fontSize:10}}>Number</Paragraph></View>
+<View style={{position:'absolute',left:40,top:78,width:500,height:130,overflow:'hidden'}}><Paragraph id="a-label" style={{fontSize:10}}>Label</Paragraph><Heading id="a-title" level={1} style={{fontSize:30}}>First head</Heading><Paragraph id="a-copy" style={{fontSize:10}}>Copy</Paragraph></View>
 <View style={{position:'absolute',left:40,top:300,width:300,height:80,overflow:'hidden'}}><View style={{padding:15,backgroundColor:'#eeeeee'}}><Paragraph id="a-cell" style={{fontSize:12,lineHeight:1.5}}>Cell text</Paragraph></View></View>
 <View style={{position:'absolute',left:40,top:515,width:300}}><Paragraph id="a-foot" style={{fontSize:9}}>Foot line</Paragraph></View>`), 'presentation');
   const title = 'A headline that takes two lines of the box that it has for itself', small = 'Small words that go on for longer than the line has room, and then for some more, over three lines and a bit of a fourth one';
@@ -95,6 +95,8 @@ test('a text that would fit by itself is not blamed for a smaller one that would
       const { misfit } = await draft.preview({ 'First head': title, [text]: small.repeat(times) });
       assert.deepEqual([misfit?.targetId, misfit?.message], [draft.target(text).id, '“Small words that go on for longer than…” does not fit its place on slide 1. Shorten it, then save.']);
     }
+    // The number is pushed out of its box then, and over the label, which has grown by more than that.
+    assert.equal((await draft.preview({ 'Small line': small, Label: small.repeat(2) })).misfit?.targetId, draft.target('Small line').id);
     assert.equal(await draft.says({ 'Small line': long, 'First head': `Another ${long}` }), '2 texts do not fit their places. The first is “Words that somebody pasted here without…” on slide 1. Shorten them, then save.');
   } finally { await draft.cleanup(); }
 });

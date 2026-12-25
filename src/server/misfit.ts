@@ -43,7 +43,7 @@ function tooLong(issue: ReviewIssue, errors: ReviewIssue[], saved: RenderArtifac
   // Not so for a text that a header runs into, or for what is left of a lost one: those are out of place and stick out of nothing.
   if (sticksOut(bounds) > 0) {
     const onPage = (target: TextTarget) => target.lines.filter(line => line.page === issue.page);
-    const own = most(changed.filter(target => onPage(target).some(line => startsIn(line, bounds))));
+    const own = most(changed.filter(target => [bounds, place].every(box => onPage(target).some(line => startsIn(line, box)))));
     const same = errors.filter(item => item.page === issue.page && isDeepStrictEqual(placeOf(item), place));
     const all = [...same.flatMap(item => item.bounds ?? []), ...targets.filter(target => same.some(item => item.blockId === target.blockId)).flatMap(onPage)];
     if (own && own.by >= Math.max(...all.map(sticksOut)) - tolerance) return own.target;

@@ -427,7 +427,8 @@ export class UpdateController {
     this.asked++;
     try {
       const mac = this.updaterType === 'mac';
-      const answer = await this.show({
+      const gone = new AbortController();
+      const answered = this.show({
         type: 'info',
         title,
         message: `A new version is ready: ${describeInfo(info)}`,
@@ -436,7 +437,10 @@ export class UpdateController {
         defaultId: unasked ? 1 : 0,
         cancelId: 1,
         noLink: true,
+        signal: gone.signal,
       });
+      this.closeOffer = () => { gone.abort(); return answered; }; // as with Later, once the question is gone
+      const answer = await answered.finally(() => { this.closeOffer = null; });
       if (answer.response === 0) await this.restartToUpdate();
     } finally { this.offering = false; }
   }
@@ -454,9 +458,10 @@ export class UpdateController {
     this.generation++; // a check that is running is dropped, for the reason check() gives
     this.#changed();
     let result;
-    try { result = await this.updater.installDownloaded({ whileClosed: this.whileClosed }); }
-    catch (error) { result = { outcome: 'failed', message: firstLine(error) }; }
-    finally { this.installing = false; }
+    try {
+      await this.closeOffer?.(); // chosen in the menu or in Settings while that question waits: this is the answer to it
+      result = await this.updater.installDownloaded({ whileClosed: this.whileClosed });
+    } catch (error) { result = { outcome: 'failed', message: firstLine(error) }; } finally { this.installing = false; }
     this.log(`install: ${result.outcome}${result.message ? ` (${firstLine(result.message)})` : ''}`);
     if (result.outcome === 'installed') {
       this.ready = null;

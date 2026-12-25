@@ -511,6 +511,25 @@ done
     } finally { await run.app.close().catch(() => {}); }
   });
 
+  test('Restart to update in Settings while the offer still waits on the workspace window is the answer to it', async () => {
+    await publish(feed, { version: '0.6.1', build: 8, files: [deb], signWith: key });
+    const run = await updaterApp({ config: { updateFeed: feed.url, checkForUpdates: false, defaultWorkspace: await newWorkspace('updater-offer') }, resources, path: [tools.bin] });
+    try {
+      await libraryReady(await run.app.firstWindow());
+      await run.app.evaluate(({ dialog }) => {
+        const real = dialog.showMessageBox;
+        dialog.showMessageBox = (...args) => { const { signal, cancelId } = args.at(-1); return signal ? new Promise(accept => { signal.addEventListener('abort', () => accept({ response: cancelId })); }) : real(...args); };
+      });
+      await clickItem(run.app, ['Help', 'Check for Updates…']);
+      await offered(run.app);
+      await (await openSettings(run.app)).getByRole('button', { name: 'Restart to update' }).evaluate(button => { button.click(); });
+      expect(await exited(run.app, 60_000)).toBe(true);
+      expect(await tools.calls('pkexec')).toHaveLength(1);
+      expect(await run.relaunched()).toBe(true);
+      expect(await run.dialogs()).toEqual([]);
+    } finally { await run.app.close().catch(() => {}); }
+  });
+
   test('without the password the workspace is back, its text can be edited and saved, and the update stays on offer', async () => {
     await publish(feed, { version: '0.6.1', build: 8, files: [deb], signWith: key });
     const workspace = await newWorkspace('updater-back');

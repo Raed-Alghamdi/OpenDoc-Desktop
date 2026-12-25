@@ -525,7 +525,7 @@ The file is downloaded in the background and "Restart to Update" is offered (a d
 
 **The workspace is closed first** (`src/main/install-flow.mjs`). The package manager replaces the app's files one after the other, which takes ten seconds or more, and a worker of the service that starts meanwhile is half old and half new and crashes. So "Restart to Update" goes in this order:
 
-1. What cannot be interrupted: a workspace that is being opened, created or closed, a restore, an export, an open question of the app. The app names it, installs nothing, and the offer stays.
+1. What cannot be interrupted: a workspace that is being opened, created or closed, a restore, an export, an open question of the app. The app names it, installs nothing, and the offer stays. The offer itself is no such question: "Restart to Update" in the menu or in Settings while it waits closes it and is the answer to it.
 2. Letting go of the workspace, as for another one: unsaved edits are asked about, the window closes and the service stops. After **Stay** nothing is installed, and nothing is said. From the click on no workspace, picker or restore starts, because it would run beside the installer, and the menu has Quit and nothing else.
 3. The status window, "Installing the update", is the only one from here on.
 4. One asynchronous `pkexec` call, so that window never freezes behind the password prompt.

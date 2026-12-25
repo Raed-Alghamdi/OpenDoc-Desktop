@@ -411,6 +411,20 @@ test('while the install runs the menu offers no second click, and a second call 
   assert.equal(updater.installs, 1);
 });
 
+test('Restart to Update in the menu or in Settings while the offer still waits is the answer to it: the offer goes first', async () => {
+  const { controller, updater } = await setup({ type: 'deb', script: { check: downloadedUpdate() } });
+  const steps = [];
+  controller.show = options => new Promise(accept => {
+    steps.push('offer');
+    options.signal.addEventListener('abort', () => setTimeout(() => { steps.push('offer gone'); accept({ response: options.cancelId }); }, 20));
+  });
+  updater.script.install = () => { steps.push('install'); return { outcome: 'installed' }; };
+  await controller.start();
+  await waitFor(() => steps.length);
+  await controller.restartToUpdate();
+  assert.deepEqual(steps, ['offer', 'offer gone', 'install']);
+});
+
 test('a package is installed with the workspace closed, and the app restarts after that', async () => {
   const order = [];
   const { controller, shown } = await setup({

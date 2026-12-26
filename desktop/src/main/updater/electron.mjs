@@ -13,7 +13,6 @@ import { UpdateController } from './controller.mjs';
 import { macBundleState, readHelperLogs, removeLeftovers } from './mac-install.mjs';
 import { isLoopbackHost, updateConfigIsLoopback } from './feed.mjs';
 import { guardRedirects, guardSession } from './http-guard.mjs';
-import { restartAtQuit } from './restart.mjs';
 import { readTestBuild, testDialogAnswer, testModeAllowed } from '../build-mode.mjs';
 
 /**
@@ -109,7 +108,7 @@ export function createUpdates({ config, getVersion, getBuild, parent, whileClose
       return answer ? Promise.resolve(answer) : ask('showMessageBox', parent(), options);
     },
     openExternal,
-    relaunch: restartAtQuit,
+    relaunch: () => app.relaunch(),
     quit: () => app.quit(),
     whileClosed,
     onChange,

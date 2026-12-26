@@ -7,7 +7,6 @@ import { contextTemplate } from './context-menu.mjs';
 import { displayName } from './identity.mjs';
 import { classifyNavigation, classifyWindowOpen, isPdfViewerFrame, originOf } from './policy.mjs';
 import { openExternal } from './session-policy.mjs';
-import { forgetRestart } from './updater/restart.mjs';
 import { showWhenReady } from './window-show.mjs';
 import { defaultSize, loadWindowState, minimumSize, restoreBounds, saveWindowState } from './window-state.mjs';
 
@@ -154,10 +153,7 @@ export class WorkspaceWindow {
       if (this.approved || confirmLeaveNow(window)) {
         event.preventDefault();
         void this.drafts?.forget();
-      } else {
-        forgetRestart(); // "Stay": a later quit is not the restart an update asked for
-        this.onStays?.();
-      }
+      } else this.onStays?.();
     });
     window.on('close', event => {
       this.#remember();
@@ -212,7 +208,7 @@ export class WorkspaceWindow {
         return true;
       }
       if (unsaved) {
-        if (!(await confirmLeave(this.window))) { forgetRestart(); return false; }
+        if (!(await confirmLeave(this.window))) return false;
         this.approved = true;
         await this.drafts?.forget();
       }

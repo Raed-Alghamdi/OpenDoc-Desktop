@@ -231,6 +231,27 @@ done
     } finally { await run.app.close().catch(() => {}); }
   });
 
+  test('closing the small window while the workspace opens again ends the app: it was the only window', async () => {
+    await publish(feed, { version: '0.6.1', build: 8, files: [deb], signWith: key });
+    const pkexec = await unanswered();
+    const workspace = await newWorkspace('updater-back-closed');
+    const hold = newHold();
+    const run = await updaterApp({ config: { updateFeed: feed.url, defaultWorkspace: workspace }, resources, path: [tools.bin], args: hold.args, env: hold.env, answers: [[ready, 'Later']] });
+    try {
+      await libraryReady(await run.app.firstWindow());
+      await restartToUpdate(run.app);
+      await waitFor(async () => await pkexec.asked() === 1, { what: 'the question for the password' });
+      const waiting = await waitingWindow(run.app);
+      hold.hold('look', workspace); // the workspace opens for as long as the test lasts
+      await waiting.getByRole('button', { name: 'Cancel' }).click();
+      await expect(waiting.getByText('Opening the workspace…')).toBeVisible();
+      await run.app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].close(); }).catch(() => {});
+      expect(await exited(run.app, 30_000)).toBe(true);
+      expect(await messages(run)).toEqual([ready]);
+      for (const name of ['update.lock', 'desktop.json']) expect(existsSync(join(workspace, '.opendoc', name))).toBe(false);
+    } finally { hold.let('look'); await run.app.close().catch(() => {}); }
+  });
+
   test('a quit while the password is asked for ends the question and the app', async () => {
     await publish(feed, { version: '0.6.1', build: 8, files: [deb], signWith: key });
     const pkexec = await unanswered();

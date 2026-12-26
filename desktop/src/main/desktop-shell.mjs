@@ -145,7 +145,11 @@ export class DesktopShell {
       },
       wait: async () => {
         this.#progress(null); // what an upgrade may have left
-        this.#progress(this.install.shown.text, 'Installing the update', { lede: 'OpenDoc Desktop restarts by itself when it is done.', parent: null });
+        this.#progress(this.install.shown.text, 'Installing the update', {
+          lede: 'OpenDoc Desktop restarts by itself when it is done.', parent: null,
+          // Closed while the workspace opens again, it was the only window: the app ends, as it does at launch.
+          onDismiss: () => { if (!this.current?.window && !this.picker) { this.opening?.abort.abort(); this.#quit(); } },
+        });
         for (const window of BrowserWindow.getAllWindows()) if (window !== this.status) window.destroy();
         await Promise.all([this.#refreshMenu(), whenShown(this.status)]); // on screen before the system's question, not over it
       },

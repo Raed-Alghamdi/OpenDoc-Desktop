@@ -141,7 +141,8 @@ export class DesktopShell {
         const current = was = this.current;
         if (this.stopped || this.ending) return false;
         void this.#refreshMenu(); // Quit alone, from the click on
-        return this.#leaveCurrent(() => current.window.quits ? undefined : left()); // the user can quit while Leave or Stay is asked
+        const closed = await this.#leaveCurrent(() => current.window.quits ? undefined : left(), { keepText: true }); // the user can quit while Leave or Stay is asked
+        return closed || (!current.window.window.isDestroyed() && current.window.place?.openText ? 'A comment or a form with text is still open.' : false);
       },
       wait: async () => {
         this.#progress(null); // what an upgrade may have left
@@ -580,14 +581,14 @@ export class DesktopShell {
 
   /**
    * Let go of the open workspace: ask about unsaved edits, close its window, stop its service. False if the user stays, or quit
-   * meanwhile. `left` runs once the user has agreed, before the service is stopped.
+   * meanwhile. `left` runs once the user has agreed, before the service is stopped. `options` are those of the window's requestClose().
    */
-  async #leaveCurrent(left) {
+  async #leaveCurrent(left, options) {
     const current = this.current;
     if (!current) return true;
     this.switching = true;
     const gone = current.window.window.isDestroyed(); // closed while a restore was writing, which refused the quit
-    if (!(await current.window.requestClose())) { this.switching = false; return false; }
+    if (!(await current.window.requestClose(options))) { this.switching = false; return false; }
     this.current = null;
     this.leaving = (async () => { await left?.(); await this.#teardown(current); })(); // a quit and an open wait for this
     await this.leaving;

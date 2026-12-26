@@ -250,7 +250,7 @@ What the app does next depends on how it was installed:
   - When you cancel the prompt, or the installation fails, the workspace opens again as it was: the same document, with the text edits you had not saved, also after **Leave**, and a comment you had not sent. The update stays on offer.
   - **Cancel** in the small window does the same as cancelling the prompt, and so does closing it. Once you have given your password the installer cannot be stopped: the app waits for it, also when you quit.
   - While another program is installing software, some systems wait until it is done. After a minute the small window says that this may be the reason.
-  - While a backup is restored, an export runs or a question of the app waits for your answer, the app says so and installs nothing. Choose **Restart to Update** again when that is done.
+  - While a backup is restored, an export runs, a question of the app waits for your answer, or a comment or a form with your text is still open, the app says so and installs nothing. Choose **Restart to Update** again when that is done.
 - **macOS:** the app updates itself only when it runs from a writable folder such as Applications and not from a temporary copy. Otherwise a notice offers a button to the release page, and you download the app, drag it to Applications and use Open Anyway again.
 
 ### Rules for every install

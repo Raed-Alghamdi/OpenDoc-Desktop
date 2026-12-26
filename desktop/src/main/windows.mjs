@@ -111,8 +111,15 @@ function confirmLeaveNow(window) {
 }
 
 const answerMs = 5000; // how long the page may take to say whether it has unsaved edits, before it counts as not answering
-// Where the page is and all that it keeps: unsaved edits, a typed comment, an open editor (src/app/documentKey.ts).
-const placeScript = "({ address: location.href, entries: (() => { try { return Object.entries(sessionStorage); } catch { return []; } })() })";
+// Where the page is, all that it keeps (unsaved edits, a typed comment, an open editor: src/app/documentKey.ts), and whether a comment or a
+// form with text is open, most of which it keeps nowhere. Not the text editor, which has its own question (confirmLeave), a prompt that is
+// only shown, or the hidden field in which a select control holds its value.
+const placeScript = `({
+  address: location.href,
+  entries: (() => { try { return Object.entries(sessionStorage); } catch { return []; } })(),
+  openText: [...document.querySelectorAll('textarea, [role=dialog] input:is(:not([type]), [type=text])')].some(field =>
+    !field.matches('[aria-label="Text correction"], [readonly], [aria-hidden=true]') && field.value.trim() !== ''),
+})`;
 
 /**
  * The window that shows one workspace (and, in the same window, the crash screen).
@@ -125,7 +132,7 @@ export class WorkspaceWindow {
     this.checked = false; // The next close event has been through the draft check.
     this.asking = null;
     this.quits = false; // The user closed the window or quit: the app ends, also when it was closing the window for something else.
-    this.place = null; // { address, entries } of the page as it was closed, for a window that goes on from there
+    this.place = null; // what the page last said of itself (placeScript), for a window that goes on from there
     this.closed = new Promise(accept => { this.onClosed = accept; });
     this.ready = this.#create(session);
   }
@@ -187,11 +194,15 @@ export class WorkspaceWindow {
     } catch { return false; } finally { clearTimeout(timer); }
   }
 
-  /** Ask if needed, then close the window. Resolves true when the window closed, false when the user stayed. */
-  requestClose() {
+  /**
+   * Ask if needed, then close the window. Resolves true when the window closed, false when the user stayed. `keepText`: it also stays,
+   * without a question, while a comment or a form with text is open (`place.openText`), unless the user quits.
+   */
+  requestClose({ keepText = false } = {}) {
     if (this.asking) return this.asking;
     const pending = (async () => {
       const unsaved = await this.hasUnsavedDrafts();
+      if (keepText && this.place?.openText && !this.quits) return false;
       if (unsaved === null) {
         // Such a page answers neither a question nor close(), so the window goes. The copy of its unsaved edits on disk
         // stays (drafts.mjs), and they are back when the workspace is next opened.

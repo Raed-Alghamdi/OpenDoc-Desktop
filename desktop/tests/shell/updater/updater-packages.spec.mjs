@@ -14,7 +14,7 @@ import { unpackedDir, workDir } from '../support/paths.mjs';
 import { commandLine, processAlive, processTree } from '../support/processes.mjs';
 import { fakeTools, testReleaseKey } from '../support/updater.mjs';
 import { fakePackage, publish, sha512, startFeed } from './support/feed.mjs';
-import { clickItem, menuLabels, updaterApp } from './support/launch.mjs';
+import { clickItem, menuItem, menuLabels, updaterApp } from './support/launch.mjs';
 
 // The tests' runtime is build 7 (global-setup.mjs), so the feed offers build 8.
 const deb = { name: 'opendoc-desktop_0.6.1-8_amd64.deb', bytes: fakePackage(120_000) };
@@ -72,9 +72,9 @@ test.describe('a package install updates through one pkexec call', () => {
 
   test('download, Later, then Restart to Update: one prompt, the checked copy is installed, the app relaunches', async () => {
     await publish(feed, { version: '0.6.1', build: 8, files: [deb], signWith: key });
-    const run = await updaterApp({ config: { updateFeed: feed.url }, resources, path: [tools.bin], answers: [[ready, 'Later']] });
+    const run = await updaterApp({ config: { updateFeed: feed.url, defaultWorkspace: await newWorkspace('updater-first') }, resources, path: [tools.bin], answers: [[ready, 'Later']] });
     try {
-      await run.app.firstWindow();
+      const page = await run.app.firstWindow();
       const offer = await run.waitForDialog(ready);
       expect(offer.buttons).toEqual(['Restart to Update', 'Later']);
       await waitFor(async () => (await menuLabels(run.app, ['Help'])).includes('Restart to Update'), { what: 'the Restart to Update menu item' });
@@ -83,6 +83,11 @@ test.describe('a package install updates through one pkexec call', () => {
       expect(await tools.calls('pkexec')).toEqual([]);
       expect(await readdir(join(run.updaterCache, 'pending'))).toEqual(expect.arrayContaining([deb.name, `${deb.name}.ed25519.sig`]));
 
+      // A form without a word in it is no reason to wait, though its select controls keep their values in hidden fields.
+      await libraryReady(page);
+      await waitFor(async () => (await menuItem(run.app, ['File', 'New Document…'])).enabled, { what: 'New Document in the menu' });
+      await clickItem(run.app, ['File', 'New Document…']);
+      await expect(page.locator('#create-brief')).toBeVisible();
       await clickItem(run.app, ['Help', 'Restart to Update']);
       expect(await exited(run.app, 60_000)).toBe(true);
       expect(await run.relaunched()).toBe(true);
@@ -345,6 +350,7 @@ done
         return view.getByLabel('Comment', { exact: true });
       };
       await (await field(page)).fill('A comment that is not sent yet.');
+      await page.getByRole('button', { name: 'Close', exact: true }).click();
       const address = page.url();
       await restartToUpdate(run.app);
       await run.waitForDialog('Update cancelled');
@@ -478,12 +484,21 @@ done
     } finally { hold.let('copy'); await run.app.close().catch(() => {}); }
   });
 
-  test('while an export runs or a question of the app is open nothing is closed or installed either', async () => {
+  test('while an export runs, or a question of the app or a comment or a form with text is open, nothing is closed or installed either', async () => {
     await publish(feed, { version: '0.6.1', build: 8, files: [deb], signWith: key });
     const run = await updaterApp({ config: { updateFeed: feed.url, defaultWorkspace: await newWorkspace('updater-busy') }, resources, path: [tools.bin], answers: [[ready, 'Later']] });
     const refused = async why => {
+      const before = (await run.dialogs()).length;
       await restartToUpdate(run.app);
-      await waitFor(async () => (await run.dialogs()).at(-1).detail === `${why} Choose Restart to Update again when that is done.`, { what: `the answer "${why}"` });
+      const answer = await waitFor(async () => (await run.dialogs())[before], { what: `the answer "${why}"` });
+      expect(answer.detail).toBe(`${why} Choose Restart to Update again when that is done.`);
+    };
+    /** Words that are in no draft: they would be gone, installed or not. `busy`: for so many milliseconds the page answers nothing. */
+    const keeps = async (field, words, busy = 0) => {
+      await field.fill(words);
+      await field.page().evaluate(time => { setTimeout(() => { for (const end = Date.now() + time; Date.now() < end;); }); }, busy);
+      await refused('A comment or a form with text is still open.');
+      await expect(field).toHaveValue(words);
     };
     try {
       const page = await run.app.firstWindow();
@@ -498,6 +513,20 @@ done
       await refused('An export is running.');
       process.kill(service, 'SIGCONT');
       await expect(page.getByRole('link', { name: 'Download a copy' })).toBeVisible();
+
+      await page.keyboard.press('Escape');
+      await page.locator('button[data-text-target][aria-label^="Paragraph: Bring your idea"]').first().click(slow);
+      await page.getByRole('button', { name: 'Comment on selection' }).click();
+      await keeps(page.getByLabel('Comment', { exact: true }), 'Half a comment');
+      await page.getByLabel('Comment', { exact: true }).fill('');
+      await page.getByRole('button', { name: 'Close', exact: true }).click();
+      await page.evaluate(() => { location.hash = ''; });
+      await page.getByRole('button', { name: 'Create project' }).first().click();
+      await keeps(page.locator('#project-name'), 'The board'); // a field of one line
+      await page.keyboard.press('Escape');
+      await clickItem(run.app, ['File', 'New Document…']);
+      await keeps(page.locator('#create-brief'), 'Two pages for the board', 3000);
+      await page.keyboard.press('Escape');
 
       await run.app.evaluate(({ dialog }) => {
         const real = dialog.showMessageBox;

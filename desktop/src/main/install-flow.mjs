@@ -10,8 +10,8 @@ export class InstallFlow {
   /**
    * @param host.busy() why the workspace cannot be closed now, as a sentence, or null
    * @param host.root() the open workspace, or the one whose folder the picker waits for, or null
-   * @param host.leave(left) close the open workspace, asking about unsaved edits; false when the user stays or the app is quitting.
-   *   `left` runs once its window is closed, before its service is stopped
+   * @param host.leave(left) close the open workspace, asking about unsaved edits. Resolves true, false when the user stays or the app is
+   *   quitting, or a sentence: why it has to stay open. `left` runs once its window is closed, before its service is stopped
    * @param host.wait() put up the waiting window, and take every other window away
    * @param host.back(root) open the workspace again, or the picker for null, and take the waiting window away; false when the app is quitting
    * @param host.quit() end the app
@@ -35,7 +35,8 @@ export class InstallFlow {
     let result = cancelled;
     this.active = true; // before the user is asked, or the page is waited for: what opens in that time would run beside the installer
     try {
-      if (!(await host.leave(() => this.#wait()))) { this.active = false; return nothing; }
+      const closed = await host.leave(() => this.#wait());
+      if (closed !== true) { this.active = false; return closed ? { outcome: 'busy', message: closed } : nothing; }
       if (!this.running) await this.#wait(); // no workspace was open
       if (!this.givenUp) result = await install(signal => { this.signal = signal; if (this.givenUp) signal('SIGTERM'); });
     } catch (error) {

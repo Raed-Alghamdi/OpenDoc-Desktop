@@ -79,10 +79,12 @@ test('from the click on nothing else may open, also while the user is asked or t
   assert.equal(flow.active, false);
 });
 
-test('while the app is busy nothing is closed, and the reason is passed on', async () => {
-  const { flow, steps } = setup({ host: { busy: () => 'A backup is being restored.' } });
-  assert.deepEqual(await flow.run(async () => { steps.push('installer'); }), { outcome: 'busy', message: 'A backup is being restored.' });
-  assert.deepEqual([steps, flow.active], [[], false]);
+test('while the app is busy, or the workspace has to stay open, nothing is installed, and the reason is passed on', async () => {
+  for (const [part, why] of [['busy', 'A backup is being restored.'], ['leave', 'A form is still open.']]) {
+    const { flow, steps } = setup({ host: { [part]: () => why } });
+    assert.deepEqual(await flow.run(async () => { steps.push('installer'); }), { outcome: 'busy', message: why });
+    assert.deepEqual([steps, flow.active], [[], false], part);
+  }
 });
 
 test('cancelled, blocked, failed or thrown: the workspace is back before the result is told', async () => {
@@ -189,6 +191,7 @@ test('a quit after the password waits for the installer: the app restarts when i
     const running = flow.run(install);
     await settle();
     assert.equal(flow.giveUp({ quit: true }), true);
+    assert.equal(flow.giveUp(), true, 'closing the window after that takes nothing back');
     assert.equal(steps.at(-1), 'installer', 'still waiting');
     end(outcome);
     assert.equal((await running).outcome, expected);

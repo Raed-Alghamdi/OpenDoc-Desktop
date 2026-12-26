@@ -228,7 +228,7 @@ The app checks for a new build only while it is open: once at launch, then once 
 
 What such a check has to ask (**Restart to Update**, or a new version to download) waits while a presentation fills the screen, and Enter answers it with **Later** or **Not Now**. When you choose **Check for Updates...** or **Restart to Update** yourself, the answer comes at once.
 
-With unsaved text edits, **Restart to Update** asks you **Leave** or **Stay**. For a deb, rpm or pacman file it asks before anything is installed: after **Stay** nothing is installed, and the update stays on offer. On macOS the new version is in place by then: after **Stay** the app does not restart by itself, and the new version starts the next time you open it.
+With unsaved text edits, **Restart to Update** asks you **Leave** or **Stay**. For a deb, rpm or pacman file it asks before anything is installed: after **Stay** nothing is installed, and the update stays on offer. On macOS the app replaces itself once it has quit, and then starts again. After **Stay** it waits for that for one minute. Then nothing is installed, and a later check offers the update again.
 
 The address it asks is this repository's releases, unless `config.json` has an `updateFeed` (https only). A release is an update when its version is higher, or when it is the same version with a higher build number.
 

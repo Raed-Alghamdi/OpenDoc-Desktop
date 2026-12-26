@@ -583,6 +583,22 @@ done
     } finally { await run.app.close().catch(() => {}); }
   });
 
+  test('when the app cannot put up its waiting window nothing is installed, and the service of the closed workspace has ended', async () => {
+    await publish(feed, { version: '0.6.1', build: 8, files: [deb], signWith: key });
+    const run = await updaterApp({ config: { updateFeed: feed.url, defaultWorkspace: await newWorkspace('updater-no-window') }, resources, path: [tools.bin], answers: [[ready, 'Later']] });
+    try {
+      await libraryReady(await run.app.firstWindow());
+      await offered(run.app);
+      const service = hostPid(run.app);
+      await run.app.evaluate(({ Menu }) => { globalThis.__menu = Menu.setApplicationMenu; Menu.setApplicationMenu = menu => { if (menu.items.length === 1) throw new Error('No menu.'); globalThis.__menu.call(Menu, menu); }; });
+      await restartToUpdate(run.app);
+      expect((await run.waitForDialog('The update could not be installed')).detail).toContain('No menu.');
+      expect(await tools.calls('pkexec')).toEqual([]);
+      expect(processAlive(service)).toBe(false);
+      await workspaceWindow(run.app);
+    } finally { await run.app.close().catch(() => {}); }
+  });
+
   test('a cancelled password prompt says so, keeps the download, and the app carries on', async () => {
     await publish(feed, { version: '0.6.1', build: 8, files: [deb], signWith: key });
     const run = await updaterApp({ config: { updateFeed: feed.url }, resources, path: [tools.bin], env: { FAKE_PKEXEC_EXIT: '126' }, answers: [[ready, 'Restart to Update']] });

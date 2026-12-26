@@ -589,7 +589,7 @@ export class DesktopShell {
     const gone = current.window.window.isDestroyed(); // closed while a restore was writing, which refused the quit
     if (!(await current.window.requestClose(options))) { this.switching = false; return false; }
     this.current = null;
-    this.leaving = (async () => { await left?.(); await this.#teardown(current); })(); // a quit and an open wait for this
+    this.leaving = (async () => { try { await left?.(); } finally { await this.#teardown(current); } })(); // a quit and an open wait for this
     await this.leaving;
     if (gone || !current.window.quits) return true;
     this.#quit();
@@ -749,8 +749,8 @@ export class DesktopShell {
     const window = createShellWindow(this.#shellSession(), { width: 520, height: 300, title, parent });
     this.status = window;
     this.#trackShellWindow(window);
-    // Quitting closes every window. While the open workspace is asked about, this one stays: the answer can be "Stay". And while an
-    // update is installed, which closing it gives up, until the workspace is back.
+    // Quitting closes every window. While the open workspace is asked about, this one stays: the answer can be "Stay". It also stays
+    // while an update is being installed, which closing it gives up.
     window.on('close', event => { if (this.current?.window?.asking || this.install.giveUp()) event.preventDefault(); });
     window.on('closed', () => { if (this.status === window) { this.status = null; this.statusDismissed = true; onDismiss?.(); } });
     void window.loadURL(shellPageUrl('status.html')).catch(() => {});

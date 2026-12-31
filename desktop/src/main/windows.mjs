@@ -111,13 +111,15 @@ function confirmLeaveNow(window) {
 
 const answerMs = 5000; // how long the page may take to say whether it has unsaved edits, before it counts as not answering
 // Where the page is, all that it keeps (unsaved edits, a typed comment, an open editor: src/app/documentKey.ts), and whether a comment or a
-// form with text is open, most of which it keeps nowhere. Not the text editor, which has its own question (confirmLeave), a prompt that is
-// only shown, or the hidden field in which a select control holds its value.
+// form with text is open, most of which it keeps nowhere. A form with words that are in none of its fields says so (data-unsaved). Not the
+// text editor, which has its own question (confirmLeave), a prompt that is only shown, or the hidden field in which a select control holds
+// its value.
 const placeScript = `({
   address: location.href,
   entries: (() => { try { return Object.entries(sessionStorage); } catch { return []; } })(),
-  openText: [...document.querySelectorAll('textarea, [role=dialog] input:is(:not([type]), [type=text])')].some(field =>
-    !field.matches('[aria-label="Text correction"], [readonly], [aria-hidden=true]') && field.value.trim() !== ''),
+  openText: document.querySelector('form[data-unsaved]') !== null
+    || [...document.querySelectorAll('textarea, form input:is(:not([type]), [type=text])')].some(field =>
+      !field.matches('[aria-label="Text correction"], [readonly], [aria-hidden=true]') && field.value.trim() !== ''),
 })`;
 
 /**

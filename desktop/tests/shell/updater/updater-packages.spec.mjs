@@ -14,7 +14,7 @@ import { unpackedDir, workDir } from '../support/paths.mjs';
 import { commandLine, processAlive, processTree } from '../support/processes.mjs';
 import { fakeTools, testReleaseKey } from '../support/updater.mjs';
 import { fakePackage, publish, sha512, startFeed } from './support/feed.mjs';
-import { clickItem, menuItem, menuLabels, updaterApp } from './support/launch.mjs';
+import { clickItem, menuLabels, updaterApp } from './support/launch.mjs';
 
 // The tests' runtime is build 7 (global-setup.mjs), so the feed offers build 8.
 const deb = { name: 'opendoc-desktop_0.6.1-8_amd64.deb', bytes: fakePackage(120_000) };
@@ -72,9 +72,9 @@ test.describe('a package install updates through one pkexec call', () => {
 
   test('download, Later, then Restart to Update: one prompt, the checked copy is installed, the app relaunches', async () => {
     await publish(feed, { version: '0.6.1', build: 8, files: [deb], signWith: key });
-    const run = await updaterApp({ config: { updateFeed: feed.url, defaultWorkspace: await newWorkspace('updater-first') }, resources, path: [tools.bin], answers: [[ready, 'Later']] });
+    const run = await updaterApp({ config: { updateFeed: feed.url }, resources, path: [tools.bin], answers: [[ready, 'Later']] });
     try {
-      const page = await run.app.firstWindow();
+      await run.app.firstWindow();
       const offer = await run.waitForDialog(ready);
       expect(offer.buttons).toEqual(['Restart to Update', 'Later']);
       await waitFor(async () => (await menuLabels(run.app, ['Help'])).includes('Restart to Update'), { what: 'the Restart to Update menu item' });
@@ -83,11 +83,6 @@ test.describe('a package install updates through one pkexec call', () => {
       expect(await tools.calls('pkexec')).toEqual([]);
       expect(await readdir(join(run.updaterCache, 'pending'))).toEqual(expect.arrayContaining([deb.name, `${deb.name}.ed25519.sig`]));
 
-      // A form without a word in it is no reason to wait, though its select controls keep their values in hidden fields.
-      await libraryReady(page);
-      await waitFor(async () => (await menuItem(run.app, ['File', 'New Document…'])).enabled, { what: 'New Document in the menu' });
-      await clickItem(run.app, ['File', 'New Document…']);
-      await expect(page.locator('#create-brief')).toBeVisible();
       await clickItem(run.app, ['Help', 'Restart to Update']);
       expect(await exited(run.app, 60_000)).toBe(true);
       expect(await run.relaunched()).toBe(true);
@@ -545,6 +540,22 @@ done
       await page.getByRole('button', { name: 'Create project' }).first().click();
       await keeps(page.locator('#project-name'), 'The board'); // a field of one line
       await page.keyboard.press('Escape');
+      // Words that are in no field any more: a tag that was added and not saved, and the name of a logo whose file comes next.
+      await page.getByRole('button', { name: /^Options for Welcome/ }).click();
+      await page.getByRole('menuitem', { name: 'Details…' }).click();
+      await page.locator('#tag-input').fill('Northstar');
+      await page.keyboard.press('Enter');
+      await expect(page.locator('#tag-input')).toHaveValue('');
+      await refused('A comment or a form with text is still open.');
+      await expect(page.getByRole('list', { name: 'Current tags' })).toHaveText('Northstar');
+      await page.keyboard.press('Escape');
+      await page.evaluate(() => { location.hash = '#assets/logos'; });
+      await page.getByRole('button', { name: 'Add logo' }).first().click();
+      await page.getByRole('dialog').getByLabel('Name').fill('Northstar');
+      await page.getByRole('button', { name: 'Next' }).click();
+      await refused('A comment or a form with text is still open.');
+      await expect(page.getByRole('dialog')).toContainText('Northstar · You can add more variations after this.');
+      await page.keyboard.press('Escape');
       await clickItem(run.app, ['File', 'New Document…']);
       await keeps(page.locator('#create-brief'), 'Two pages for the board', 3000);
       await page.keyboard.press('Escape');
@@ -558,6 +569,30 @@ done
       await refused('OpenDoc Desktop waits for your answer in another window.');
       expect(await tools.calls('pkexec')).toEqual([]);
       expect(hostPid(run.app)).toBe(service);
+    } finally { await run.app.close().catch(() => {}); }
+  });
+
+  test('what holds no words is no reason to wait: a form just opened, whose select controls have values of their own, and the page number in a small window', async () => {
+    await publish(feed, { version: '0.6.1', build: 8, files: [deb], signWith: key });
+    const run = await updaterApp({ config: { updateFeed: feed.url, defaultWorkspace: await newWorkspace('updater-no-words') }, resources, path: [tools.bin], env: { FAKE_PKEXEC_EXIT: '126' }, answers: [[ready, 'Later']] });
+    try {
+      let page = await run.app.firstWindow();
+      await libraryReady(page);
+      await page.evaluate(() => { location.hash = '#templates/executive-brief'; });
+      await page.getByRole('button', { name: 'Fill it in yourself…', exact: true }).click(slow);
+      await expect(page.locator('#fill-name')).toBeFocused();
+      await restartToUpdate(run.app);
+      await run.waitForDialog('Update cancelled');
+      expect(await tools.calls('pkexec')).toHaveLength(1);
+
+      page = await pageAt(run.app, 'app://opendoc/'); // back on the template's page
+      await run.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(720, 700));
+      await page.evaluate(() => { location.hash = ''; });
+      await page.getByText('Welcome to OpenDoc').first().click(slow);
+      await page.getByRole('button', { name: 'Reading controls' }).click(slow);
+      await expect(page.getByRole('dialog').getByLabel('Page number')).toHaveValue('1');
+      await restartToUpdate(run.app);
+      await waitFor(async () => (await tools.calls('pkexec')).length === 2, { what: 'the question for the password, once more' });
     } finally { await run.app.close().catch(() => {}); }
   });
 

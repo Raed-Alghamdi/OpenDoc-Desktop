@@ -76,3 +76,8 @@ test('typing on an older version retains even baseline-equal text for review ins
   assert.deepEqual(reviewedLegacy.record.baseline, latest);
   assert.equal(reviewedLegacy.error, undefined);
 });
+
+test('a text that is longer than the field takes is recovered like any other', () => {
+  const text = 'word '.repeat(2000);
+  assert.equal(readOpenEditor({ targetId: 'body:text', text, baseline: original })?.text, text);
+});

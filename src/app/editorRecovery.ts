@@ -5,7 +5,7 @@ export interface EditorRecovery { record: OpenEditorRecord; stage: boolean; erro
 export function readOpenEditor(value: unknown): OpenEditorRecord | undefined {
   if (!value || typeof value !== 'object') return undefined;
   const record = value as Partial<OpenEditorRecord>;
-  if (typeof record.targetId !== 'string' || typeof record.text !== 'string' || record.text.length > 8000) return undefined;
+  if (typeof record.targetId !== 'string' || typeof record.text !== 'string') return undefined;
   const baseline = record.baseline;
   return { targetId: record.targetId, text: record.text, ...(baseline && typeof baseline.hash === 'string' && Number.isInteger(baseline.revision) && typeof baseline.text === 'string' ? { baseline } : {}) };
 }

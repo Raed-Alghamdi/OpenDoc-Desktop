@@ -20,11 +20,13 @@ export function followKey(key: string) {
 export const documentKey = ({ id, made }: Identity) => followKey(made ? `${id}@${made}` : id);
 
 /**
- * What the page keeps. The two of a draft go together: a save that was under way says nothing about another draft. The desktop app has a copy
- * of the first two groups (desktop/src/main/drafts.mjs).
+ * What the page keeps. The two of a draft go together: a save that was under way says nothing about another draft. So do the two of an open
+ * editor.
  */
-const kinds = [['opendoc:text-draft:', 'opendoc:saved-draft:'], ['opendoc:comment-drafts:'], ['opendoc:open-editor:'], ['opendoc:export:'], ['opendoc:filling-in:']] as const;
+const kinds = [['opendoc:text-draft:', 'opendoc:saved-draft:'], ['opendoc:comment-drafts:'], ['opendoc:open-editor:', 'opendoc:kept-text:'], ['opendoc:export:'], ['opendoc:filling-in:']] as const;
 type Kind = typeof kinds[number][number];
+/** Those of which the desktop app has a copy (desktop/src/main/drafts.mjs). */
+const copied: readonly Kind[] = ['opendoc:text-draft:', 'opendoc:saved-draft:', 'opendoc:comment-drafts:', 'opendoc:kept-text:'];
 /** editSession.ts encodes its keys. */
 const written = (kind: Kind, key: string) => kind + (kind === 'opendoc:text-draft:' ? encodeURIComponent(key) : key);
 /** The same for as long as the page is open, where the browser's storage is full or switched off. */
@@ -63,7 +65,7 @@ export function takeOver(document: Identity, storage: () => Kept = () => session
         if (!kept || value === null || value === undefined) continue;
         kept.setItem(written(kind, own), value);
         kept.removeItem(written(kind, from));
-        if (group === kinds[0] || group === kinds[1]) void desktopBridge()?.draftsChanged?.();
+        if (copied.includes(kind)) void desktopBridge()?.draftsChanged?.();
       } catch { /* A full storage keeps it under the earlier key, where the next page load finds it. */ }
     }
   }

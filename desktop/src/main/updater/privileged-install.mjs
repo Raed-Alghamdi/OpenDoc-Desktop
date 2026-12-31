@@ -159,9 +159,11 @@ export const safePath = value => String(value ?? '').split(delimiter).filter(ent
 /**
  * Run the install. Asynchronous: the caller's event loop (and every window) keeps running while the password prompt is open.
  * Resolves { outcome: 'installed' | 'cancelled' | 'failed', reason?, message?, code }.
+ * `onStart(signal)` is called once pkexec runs. `signal(name)` sends it a signal and answers whether the system let it: until the password
+ * is given pkexec belongs to the user, and SIGTERM ends it ('cancelled'). From then on the installer is root's, and nothing here can stop it.
  * `spawn` and `env` are for tests (a fake pkexec first on PATH).
  */
-export async function installPackage({ type, file, sha512, signature, spawn = nodeSpawn, env = process.env, log = () => {}, helper, publicKey, resourcesPath }) {
+export async function installPackage({ type, file, sha512, signature, onStart = () => {}, spawn = nodeSpawn, env = process.env, log = () => {}, helper, publicKey, resourcesPath }) {
   // `helper` is for tests: a path (use it as found), null (use the fallback), or left out (look for the installed one).
   // `resourcesPath` is the app's resources folder (the packaged app's own, or the stand-in a test build was told to use); left out it is Electron's.
   if (helper === undefined) helper = await findHelper({ resourcesPath });
@@ -178,12 +180,19 @@ export async function installPackage({ type, file, sha512, signature, spawn = no
     let stderr = '';
     child.stdout?.on('data', () => {});
     child.stderr?.on('data', chunk => { stderr = (stderr + chunk).slice(-8000); });
-    child.once('error', error => resolve({ outcome: 'failed', reason: 'no-pkexec', message: error.code === 'ENOENT' ? 'pkexec was not found. Install polkit, or install the downloaded file with your package manager.' : `pkexec could not be started: ${error.message}`, code: null }));
+    let ended = false; // by the signal below
+    child.on('error', error => {
+      if (error.syscall === 'kill') return; // a signal that was refused: the installer goes on
+      resolve({ outcome: 'failed', reason: 'no-pkexec', message: error.code === 'ENOENT' ? 'pkexec was not found. Install polkit, or install the downloaded file with your package manager.' : `pkexec could not be started: ${error.message}`, code: null });
+    });
+    // The app waits for this end, and something the installer left running may keep the output open for good.
+    child.once('exit', () => setTimeout(() => { child.stdout?.destroy(); child.stderr?.destroy(); }, 2000).unref());
     child.once('close', code => {
-      const result = { ...classifyExit(code, stderr), code };
+      const result = { ...(ended && code === null ? { outcome: 'cancelled' } : classifyExit(code, stderr)), code };
       log(`pkexec exited with ${code}: ${result.outcome}${result.message ? ` (${result.message.split('\n')[0]})` : ''}`);
       resolve(result);
     });
+    if (child.pid) onStart(name => { const taken = child.kill(name); ended ||= taken && name !== 0; return taken; });
   });
 }
 

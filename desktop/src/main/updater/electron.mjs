@@ -1,10 +1,11 @@
 // The updater wired to Electron: the real dialog, the real electron-updater instance, the app's own quit and relaunch, and a log file.
 // desktop-shell.mjs calls createUpdates() once; everything else is in controller.mjs.
-import { app, dialog } from 'electron';
+import { app } from 'electron';
 import { readFileSync } from 'node:fs';
 import { appendFile, mkdir, rename, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { ask } from '../ask.mjs';
 import { whenNotPresenting } from '../presenting.mjs';
 import { openExternal } from '../session-policy.mjs';
 import { createUpdaterClass } from './classes.mjs';
@@ -12,7 +13,6 @@ import { UpdateController } from './controller.mjs';
 import { macBundleState, readHelperLogs, removeLeftovers } from './mac-install.mjs';
 import { isLoopbackHost, updateConfigIsLoopback } from './feed.mjs';
 import { guardRedirects, guardSession } from './http-guard.mjs';
-import { restartAtQuit } from './restart.mjs';
 import { readTestBuild, testDialogAnswer, testModeAllowed } from '../build-mode.mjs';
 
 /**
@@ -68,10 +68,11 @@ function fileLogger(folder) {
  * @param options.config the app's config.json handle
  * @param options.getVersion, getBuild the running version and build number (the build is null in a development run)
  * @param options.parent () => the window dialogs belong to, or undefined
+ * @param options.whileClosed async (install) => runs a package's install with the workspace closed (install-flow.mjs)
  * @param options.onChange called when the menu must be rebuilt
  * @param options.onAppImageMoved async (newPath): the AppImage got a new file name
  */
-export function createUpdates({ config, getVersion, getBuild, parent, onChange, onAppImageMoved }) {
+export function createUpdates({ config, getVersion, getBuild, parent, whileClosed, onChange, onAppImageMoved }) {
   // An installed app takes neither the test resources folder nor a plain-http loopback feed, unless it was built as a test build.
   // (index.mjs has already removed the switch from the environment; this keeps the rule here too.)
   const testMode = testModeAllowed({ packaged: app.isPackaged, testBuild: readTestBuild() });
@@ -104,13 +105,12 @@ export function createUpdates({ config, getVersion, getBuild, parent, onChange, 
     },
     show: options => {
       const answer = testDialogAnswer(options, { testMode }); // the macOS update test
-      if (answer) return Promise.resolve(answer);
-      const window = parent();
-      return window && !window.isDestroyed() ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options);
+      return answer ? Promise.resolve(answer) : ask('showMessageBox', parent(), options);
     },
     openExternal,
-    relaunch: restartAtQuit,
+    relaunch: () => app.relaunch(),
     quit: () => app.quit(),
+    whileClosed,
     onChange,
     onAppImageMoved,
     whenNotPresenting,

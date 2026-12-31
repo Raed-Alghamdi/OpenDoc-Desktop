@@ -35,11 +35,12 @@ export function CreateLogoDialog({ connected, onClose, onSaved }: { connected: b
     } catch (failure) { setError((failure as Error).message); }
     finally { working.current = false; setBusy(false); }
   }
+  // data-unsaved: on the second step the name is in no field (see Tags.tsx).
   return <Dialog.Root open onOpenChange={open => { if (!open && !working.current) onClose(); }}><Dialog.Portal><Dialog.Backdrop className="ui-dialog-backdrop" /><Dialog.Popup className="help-dialog create-dialog asset-dialog logo-create-dialog" initialFocus={nameInput}>
     <Dialog.Close render={<Button className="icon-button modal-close" aria-label="Close add logo" disabled={busy} />}><Icon name="close" /></Dialog.Close>
     <Dialog.Title>{step === 'name' ? 'Add logo' : 'Upload default logo'}</Dialog.Title>
     <Dialog.Description>{step === 'name' ? 'Give this logo a name. Its variations will live together inside.' : `${name.trim()} · You can add more variations after this.`}</Dialog.Description>
-    <form onSubmit={event => void submit(event)} aria-busy={busy}>
+    <form onSubmit={event => void submit(event)} aria-busy={busy} data-unsaved={name.trim() ? '' : undefined}>
       {step === 'name' ? <label className="create-field"><span>Name</span><Input ref={nameInput} value={name} onChange={event => setName(event.target.value)} maxLength={120} required autoComplete="off" placeholder="For example, Northstar" /></label> : <label className="create-field asset-upload logo-default-upload"><span>Default logo</span>{file && <UploadPreview file={file} />}<input ref={fileInput} type="file" accept={accept} required={!file} disabled={busy} onChange={event => { setFile(event.target.files?.[0]); setError(''); }} /><span className="field-hint">SVG or PNG</span></label>}
       {error && <p className="field-error" role="alert">{error}</p>}
       <div className="dialog-actions"><Button disabled={busy} onClick={() => { if (step === 'name') onClose(); else { setStep('name'); setError(''); } }}>{step === 'name' ? 'Cancel' : 'Back'}</Button><Button type="submit" className="primary" disabled={busy || !connected || !name.trim() || (step === 'default' && !file)}>{busy ? 'Uploading…' : step === 'name' ? 'Next' : 'Create logo'}</Button></div>

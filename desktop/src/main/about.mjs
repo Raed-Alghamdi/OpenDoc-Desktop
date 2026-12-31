@@ -1,5 +1,5 @@
 // The About dialog. It credits the original OpenDoc project and links to it.
-import { dialog } from 'electron';
+import { ask } from './ask.mjs';
 import { appVersion, displayName, originalProject } from './identity.mjs';
 import { openExternal } from './session-policy.mjs';
 
@@ -18,6 +18,6 @@ export function aboutDetails({ version, build }) {
 export async function showAbout(parent, build) {
   const { message, detail } = aboutDetails({ version: await appVersion(), build });
   const options = { type: 'info', title: `About ${displayName}`, message, detail, buttons: ['OK', `Open the ${originalProject.name} project page`], defaultId: 0, cancelId: 0, noLink: true };
-  const choice = parent && !parent.isDestroyed() ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
+  const choice = await ask('showMessageBox', parent, options);
   if (choice.response === 1) openExternal(originalProject.url);
 }

@@ -5,9 +5,10 @@ import { basename } from 'node:path';
 
 /**
  * @param actions { open, create, openRecent(path), closeWorkspace(window, event), reveal, showLog, backups, importPack, connectAiApps, about, settings, reportProblem, installCommand, checkForUpdates, setAutomaticUpdates(checked), restartToUpdate, openExternal(url), command(name, window, event) }
- * @param state { workspaceOpen: boolean, recent: string[], commands?: Set of the page commands on offer, updates?: { show, automatic, checkEnabled, restartReady, installing } }
+ * @param state { workspaceOpen: boolean, recent: string[], commands?: Set of the page commands on offer, updates?: { show, automatic, checkEnabled, restartReady, installing }, installing?: true while a package is being installed }
  */
 export function menuTemplate({ platform = process.platform, actions, state }) {
+  if (state.installing) return [{ label: 'File', submenu: [{ role: 'quit' }] }]; // nothing of the app opens then (install-flow.mjs)
   const mac = platform === 'darwin';
   // A label's & is written twice: a single one is read as "the next letter is the key to press" and is not shown.
   const plain = text => text.replaceAll('&', '&&');

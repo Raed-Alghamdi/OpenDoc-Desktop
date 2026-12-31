@@ -48,6 +48,11 @@ test('the check item can be disabled (the switch is off) and the switch is a che
   assert.equal(on.at(-3).checked, true);
 });
 
+test('while a package is installed the menu can only quit', () => {
+  const menu = menuTemplate({ platform: 'linux', actions: {}, state: { ...base, workspaceOpen: true, updates: { ...shown, installing: true }, installing: true } });
+  assert.deepEqual(menu, [{ label: 'File', submenu: [{ role: 'quit' }] }]);
+});
+
 test('the other menus are unchanged', () => {
   const withUpdates = menuTemplate({ platform: 'linux', actions: {}, state: { ...base, updates: shown } });
   const without = menuTemplate({ platform: 'linux', actions: {}, state: base });

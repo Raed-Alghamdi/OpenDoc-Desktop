@@ -37,8 +37,9 @@ export function createDraftKeeper({ dataDir, root, read, log = message => consol
   }
 
   return {
-    /** Read what was kept, before the page loads. */
-    async load() {
+    /** Read what was kept, before the page loads. `held`: what the page itself held a moment ago, which is more and newer. */
+    async load(held) {
+      if (held?.length) { stored = held; return; }
       try {
         const saved = JSON.parse(await readFile(file, 'utf8'));
         stored = saved?.version === 1 && Array.isArray(saved.entries) ? saved.entries.filter(isEntry) : [];

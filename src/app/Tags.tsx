@@ -168,7 +168,8 @@ function DetailsForm({ target, manifest, busy, connected, input, onSubmit }: { t
   }
   const unchanged = !draft.trim() && type === (original.type ?? '') && status === (originalStatus ?? '') && tags.length === original.custom.length && tags.every((tag, index) => tag === original.custom[index]);
   const selectedType = standardTypes.find(item => item.id === type);
-  return <form onSubmit={submit} aria-busy={busy}>
+  // data-unsaved: added tags are in no field, and the desktop app looks for open text before it closes the window for an update.
+  return <form onSubmit={submit} aria-busy={busy} data-unsaved={unchanged ? undefined : ''}>
     {typed && <div className="create-field"><span>Type</span><div className="purpose-select" inert={busy || undefined}>
       <SelectControl label="Type" value={type} onValueChange={setType} items={[{ value: '', label: 'No type' }, ...standardTypes.map(item => ({ value: item.id, label: item.label }))]} />
     </div><p className="field-hint">{selectedType ? selectedType.description : 'Choose what this is so agents can find it and similar work.'}</p></div>}

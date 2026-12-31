@@ -220,6 +220,48 @@ test('with an unsaved edit it asks first: Stay keeps everything, Leave closes', 
   }
 });
 
+test('a comment and a brief that were closed and not sent wait for their workspace, and no other one shows them', async () => {
+  const [first, second] = [await newWorkspace('close-words'), await newWorkspace('close-words-other')];
+  const app = await launchApp({ profile: await newProfile('close-words-profile', { defaultWorkspace: first, recentWorkspaces: [first, second] }) });
+  const open = async root => {
+    const page = await workspacePage(app);
+    await waitForOpen(root);
+    await page.getByText('Welcome to OpenDoc').first().click();
+    await page.locator('button[data-text-target][aria-label^="Paragraph: Bring your idea"]').first().click({ timeout: 180_000 });
+    await page.getByRole('button', { name: 'Comment on selection' }).click();
+    const comment = page.getByRole('textbox', { name: 'Comment' }), brief = page.locator('#create-brief');
+    const newDocument = async () => {
+      await page.getByRole('button', { name: 'Close comment composer' }).click();
+      await app.evaluate(({ Menu }) => { Menu.getApplicationMenu().items.find(entry => entry.label === 'File').submenu.items.find(entry => entry.label === 'New Document…').click(); });
+      await expect(brief).toBeVisible();
+    };
+    return { page, comment, brief, newDocument };
+  };
+  const next = async index => { await close(app); await (await picker(app)).locator('ul.recent .open').nth(index).click(); };
+  try {
+    await stubNative(app);
+    const { page, comment, brief, newDocument } = await open(first);
+    await comment.fill('Say who it is for.');
+    await newDocument();
+    await brief.fill('Two pages for the board');
+    await page.keyboard.press('Escape');
+
+    await next(1);
+    const other = await open(second);
+    await expect(other.comment).toHaveValue('');
+    await other.newDocument();
+    await expect(other.brief).toHaveValue('');
+    await other.page.keyboard.press('Escape');
+
+    await next(1); // the one that was open last comes first in the list
+    const back = await open(first);
+    await expect(back.comment).toHaveValue('Say who it is for.');
+    await back.newDocument();
+    await expect(back.brief).toHaveValue('Two pages for the board');
+    expect((await nativeCalls(app)).messages).toEqual([]);
+  } finally { await app.close(); }
+});
+
 test('the page\u2019s own question, for an edit that it could not store, answered with Leave after a while: the picker comes all the same', async () => {
   const workspace = await newWorkspace('close-prompt');
   const app = await launchApp({ profile: await newProfile('close-prompt-profile', { defaultWorkspace: workspace }) });

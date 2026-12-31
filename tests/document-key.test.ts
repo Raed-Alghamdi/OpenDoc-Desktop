@@ -247,6 +247,21 @@ test('what an earlier version kept under the ID goes to the document that has it
   assert.deepEqual([...kept].sort(), [['opendoc:comment-drafts:old@5', 'remark'], ['opendoc:text-draft:old%405', 'draft'], ['opendoc:text-draft:old-2', 'other']]);
 });
 
+test('the desktop app hears that a draft or a comment has another key, for its copy, and not of what it has no copy of', () => {
+  const scope = globalThis as unknown as Record<string, unknown>, before = Object.getOwnPropertyDescriptor(scope, 'window');
+  let told = 0;
+  Object.defineProperty(scope, 'window', { value: { opendocDesktop: { draftsChanged: async () => { told++; } } }, configurable: true, writable: true });
+  try {
+    for (const [kind, times] of [['text-draft', 1], ['saved-draft', 1], ['comment-drafts', 1], ['open-editor', 0], ['export', 0]] as const) {
+      told = 0;
+      const kept = new Map([[`opendoc:${kind}:told-${kind}`, 'words']]);
+      noteDocument({ id: `told-${kind}`, made: 5 }, storage(kept));
+      assert.deepEqual([...kept.keys()].map(decodeURIComponent), [`opendoc:${kind}:told-${kind}@5`]);
+      assert.equal(told, times, kind);
+    }
+  } finally { if (before) Object.defineProperty(scope, 'window', before); else delete scope.window; }
+});
+
 test('unsaved words are out of sight only while their document is in Trash, not when its folder was made again while the page was closed', () => {
   const kept = new Map([['opendoc:text-draft:shut%403', 'long ago'], ['opendoc:saved-draft:shut@3', 'its save'], ['opendoc:text-draft:shut%405', 'typed'],
     ['opendoc:open-editor:shut@5', 'half a word'], ['opendoc:comment-drafts:shut@7', 'in Trash'], ['opendoc:export:shut@11', 'of a later one']]);

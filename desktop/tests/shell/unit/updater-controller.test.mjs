@@ -938,6 +938,97 @@ test('a newer download starting makes "Restart to Update" go away until it has f
   assert.equal(updater.downloads, 2);
 });
 
+// ---------- the daily check finds the download that is already there ----------
+
+/** A check that finds an update whose download ends when the test says so. */
+const finds = (download, info = {}) => ({ isUpdateAvailable: true, updateInfo: { version: '0.6.1', build: 2, ...info }, downloadPromise: download.promise, cancellationToken: { cancel() {} } });
+
+/** The first question stays on the screen until the app takes it away. */
+function leaveOpen(controller, shown) {
+  const show = controller.show;
+  controller.show = async options => {
+    const answer = await show(options);
+    return shown.length > 1 ? answer : new Promise(accept => { options.signal.addEventListener('abort', () => accept({ response: options.cancelId })); });
+  };
+}
+
+test('"Restart to Update" works while the daily check looks at the same download again', { timeout: 10_000 }, async () => {
+  const second = defer();
+  const { controller, updater, shown } = await setup({ type: 'deb', answers: 1, script: { check: downloadedUpdate('0.6.1', 2), install: { outcome: 'cancelled' } } }); // Later
+  await controller.start();
+  await settle();
+  await controller.idle();
+  updater.script.check = finds(second);
+  const daily = controller.check({ manual: false });
+  await waitFor(() => updater.downloads === 2);
+  assert.equal(controller.menuState.restartReady, true);
+  assert.deepEqual([controller.settingsState.ready.label, controller.settingsState.downloading], ['0.6.1, build 2', null], 'nothing is downloaded again');
+  assert.equal((await controller.restartToUpdate()).outcome, 'cancelled');
+  assert.equal(updater.installs, 1);
+  second.accept([]);
+  assert.deepEqual(await daily, { status: 'none' });
+  assert.deepEqual(titles(shown).slice(1), ['Update cancelled'], 'the check that was running does not ask again');
+  assert.equal(controller.menuState.restartReady, true);
+});
+
+test('a release published again with other files is another download', async () => {
+  const second = defer();
+  const { controller, updater } = await setup({ type: 'deb', answers: 1, script: { check: { ...downloadedUpdate(), updateInfo: { version: '0.6.1', build: 2, files: [{ url: 'a.deb', sha512: 'one' }] } } } });
+  await controller.start();
+  await settle();
+  await controller.idle();
+  updater.script.check = finds(second, { files: [{ url: 'a.deb', sha512: 'two' }] });
+  const daily = controller.check({ manual: false });
+  await waitFor(() => updater.downloads === 2);
+  assert.equal(controller.menuState.restartReady, false);
+  assert.equal(controller.settingsState.downloading, '0.6.1, build 2');
+  second.accept([]);
+  await daily;
+  assert.equal(controller.ready.info.files[0].sha512, 'two');
+});
+
+test('a download that is gone and cannot be had again is no longer on offer, and the question about it closes', { timeout: 10_000 }, async () => {
+  const second = defer();
+  const { controller, updater, shown } = await setup({ type: 'deb', answers: 1, script: { check: downloadedUpdate('0.6.1', 2) } });
+  leaveOpen(controller, shown);
+  await controller.start();
+  await waitFor(() => shown.length === 1);
+  updater.script.check = finds(second);
+  const daily = controller.check({ manual: false });
+  await waitFor(() => updater.downloads === 2);
+  second.reject(new Error('net::ERR_INTERNET_DISCONNECTED'));
+  assert.equal((await daily).status, 'error');
+  assert.equal(controller.menuState.restartReady, false);
+  assert.equal(shown[0].signal.aborted, true);
+});
+
+test('AppImage: an update the user asked for is still swapped in after a daily check found it again and the switch went off', async () => {
+  const { controller, updater } = await setup({ type: 'appimage', script: { check: downloadedUpdate('0.6.1', 2) } });
+  await controller.start();
+  await settle();
+  await controller.checkNow();
+  await controller.check({ manual: false });
+  await controller.setAutomatic(false);
+  assert.equal(await controller.installOnQuit(), true);
+  assert.equal(updater.quitInstalls, 1);
+});
+
+test('a question about the older download closes when a newer one starts, and the newer one is asked about', { timeout: 10_000 }, async () => {
+  const second = defer();
+  const { controller, updater, shown } = await setup({ type: 'deb', script: { check: downloadedUpdate('0.6.1', 2) }, answers: 1 });
+  leaveOpen(controller, shown);
+  await controller.start();
+  await waitFor(() => shown.length === 1);
+  updater.script.check = finds(second, { build: 3 });
+  const daily = controller.check({ manual: false });
+  await waitFor(() => updater.downloads === 2);
+  assert.equal(shown[0].signal.aborted, true, 'its button would do nothing');
+  second.accept([]);
+  await daily;
+  assert.deepEqual(titles(shown), ['A new version is ready: 0.6.1, build 2', 'A new version is ready: 0.6.1, build 3']);
+  assert.equal(updater.installs, 0);
+});
+
 test('AppImage: no room beside the AppImage is reported like a read-only folder: nothing is downloaded', async () => {
   const blocked = { ok: false, reason: 'no-space', folder: '/home/u/Apps', message: 'There is not enough free space in /home/u/Apps to put the update beside OpenDoc Desktop (180 MB needed, 2 MB free). Free some space and check again.' };
   const { controller, updater, shown } = await setup({ type: 'appimage', script: { preflight: blocked, check: { isUpdateAvailable: true, updateInfo: { version: '0.6.1', build: 2 }, downloadPromise: null, cancellationToken: { cancel() {} } } }, answers: 1 });

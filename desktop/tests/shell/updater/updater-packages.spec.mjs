@@ -60,6 +60,27 @@ async function edit(page) {
   await expect.poll(() => page.evaluate(() => Object.keys(sessionStorage).some(name => name.startsWith('opendoc:text-draft:')))).toBe(true);
 }
 
+/** The field of a comment on a paragraph of the welcome document, which has to be open. */
+async function commentField(page) {
+  await page.locator('button[data-text-target][aria-label^="Paragraph: Bring your idea"]').first().click(slow);
+  await page.getByRole('button', { name: 'Comment on selection' }).click();
+  return page.getByLabel('Comment', { exact: true });
+}
+/** The brief in New Document. */
+async function briefField(app, page) {
+  await clickItem(app, ['File', 'New Document…']);
+  await expect(page.locator('#create-brief')).toBeVisible();
+  return page.locator('#create-brief');
+}
+/** Type both, and close them without sending. */
+async function typeBoth(app, page, comment, brief) {
+  await (await commentField(page)).fill(comment);
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await (await briefField(app, page)).fill(brief);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#create-brief')).toHaveCount(0);
+}
+
 test.describe('a package install updates through one pkexec call', () => {
   let feed;
   let tools;
@@ -356,28 +377,47 @@ done
     } finally { await run.app.close().catch(() => {}); }
   });
 
-  test('after Cancel the workspace is as it was: its document, the words that were left and a comment that was not sent', async () => {
+  test('after Cancel the workspace is as it was: its document, the words that were left, and a comment and a brief that were not sent', async () => {
     const { run, page } = await unsaved('Leave');
     try {
       await writeFile(join(tools.bin, 'pkexec'), '#!/bin/sh\nexit 126\n');
-      const field = async view => {
-        await view.locator('button[data-text-target][aria-label^="Paragraph: Bring your idea"]').first().click(slow);
-        await view.getByRole('button', { name: 'Comment on selection' }).click();
-        return view.getByLabel('Comment', { exact: true });
-      };
-      await (await field(page)).fill('A comment that is not sent yet.');
-      await page.getByRole('button', { name: 'Close', exact: true }).click();
+      await typeBoth(run.app, page, 'A comment that is not sent yet.', 'Two pages for the board');
       const address = page.url();
       await restartToUpdate(run.app);
       await run.waitForDialog('Update cancelled');
       const back = await pageAt(run.app, 'app://opendoc/');
       expect(back.url()).toBe(address);
       await expect(back.getByText('1 unsaved change').first()).toBeVisible(slow);
-      await expect(await field(back)).toHaveValue('A comment that is not sent yet.');
+      await expect(await commentField(back)).toHaveValue('A comment that is not sent yet.');
+      await back.getByRole('button', { name: 'Close', exact: true }).click();
+      await expect(await briefField(run.app, back)).toHaveValue('Two pages for the board');
       // Also for a crash or a log out: "Leave" had removed that copy.
       const drafts = join(run.home, '.local', 'share', 'opendoc-desktop', 'drafts');
       await waitFor(async () => (await Promise.all((await readdir(drafts)).map(name => readFile(join(drafts, name), 'utf8')))).some(text => text.includes('A tiny local place')), { what: 'the words on disk' });
     } finally { await run.app.close().catch(() => {}); }
+  });
+
+  test('the first start after the update has the comment and the brief that were closed and not sent', async () => {
+    await publish(feed, { version: '0.6.1', build: 8, files: [deb], signWith: key });
+    const options = { config: { updateFeed: feed.url, defaultWorkspace: await newWorkspace('updater-words') }, resources, path: [tools.bin], answers: [[ready, 'Later']] };
+    const run = await updaterApp(options);
+    try {
+      const page = await workspaceWindow(run.app);
+      await page.getByText('Welcome to OpenDoc').first().click();
+      await typeBoth(run.app, page, 'A comment that is not sent yet.', 'Two pages for the board');
+      await restartToUpdate(run.app);
+      expect(await exited(run.app, 60_000)).toBe(true);
+      expect(await run.relaunched()).toBe(true);
+      expect(await messages(run)).toEqual([ready]);
+    } finally { await run.app.close().catch(() => {}); }
+    const next = await updaterApp({ ...options, useProfile: run.profile, home: run.home });
+    try {
+      const page = await workspaceWindow(next.app);
+      await page.getByText('Welcome to OpenDoc').first().click();
+      await expect(await commentField(page)).toHaveValue('A comment that is not sent yet.');
+      await page.getByRole('button', { name: 'Close', exact: true }).click();
+      await expect(await briefField(next.app, page)).toHaveValue('Two pages for the board');
+    } finally { await next.app.close().catch(() => {}); }
   });
 
   test('a workspace that is open read-only for want of an upgrade is not asked about again after Cancel', async () => {

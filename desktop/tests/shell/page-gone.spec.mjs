@@ -1,7 +1,7 @@
 // A workspace page that hangs or whose process dies. Close and quit still work, a dead page is loaded again, and unsaved
 // text edits are there afterwards. Playwright loses a page whose process died, so that page is read from the main process.
 import { expect, test } from '@playwright/test';
-import { access, readdir, writeFile } from 'node:fs/promises';
+import { access, readdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { createBackup } from '../../src/main/workspace/backup.mjs';
 import { launchApp, nativeCalls, newHome, newProfile, newWorkspace, setNative, stubNative } from './support/app.mjs';
@@ -170,6 +170,48 @@ test('a page that died is loaded again, the second time within a minute it is sa
     // And the window still closes, with its question.
     await closeWindow(app);
     await waitFor(async () => (await nativeCalls(app)).messages.length === 1, { what: 'the question' });
+  } finally { await leave(app); }
+});
+
+test('the crash screen says nothing about what was typed: the window is closed there, and a comment that was not sent is back', async () => {
+  const profile = await newProfile('gone-comment-profile', { defaultWorkspace: await newWorkspace('gone-comment') });
+  let { app, page } = await start(profile);
+  const comment = async () => {
+    await openDocument(page);
+    await page.locator('button[data-text-target][aria-label^="Paragraph: Bring your idea"]').first().click({ timeout: slow.timeout });
+    await page.getByRole('button', { name: 'Comment on selection' }).click();
+    return page.getByRole('textbox', { name: 'Comment' });
+  };
+  try {
+    await (await comment()).fill('Say who it is for.');
+    await page.getByRole('button', { name: 'Close comment composer' }).click();
+    await crash(app);
+    await shows(app, 'Welcome to OpenDoc');
+    await crash(app);
+    await shows(app, 'stopped twice within a minute');
+    const child = app.process();
+    await quit(app);
+    expect(await waitForExit(child, 30_000), app.output.join('').slice(-2000)).toBe(true);
+    expect(await waitForNoElectron(30_000)).toEqual([]);
+    ({ app, page } = await start(profile));
+    await expect(await comment()).toHaveValue('Say who it is for.');
+  } finally { await leave(app); }
+});
+
+test('a page that dies before it has said what it holds does not keep later words from the disk', async () => {
+  const { app, page } = await start(await newProfile('gone-asked-profile', { defaultWorkspace: await newWorkspace('gone-asked') }));
+  const kept = async () => {
+    const folder = join(app.dataFolder, 'drafts');
+    return (await Promise.all((await readdir(folder).catch(() => [])).map(name => readFile(join(folder, name), 'utf8').catch(() => '')))).join();
+  };
+  try {
+    // The app hears of a change and asks a page that is busy from then on, and then gone.
+    await page.evaluate(() => { setTimeout(() => { void window.opendocDesktop.draftsChanged(); for (;;); }, 0); });
+    await new Promise(accept => setTimeout(accept, 1000));
+    await crash(app);
+    await shows(app, 'Welcome to OpenDoc');
+    await inWindow(app, `sessionStorage.setItem('opendoc:create-brief', 'later words'); void window.opendocDesktop.draftsChanged()`);
+    await waitFor(async () => (await kept()).includes('later words'), { what: 'the later words on disk' });
   } finally { await leave(app); }
 });
 

@@ -1,4 +1,5 @@
 import type { DocumentSelection } from "../shared/selection";
+import { desktopBridge } from "./desktopBridge";
 import { keptInMemory } from "./documentKey";
 
 /** Range drafts must not silently move to another phrase in the same paragraph. */
@@ -23,8 +24,8 @@ export function multiCommentDraftKey(firstKey: string, others: readonly Document
 export type CommentDrafts = Readonly<Record<string, string>>;
 type DraftStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
-// The browser session is the boundary: drafts stay local and expire with the tab.
-export function createCommentDraftStore(storage: () => DraftStorage | undefined = () => window.sessionStorage, memory = new Map<string, CommentDrafts>()) {
+// The browser session is the boundary: drafts stay local and expire with the tab. The desktop app keeps a copy, and hears of each change (`changed`).
+export function createCommentDraftStore(storage: () => DraftStorage | undefined = () => window.sessionStorage, memory = new Map<string, CommentDrafts>(), changed = () => {}) {
   const key = (documentId: string) => `opendoc:comment-drafts:${documentId}`;
 
   function read(documentId: string): CommentDrafts {
@@ -58,6 +59,7 @@ export function createCommentDraftStore(storage: () => DraftStorage | undefined 
     } catch {
       // Keep the in-memory copy authoritative if the browser cannot persist it.
     }
+    changed();
     return drafts;
   }
 
@@ -72,4 +74,4 @@ export function createCommentDraftStore(storage: () => DraftStorage | undefined 
   return { read, set, clearSubmitted };
 }
 
-export const commentDrafts = createCommentDraftStore(undefined, keptInMemory('opendoc:comment-drafts:'));
+export const commentDrafts = createCommentDraftStore(undefined, keptInMemory('opendoc:comment-drafts:'), () => void desktopBridge()?.draftsChanged?.());

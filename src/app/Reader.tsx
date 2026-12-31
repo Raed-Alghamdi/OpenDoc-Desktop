@@ -227,9 +227,11 @@ export function Reader({
   }, [id, generation]);
   // A wording that its comment has by now was saved, although this page may not have heard so.
   useEffect(() => {
-    const saved = commentsRead ? commentEdits.settle(key(), comments) : [];
-    // A field that somebody is typing in stays.
-    if (saved.length) setCommentEditor(current => current && saved.includes(current.id) && !document.activeElement?.matches(`[data-comment-id="${CSS.escape(current.id)}"] textarea`) ? null : current);
+    if (!commentsRead) return;
+    // The one that somebody is typing in stays, with its field.
+    const typing = document.activeElement?.closest('[data-comment-id] textarea:not([readonly])')?.closest('[data-comment-id]')?.getAttribute('data-comment-id');
+    const saved = commentEdits.settle(key(), comments.filter(comment => comment.id !== typing));
+    if (saved.length) setCommentEditor(current => current && saved.includes(current.id) ? null : current);
   }, [comments, commentsRead]);
   useEffect(() => {
     if (!editor && !composing) return;
@@ -341,9 +343,7 @@ export function Reader({
   useEffect(() => {
     const targetId = editor?.selection.targetId;
     if (!editor || !targetId) return;
-    const { text } = editor;
-    // Beside a draft of this text, deleting what the draft added is a change too.
-    const baseline = pendingEditorBaseline(targetId) ?? editor.baseline;
+    const { text, baseline } = editor;
     keepText(key(), text !== baseline?.text && text !== editing.target(targetId)?.text ? { targetId, text, baseline } : undefined);
   }, [editor, editing.session, state.artifact]);
   useEffect(() => {
@@ -622,8 +622,10 @@ export function Reader({
     rememberReadingPosition(editor.selection.blockId);
     const result = reconcileEditor({ targetId: editor.selection.targetId, text, baseline: editor.baseline }, true);
     const error = result.error ?? (result.stage ? editing.change(editor.selection.targetId, result.record.text) : undefined);
-    // What the draft could not take in is measured by the draft: taking back what it added is typed text too, not an untouched editor.
-    const baseline = (error && pendingEditorBaseline(editor.selection.targetId)) || result.record.baseline;
+    // What the draft could not take in is measured by the draft's text: taking back what it added is typed text too, not an untouched editor.
+    // The version it was typed on stays, so that it is still held for review after the draft was refreshed.
+    const pending = error ? pendingEditorBaseline(editor.selection.targetId) : undefined;
+    const baseline = pending && result.record.baseline ? { ...result.record.baseline, text: pending.text } : result.record.baseline;
     setEditor({ ...editor, text: result.record.text, baseline });
     rememberOpenEditor(editor.selection.targetId, result.record.text, baseline);
     setEditError(error ?? '');

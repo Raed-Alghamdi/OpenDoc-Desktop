@@ -182,8 +182,11 @@ test.describe.serial('the new wording of a saved comment', () => {
     await field('three').fill('Agreed by both.');
     await waitFor(async () => (await kept()).includes('Agreed by both.'), { what: 'the words on disk' });
     await agent('edit', 'welcome', 'three', 'Agreed by both.');
-    await waitFor(async () => !(await kept()).includes('Agreed by both.'), { what: 'the wording that is saved to go from the disk' });
+    await expect(card('three').getByRole('button', { name: 'Save' })).toBeDisabled();
+    await agent('edit', 'welcome', 'one', 'Another one changed again.');
+    await expect(card('one').locator('.comment-jump')).toContainText('Another one changed again.');
     await expect(field('three')).toBeFocused();
+    expect(await kept()).toContain('Agreed by both.');
     await page.keyboard.press('End');
     await page.keyboard.type(' And more.');
     await expect(field('three')).toHaveValue('Agreed by both. And more.');

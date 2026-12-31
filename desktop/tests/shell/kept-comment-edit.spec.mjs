@@ -91,6 +91,12 @@ test.describe.serial('the new wording of a saved comment', () => {
     await start();
     await showComments();
     await expect(field('one')).toHaveValue('اختصر هذه الفقرة إلى سطرين.');
+
+    // Where the panel was open it opens with the document, words and all, and leaves the keyboard to the page.
+    await page.reload();
+    await page.waitForSelector('canvas', { state: 'attached' });
+    await expect(field('one')).toHaveValue('اختصر هذه الفقرة إلى سطرين.');
+    await expect(field('one')).not.toBeFocused();
   });
 
   test('Escape and editing another comment keep the words, Cancel gives them up', async () => {
@@ -159,18 +165,22 @@ test.describe.serial('the new wording of a saved comment', () => {
   test('a save that comes too late shows what the comment says now and keeps the words', async () => {
     await edit('three');
     await field('three').fill('The year, once.');
-    // The page's own reads are held back until the write has been answered.
+    // The page does not hear of the agent's change: what it reads because of that never comes, and it has asked before Save is clicked.
     await page.evaluate(() => {
       const real = window.fetch.bind(window);
       let held = true;
+      globalThis.__unheard = 0;
       window.fetch = async (input, init) => {
-        if (held && String(input).endsWith('/comments') && !init?.method) return new Promise(() => {});
+        if (held && String(input).endsWith('/comments') && !init?.method) { globalThis.__unheard++; return new Promise(() => {}); }
         const response = await real(input, init);
         if (init?.method === 'PATCH') held = false;
         return response;
       };
     });
     await agent('edit', 'welcome', 'three', 'Changed a moment before.');
+    let before = 0;
+    await waitFor(async () => { const now = await page.evaluate(() => globalThis.__unheard), quiet = now > 0 && now === before; before = now; return quiet; }, { interval: 1500, what: 'the page to have asked for the change' });
+    await expect(card('three')).not.toContainText('Changed a moment before.');
     await card('three').getByRole('button', { name: 'Save' }).click();
     await expect(page.getByText('This comment changed elsewhere.').first()).toBeVisible();
     await expect(card('three')).toContainText('Changed a moment before.');

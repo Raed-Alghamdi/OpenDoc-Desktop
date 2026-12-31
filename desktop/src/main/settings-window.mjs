@@ -1,6 +1,7 @@
 // The Settings window: one of it, and the calls its page makes. What the rows say and change is settings.mjs.
-import { dialog, Notification, screen } from 'electron';
+import { Notification, screen } from 'electron';
 import { realpath, stat } from 'node:fs/promises';
+import { ask } from './ask.mjs';
 import { releasesListUrl } from './updater/feed.mjs';
 import { openExternal } from './session-policy.mjs';
 import { createSettings } from './settings.mjs';
@@ -58,9 +59,7 @@ export function createSettingsWindow(shell, { session, track, isWorkspace, showB
   const withState = async result => ({ ...result, state: await settings.read() });
 
   async function chooseWorkspace() {
-    const parent = open();
-    const options = { title: 'Choose the workspace agents use', buttonLabel: 'Choose', properties: ['openDirectory'] };
-    const choice = await (parent ? dialog.showOpenDialog(parent, options) : dialog.showOpenDialog(options));
+    const choice = await ask('showOpenDialog', open(), { title: 'Choose the workspace agents use', buttonLabel: 'Choose', properties: ['openDirectory'] });
     if (choice.canceled || !choice.filePaths[0]) return withState({ ok: true, canceled: true });
     const path = await realpath(choice.filePaths[0]).catch(() => choice.filePaths[0]);
     return withState(await settings.pinFolder(path));

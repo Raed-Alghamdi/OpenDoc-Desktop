@@ -22,9 +22,8 @@ export class CommandLineTool {
   constructor({ config, runtime, templatePath, parent = () => undefined, packaged = false, home, env = process.env, platform = process.platform, executable = process.execPath, macCandidates, show, log = line => console.log(`[command] ${line}`) }) {
     Object.assign(this, { config, runtime, templatePath, parent, packaged, home, env, platform, executable, macCandidates, log });
     this.show = show ?? (async options => {
-      const { dialog } = await import('electron'); // not at the top, so the file loads in plain Node for the unit tests
-      const window = parent();
-      return window && !window.isDestroyed() ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options);
+      const { ask } = await import('./ask.mjs'); // not at the top, so the file loads in plain Node for the unit tests
+      return ask('showMessageBox', parent(), options);
     });
   }
 

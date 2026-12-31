@@ -91,6 +91,18 @@ test('installDownloaded hands the downloaded file, its metadata checksum and its
   assert.deepEqual([calls[0].type, calls[0].file, calls[0].sha512, calls[0].signature], ['deb', file, sha, `${file}.ed25519.sig`]);
 });
 
+test('the workspace is closed around the install alone: not for an update that is refused', async () => {
+  const order = [];
+  const whileClosed = async install => { order.push('closed'); const result = await install('the start'); order.push('open again'); return result; };
+  const updater = await make('deb', { seams: { install: async ({ onStart }) => { order.push(['install', onStart]); return { outcome: 'cancelled' }; } } });
+  await downloadedDeb(updater);
+  assert.equal((await updater.installDownloaded({ whileClosed })).reason, 'no-signature');
+  assert.deepEqual(order, []);
+  await downloadedDeb(updater, Buffer.alloc(64, 1));
+  assert.deepEqual(await updater.installDownloaded({ whileClosed }), { outcome: 'cancelled' });
+  assert.deepEqual(order, ['closed', ['install', 'the start'], 'open again']);
+});
+
 test('with no signature file the install tries once more to fetch it, and installs nothing if it still cannot', async () => {
   const installs = [];
   const fetches = [];

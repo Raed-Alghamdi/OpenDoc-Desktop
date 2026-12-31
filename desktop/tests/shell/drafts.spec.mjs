@@ -132,6 +132,17 @@ test.describe.serial('unsaved edits across a lost session', () => {
     await bothAre('Said a moment before.', 'A moment before');
   });
 
+  test('a page that no longer says what it holds keeps a quit waiting for seconds, not for ever, and what is on disk stays', async () => {
+    await app.evaluate(({ BrowserWindow }) => {
+      const page = BrowserWindow.getAllWindows()[0].webContents;
+      const real = page.executeJavaScript.bind(page);
+      page.executeJavaScript = (script, ...rest) => (script.includes('opendoc:saved-draft:') ? new Promise(() => {}) : real(script, ...rest));
+    });
+    await quit();
+    await start();
+    await bothAre('Said a moment before.', 'A moment before');
+  });
+
   test('Leave loses the text edits it names, and neither the comment nor the brief', async () => {
     await page.locator('button[data-text-target][aria-label^="Paragraph: A local place"]').first().click(slow);
     await page.getByRole('button', { name: 'Edit selected text' }).click();

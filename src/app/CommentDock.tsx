@@ -49,8 +49,9 @@ export interface CommentDockProps {
   connected: boolean;
   changing: string | null;
   editing: CommentEdit | null;
-  /** The comment being edited is no longer there. */
-  lostEdit?: boolean;
+  /** Kept wordings whose comment is no longer there. */
+  lostEdits?: readonly CommentEdit[];
+  onDiscardLost?: (id: string) => void;
   onEdit: (comment: Comment) => void;
   onEditText: (text: string) => void;
   onSaveEdit: (comment: Comment) => void | Promise<void>;
@@ -81,7 +82,7 @@ function commentName(text: string) {
 export function CommentDock({
   pageLabel = 'Page',
   filtered = false, openCount = 0, agentPrompt, onHandedOver,
-  heading, items, error, connected, changing, editing, lostEdit = false,
+  heading, items, error, connected, changing, editing, lostEdits = [], onDiscardLost,
   onEdit, onEditText, onSaveEdit, onLeaveEdit, onCancelEdit, onDelete, onStatus, onJump, onShowAll, onClose,
   footer,
 }: CommentDockProps) {
@@ -90,7 +91,7 @@ export function CommentDock({
   const busy = changing !== null;
   const open = items.filter(item => item.comment.status === 'open');
   const resolved = items.filter(item => item.comment.status !== 'open');
-  const editShown = lostEdit || items.some(item => item.comment.id === editing?.id);
+  const editShown = items.some(item => item.comment.id === editing?.id);
 
   useEffect(() => { headingRef.current?.focus({ preventScroll: true }); }, [filtered]);
   const edited = useRef('');
@@ -99,6 +100,11 @@ export function CommentDock({
     // Cancel and Escape take the field away with the keyboard in it: it goes back to that comment's Edit button.
     if (edited.current && document.activeElement === document.body) document.querySelector<HTMLElement>(`[data-comment-id="${CSS.escape(edited.current)}"] [aria-label="Edit comment"]`)?.focus({ preventScroll: true });
   }, [editing?.id]);
+  // A comment that is deleted while its text is being typed takes the field away: the keyboard goes to where the words are now.
+  const typedIn = useRef('');
+  useEffect(() => {
+    if (typedIn.current && document.activeElement === document.body) document.querySelector<HTMLElement>(`[data-lost-comment-edit="${CSS.escape(typedIn.current)}"] textarea`)?.focus({ preventScroll: true });
+  }, [lostEdits.length]);
 
   useEffect(() => {
     const dismiss = (event: KeyboardEvent) => {
@@ -118,7 +124,7 @@ export function CommentDock({
           if (!connected || busy || !editing.text.trim() || editing.text.trim() === comment.text) return;
           void onSaveEdit(comment);
         }}>
-          <textarea ref={editField} dir="auto" lang={textLang(editing.text)} aria-label="Edit comment" value={editing.text} maxLength={8000} readOnly={busy} onChange={event => onEditText(event.target.value)} />
+          <textarea ref={editField} dir="auto" lang={textLang(editing.text)} aria-label="Edit comment" value={editing.text} maxLength={8000} readOnly={busy} onChange={event => { typedIn.current = editing.id; onEditText(event.target.value); }} />
           {comment.text !== editing.was && comment.text !== editing.text.trim() && <ChangedComment now={comment.text} />}
           <div className="correction-actions">
             <Button disabled={busy} onClick={onCancelEdit}>Cancel</Button>
@@ -170,7 +176,7 @@ export function CommentDock({
     </div>
     <div className="comment-dock-content">
       {error && <p className="comment-error" role="alert">{error}</p>}
-      {lostEdit && editing && <LostCommentEdit edit={editing} onDiscard={onCancelEdit} />}
+      {lostEdits.map(edit => <LostCommentEdit key={edit.id} edit={edit} onDiscard={() => { onDiscardLost?.(edit.id); headingRef.current?.focus({ preventScroll: true }); }} />)}
       {open.map(card)}
       {!items.length && <div className="no-comments">
         <p><strong>{filtered ? 'No comments here yet' : 'No comments yet'}</strong></p>

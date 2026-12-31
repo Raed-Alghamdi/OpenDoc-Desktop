@@ -9,9 +9,10 @@ export function ChangedComment({ now }: { now: string }) {
 
 /** The comment itself is gone. Restored from Recently deleted, it has its field again. */
 export function LostCommentEdit({ edit, onDiscard }: { edit: CommentEdit; onDiscard: () => void }) {
-  return <div className="comment-card">
-    <p className="correction-note" id="lost-comment-edit">The comment you were editing was deleted. Your text is kept here to copy or discard.</p>
-    <textarea dir="auto" lang={textLang(edit.text)} aria-label="Your text" aria-describedby="lost-comment-edit" value={edit.text} readOnly />
+  const note = `lost-comment-edit-${edit.id}`;
+  return <div className="comment-card" data-lost-comment-edit={edit.id}>
+    <p className="correction-note" id={note} role="alert">The comment you were editing was deleted. Your text is kept here to copy or discard.</p>
+    <textarea dir="auto" lang={textLang(edit.text)} aria-label="Your text" aria-describedby={note} value={edit.text} readOnly />
     <div className="correction-actions"><Button onClick={onDiscard}>Discard</Button></div>
   </div>;
 }

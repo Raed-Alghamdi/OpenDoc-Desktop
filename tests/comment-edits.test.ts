@@ -32,7 +32,7 @@ test('each comment keeps its own wording, for a fresh page too, and the last one
 
 test('an empty field and the wording the comment had are nothing to keep', () => {
   const session = storage(), edits = createCommentEditStore(() => session);
-  for (const text of [one.was, '', '  \n']) {
+  for (const text of [one.was, ` ${one.was}\n`, '', '  \n']) {
     edits.keep('report', one);
     edits.keep('report', { ...one, text });
     assert.equal(edits.last('report'), null);
@@ -49,6 +49,15 @@ test('each change is reported once it can be read, for the copy that the desktop
   edits.keep('report', one);
   edits.drop('report', 'one');
   assert.deepEqual(seen, [JSON.stringify([one]), null]);
+});
+
+test('a wording that its comment has by now is no longer kept, and the others are', () => {
+  const session = storage(), edits = createCommentEditStore(() => session);
+  edits.keep('report', { ...one, text: `${one.text} ` });
+  edits.keep('report', two);
+  assert.deepEqual(edits.settle('report', [{ id: 'one', text: one.was }, { id: 'two', text: one.text }]), []);
+  assert.deepEqual(edits.settle('report', [{ id: 'one', text: one.text }, { id: 'two', text: two.was }]), ['one']);
+  assert.deepEqual(createCommentEditStore(() => session).read('report'), [two]);
 });
 
 test('damaged data gives nothing, and without storage the page still has the words', () => {

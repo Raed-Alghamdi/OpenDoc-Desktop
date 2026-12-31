@@ -1,4 +1,4 @@
-import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from 'react-dom';
 import { Menu } from '@base-ui/react/menu';
 import { LoadBoundary, lazyView } from "./LoadBoundary";
@@ -153,6 +153,7 @@ export function Reader({
   const [navigationMode, setNavigationMode] = useState("pages");
   const [comments, setComments] = useState<Comment[]>([]);
   const [commentsRead, setCommentsRead] = useState(false);
+  const [, redraw] = useReducer((count: number) => count + 1, 0);
   const [drafts, setDrafts] = useState<CommentDrafts>(() => commentDrafts.read(key()));
   const selectedPhrase = isPhrase(selection, getTextTarget(artifact, selection?.targetId));
   // Phrase drafts stay with their phrase; component drafts follow edited wording; several components share one draft.
@@ -224,6 +225,11 @@ export function Reader({
     }, generation === 0 ? 0 : 80);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [id, generation]);
+  // A wording that its comment has by now was saved, although this page may not have heard so.
+  useEffect(() => {
+    const saved = commentsRead ? commentEdits.settle(key(), comments) : [];
+    if (saved.length) setCommentEditor(current => current && saved.includes(current.id) ? null : current);
+  }, [comments, commentsRead]);
   useEffect(() => {
     if (!editor && !composing) return;
     const dismiss = (event: PointerEvent) => {
@@ -726,7 +732,6 @@ export function Reader({
     const next = place ? resolveCommentAnchor(artifact, place).selection : commentPlaces(artifact, comment).find(item => item.selection)?.selection;
     if (!next || editPending || editError) return;
     setEditor(null); forgetOpenEditor();
-    setCommentEditor(commentEdits.last(key()));
     goToText(next);
   }
   /** Bring a place into view, select it and give it the keyboard. */
@@ -812,7 +817,7 @@ export function Reader({
         method: action === 'delete' ? 'DELETE' : 'PATCH',
         body: JSON.stringify(action === 'delete' ? { version: comment.version } : { text: commentEditor!.text, version: comment.version }),
       }));
-      commentEdits.drop(key(), comment.id);
+      if (action === 'edit') commentEdits.drop(key(), comment.id);
       // Another comment being edited keeps its words.
       setCommentEditor(current => current?.id === comment.id ? null : current);
       // Focus stays in the list: on the edited comment, or on the list's heading after a deletion.
@@ -1120,7 +1125,8 @@ export function Reader({
                 places, quote: comment.anchor?.quote, textChanged: anchor.status === 'changed' };
             })}
             error={commentError} connected={connected} changing={changing} editing={commentEditor}
-            lostEdit={commentsRead && !!commentEditor && !comments.some(comment => comment.id === commentEditor.id && comment.status !== 'deleted')}
+            lostEdits={commentsRead ? commentEdits.read(key()).filter(edit => !comments.some(comment => comment.id === edit.id && comment.status !== 'deleted')) : []}
+            onDiscardLost={edit => { commentEdits.drop(key(), edit); setCommentEditor(current => current?.id === edit ? null : current); redraw(); }}
             onEdit={comment => setCommentEditor(commentEdits.read(key()).find(edit => edit.id === comment.id) ?? { id: comment.id, text: comment.text, was: comment.text })}
             onEditText={text => { if (commentEditor) { commentEdits.keep(key(), { ...commentEditor, text }); setCommentEditor({ ...commentEditor, text }); } }}
             onSaveEdit={comment => updateSavedComment(comment, 'edit')} onLeaveEdit={() => setCommentEditor(null)}

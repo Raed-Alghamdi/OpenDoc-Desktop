@@ -119,6 +119,14 @@ test.describe.serial('the new wording of a saved comment', () => {
     await closeComments();
     await showComments();
     await expect(field('three')).toHaveValue('Name the year once, on the cover.');
+    // Closed with Escape, it stays closed when the list is used to go to a place.
+    await field('three').focus();
+    await page.keyboard.press('Escape');
+    await card('one').locator('.comment-jump').click();
+    await expect(page.locator('.component-target.selected, [aria-pressed="true"]').first()).toBeAttached();
+    await expect(field('three')).toHaveCount(0);
+    await edit('three');
+    await expect(field('three')).toHaveValue('Name the year once, on the cover.');
   });
 
   test('a saved wording is not kept, and a field in which nothing was typed is not opened again', async () => {
@@ -153,8 +161,7 @@ test.describe.serial('the new wording of a saved comment', () => {
     await edit('two');
     await field('two').fill('اختصره إلى سطر واحد.');
     await agent('resolve', 'welcome', 'two');
-    await expect(card('two').locator('.comment-status')).toHaveCount(0); // its form is open, in the group of the resolved ones
-    await expect(panel().getByRole('button', { name: 'Resolved (1)' })).toBeVisible();
+    await expect(panel().getByRole('button', { name: 'Resolved (1)' })).toBeVisible(); // its form is open, in that group
     await expect(field('two')).toHaveValue('اختصره إلى سطر واحد.');
     await expect(card('two')).not.toContainText('was changed while');
     await card('two').getByRole('button', { name: 'Save' }).click();
@@ -189,6 +196,40 @@ test.describe.serial('the new wording of a saved comment', () => {
     await expect.poll(async () => (await saved('three')).text).toBe('The year, once.');
   });
 
+  test('a save whose answer never came is not offered again', async () => {
+    await edit('three');
+    await field('three').fill('The year, once and for all.');
+    await waitFor(async () => (await kept()).includes('once and for all'), { what: 'the words on disk' });
+    // The service writes it and the page does not hear of it.
+    await page.evaluate(() => {
+      const real = window.fetch.bind(window);
+      window.fetch = async (input, init) => { const response = await real(input, init); return init?.method === 'PATCH' ? new Promise(() => {}) : response; };
+    });
+    await card('three').getByRole('button', { name: 'Save' }).click();
+    await expect.poll(async () => (await saved('three')).text).toBe('The year, once and for all.');
+    await kill();
+    await start();
+    await showComments();
+    await expect(card('three').locator('.comment-jump')).toContainText('The year, once and for all.');
+    await expect(field('three')).toHaveCount(0);
+    await waitFor(async () => !await kept(), { what: 'the copy on disk to go' });
+  });
+
+  test('deleting a comment does not give up the words that were typed for it', async () => {
+    await edit('three');
+    await field('three').fill('Name the year on the cover only.');
+    await page.keyboard.press('Escape');
+    await card('three').getByRole('button', { name: 'Delete comment' }).click();
+    const lost = panel().getByRole('textbox', { name: 'Your text' });
+    await expect(lost).toHaveValue('Name the year on the cover only.');
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(lost).toHaveCount(0);
+    await edit('three');
+    await expect(field('three')).toHaveValue('Name the year on the cover only.');
+    await card('three').getByRole('button', { name: 'Cancel' }).click();
+    await waitFor(async () => !await kept(), { what: 'the copy on disk to go' });
+  });
+
   test('the words for a comment that was deleted are shown to copy or discard, and are in its field again when it is restored', async () => {
     await edit('one');
     await field('one').fill('Words for a comment that goes.');
@@ -205,10 +246,18 @@ test.describe.serial('the new wording of a saved comment', () => {
     await panel().locator('.deleted-comments').getByRole('button', { name: 'Restore' }).first().click();
     await expect(field('one')).toHaveValue('Words for a comment that goes.');
     await expect(lost).toHaveCount(0);
+    // The keyboard is in the field when it goes; another comment's words, typed later, do not hide these.
+    await field('one').fill('Words for a comment that goes again.');
     await agent('delete', 'welcome', 'one');
-    await expect(lost).toHaveValue('Words for a comment that goes.');
+    await expect(lost).toHaveValue('Words for a comment that goes again.');
+    await expect(lost).toBeFocused();
+    await edit('three');
+    await field('three').fill('Words that were typed later.');
+    await expect(lost).toHaveValue('Words for a comment that goes again.');
     await panel().getByRole('button', { name: 'Discard' }).click();
     await expect(lost).toHaveCount(0);
+    await expect(field('three')).toHaveValue('Words that were typed later.');
+    await card('three').getByRole('button', { name: 'Cancel' }).click();
     await waitFor(async () => !await kept(), { what: 'the copy on disk to go' });
   });
 });

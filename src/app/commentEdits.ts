@@ -45,11 +45,18 @@ export function createCommentEditStore(storage: () => EditStorage | undefined = 
 
   /** An empty field, or text that says what the comment said, is nothing to keep. */
   function keep(document: string, edit: CommentEdit) {
-    if (!edit.text.trim() || edit.text === edit.was) drop(document, edit.id);
+    if (!edit.text.trim() || edit.text.trim() === edit.was.trim()) drop(document, edit.id);
     else write(document, [...read(document).filter(({ id }) => id !== edit.id), edit]);
   }
 
-  return { read, keep, drop, last: (document: string) => read(document).at(-1) ?? null };
+  /** What its comment says by now is saved, also where the answer to the save was lost. Returns the ids of those that went. */
+  function settle(document: string, comments: readonly { id: string; text: string }[]): readonly string[] {
+    const saved = read(document).filter(edit => comments.some(({ id, text }) => id === edit.id && text === edit.text.trim())).map(({ id }) => id);
+    if (saved.length) write(document, read(document).filter(({ id }) => !saved.includes(id)));
+    return saved;
+  }
+
+  return { read, keep, drop, settle, last: (document: string) => read(document).at(-1) ?? null };
 }
 
 export const commentEdits = createCommentEditStore(undefined, keptInMemory('opendoc:comment-edits:'), () => void desktopBridge()?.draftsChanged?.());

@@ -8,7 +8,9 @@ import { createDraftKeeper, draftsFile, readDraftsScript } from '../../../src/ma
 
 const draft = ['opendoc:text-draft:report', '{"version":1}'];
 const receipt = ['opendoc:saved-draft:report', '{"id":"a","revision":1}'];
+const refused = ['opendoc:kept-text:report@5', '{"targetId":"title:children","text":"Half a word"}'];
 const comment = ['opendoc:comment-drafts:report@5', '{"title":"Shorter"}'];
+const rewording = ['opendoc:comment-edits:report@5', '[{"id":"one","text":"Shorter","was":"Short"}]'];
 const brief = ['opendoc:create-brief', 'Two pages for the board'];
 const exists = path => stat(path).then(() => true, () => false);
 
@@ -68,14 +70,14 @@ test('after Leave the text edits are gone, also from a write that was under way,
   const { dataDir, page, keeper, file } = await world();
   const kept = async () => JSON.parse(await readFile(file, 'utf8')).entries;
   const one = keeper();
-  page.entries = [draft, receipt, comment, brief];
+  page.entries = [draft, receipt, refused, comment, rewording, brief];
   const writing = one.keep();
   await one.forget();
   await writing;
-  assert.deepEqual(await kept(), [comment, brief]);
+  assert.deepEqual(await kept(), [comment, rewording, brief]);
   // The page still has them until its window is closed.
   await one.keep();
-  assert.deepEqual(await kept(), [comment, brief]);
+  assert.deepEqual(await kept(), [comment, rewording, brief]);
   page.entries = [draft];
   await one.keep();
   assert.equal(await exists(file), false);
@@ -122,7 +124,7 @@ test('the page is asked for what was typed and not saved or sent, and another pa
     return answer && JSON.parse(JSON.stringify(answer));
   };
   const others = [['opendoc:export:report', 'x'], ['opendoc:open-editor:report', 'x'], ['opendoc:filling-in:report', 'x']];
-  assert.deepEqual(ask('app://opendoc', [draft, ...others, receipt, comment, brief]), [draft, receipt, comment, brief]);
+  assert.deepEqual(ask('app://opendoc', [draft, ...others, receipt, refused, comment, rewording, brief]), [draft, receipt, refused, comment, rewording, brief]);
   assert.deepEqual(ask('app://opendoc', others), []);
   assert.equal(ask('app://shell', []), null);
 });

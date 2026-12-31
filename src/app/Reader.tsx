@@ -1,4 +1,4 @@
-import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from 'react-dom';
 import { Menu } from '@base-ui/react/menu';
 import { LoadBoundary, lazyView } from "./LoadBoundary";
@@ -29,6 +29,7 @@ import { useWheelZoom, zoomItems } from "./readerZoom";
 import { readerScrolled, readerSent, useReaderPlace } from "./readerPlace";
 import { FixWithAgent } from "./FixWithAgent";
 import { commentDraftKey, componentCommentDraftKey, multiCommentDraftKey, commentDrafts, type CommentDrafts } from "./commentDrafts";
+import { commentEdits, type CommentEdit } from "./commentEdits";
 import { commentBlockIds, commentPlaces, selectionsByPlace } from "./commentPlaces";
 import type { DocumentSelection, TextAnchor, TextMisfit } from "../shared/selection";
 import { anchorForSelection, commentTargets, getTextTarget, resolveCommentAnchor, selectionReason } from "../shared/anchors";
@@ -43,6 +44,7 @@ import { draftConflict, sessionForDocument, sourceIdentity } from './editSession
 import { CopyWording } from './CopyWording';
 import { DiscardQuestion } from './DiscardQuestion';
 import { readOpenEditor, recoverEditor, type EditorBaseline, type OpenEditorRecord } from './editorRecovery';
+import { keepText, readKeptText } from './keptCorrection';
 import "./selection.css";
 import "./reader-toolbar.css";
 import "./edit-workbench.css";
@@ -146,10 +148,12 @@ export function Reader({
   const restoredPanel = useRef(panel.open);
   const panelReturn = useRef<HTMLElement | null>(null);
   const [composing, setComposing] = useState(false);
-  const [commentEditor, setCommentEditor] = useState<{ id: string; text: string; version: number } | null>(null);
+  const [commentEditor, setCommentEditor] = useState<CommentEdit | null>(() => commentEdits.last(key()));
   const [navigation, setNavigation] = useState(false);
   const [navigationMode, setNavigationMode] = useState("pages");
   const [comments, setComments] = useState<Comment[]>([]);
+  const [commentsRead, setCommentsRead] = useState(false);
+  const [, redraw] = useReducer((count: number) => count + 1, 0);
   const [drafts, setDrafts] = useState<CommentDrafts>(() => commentDrafts.read(key()));
   const selectedPhrase = isPhrase(selection, getTextTarget(artifact, selection?.targetId));
   // Phrase drafts stay with their phrase; component drafts follow edited wording; several components share one draft.
@@ -190,6 +194,7 @@ export function Reader({
   const selectedBlock = getBlock(artifact, selected);
   const editorTarget = editing.target(editor?.selection.targetId);
   const editorWritable = canCorrectComponent(editorTarget);
+  const editorGone = !!editor && state.status === 'ready' && !getTextTarget(state.artifact, editor.selection.targetId);
   // A selected component explains why Edit is unavailable instead of a silent disabled control.
   const editTargetId = selectedTextTarget(artifact?.textTargets, selection);
   const editUnavailable = selection ? correctionUnavailableReason(editing.target(editTargetId)) : undefined;
@@ -212,7 +217,7 @@ export function Reader({
     const timer = setTimeout(() => {
       void api<Comment[]>(`/api/documents/${id}/comments`, { signal: controller.signal })
         .then((value) => {
-          if (version === commentRequest.current) { setComments(value); setCommentError(""); }
+          if (version === commentRequest.current) { setComments(value); setCommentsRead(true); setCommentError(""); }
         })
         .catch((error: Error) => {
           if (!controller.signal.aborted && version === commentRequest.current) setCommentError(error.message);
@@ -220,6 +225,14 @@ export function Reader({
     }, generation === 0 ? 0 : 80);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [id, generation]);
+  // A wording that its comment has by now was saved, although this page may not have heard so.
+  useEffect(() => {
+    if (!commentsRead) return;
+    // The one that somebody is typing in stays, with its field.
+    const typing = document.activeElement?.closest('[data-comment-id] textarea:not([readonly])')?.closest('[data-comment-id]')?.getAttribute('data-comment-id');
+    const saved = commentEdits.settle(key(), comments.filter(comment => comment.id !== typing));
+    if (saved.length) setCommentEditor(current => current && saved.includes(current.id) ? null : current);
+  }, [comments, commentsRead]);
   useEffect(() => {
     if (!editor && !composing) return;
     const dismiss = (event: PointerEvent) => {
@@ -241,11 +254,12 @@ export function Reader({
   useEffect(() => { if (composing) commentField.current?.focus({ preventScroll: true }); }, [composing, selection?.blockId]);
   // The editor and composer open beside the selection, keeping it in view; narrow screens use a bottom sheet.
   useAnchoredPanel({
-    panel: selectionPanel, container: scroll, avoid: bars, active: (!!editor || composing) && !!selection, sheet: sheetLayout,
+    panel: selectionPanel, container: scroll, avoid: bars, active: !!editor || (composing && !!selection), sheet: sheetLayout,
     anchorKey: `${composing ? 'comment' : 'edit'}:${selection?.page}:${selection?.blockId}:${selection?.targetId ?? ''}:${selection?.start ?? ''}:${selection?.end ?? ''}`,
     findAnchor: () => {
       const container = scroll.current;
-      if (!container || !selection) return undefined;
+      if (!container) return undefined;
+      if (!selection) return null;
       const sheet = container.querySelector(`[data-sheet="${selection.page}"]`);
       // A selected phrase anchors to its own lines, which may sit deep in a long paragraph.
       const phrase = selectedPhrase && sheet ? unionBox([...sheet.querySelectorAll('.text-selection-highlight')].map(line => line.getBoundingClientRect())) : undefined;
@@ -302,15 +316,22 @@ export function Reader({
   }, [pdf, artifact?.hash, state.revision]);
   const restoredEditor = useRef(false);
   useEffect(() => {
-    if (restoredEditor.current || !artifact || state.status !== 'ready') return;
+    // Words that are nowhere else are shown at once: another editor, opened before the document is ready, would take their place.
+    if (restoredEditor.current || !artifact || (state.status !== 'ready' && !readKeptText(key()))) return;
     restoredEditor.current = true;
     try {
-      const value = readOpenEditor(openEditors.get(key()) ?? JSON.parse(sessionStorage.getItem(`opendoc:open-editor:${key()}`) ?? 'null'));
+      const value = readOpenEditor(openEditors.get(key()) ?? JSON.parse(sessionStorage.getItem(`opendoc:open-editor:${key()}`) ?? 'null') ?? readKeptText(key()));
       const target = editing.target(value?.targetId);
       const recovery = value && reconcileEditor(value);
-      if (target && recovery) {
+      if (value && !target && value.text !== value.baseline?.text) {
+        // Its component is gone: the words are shown all the same, to copy or discard.
+        const gone = { blockId: value.targetId.split(':')[0], targetId: value.targetId, page: 1 };
+        if (getBlock(artifact, gone.blockId)) holdSelection(gone);
+        setEditor({ selection: gone, text: value.text, baseline: value.baseline, linked: 1 });
+        setEditError(recovery?.error ?? '');
+      } else if (target && recovery) {
         const next = { blockId: target.blockId, targetId: target.id, start: 0, end: target.text.length, quote: target.text, page: target.lines[0]?.page ?? 1, revision: state.revision, renderHash: artifact.hash };
-        holdSelection(next);
+        if (getBlock(artifact, next.blockId)) holdSelection(next);
         editorCaret.current = { start: recovery.record.text.length, end: recovery.record.text.length }; // typing goes on, not in front
         setEditor({ selection: next, text: recovery.record.text, baseline: recovery.record.baseline, linked: Math.max(1, ...target.runs.map(run => run.source?.linkedOccurrences ?? 1)) });
         rememberOpenEditor(target.id, recovery.record.text, recovery.record.baseline);
@@ -318,6 +339,13 @@ export function Reader({
       }
     } catch { /* A malformed or unavailable browser draft does not block reading. */ }
   }, [artifact, state.status]);
+  // Text that is in neither the draft nor the document would be lost with the window.
+  useEffect(() => {
+    const targetId = editor?.selection.targetId;
+    if (!editor || !targetId) return;
+    const { text, baseline } = editor;
+    keepText(key(), text !== baseline?.text && text !== editing.target(targetId)?.text ? { targetId, text, baseline } : undefined);
+  }, [editor, editing.session, state.artifact]);
   useEffect(() => {
     if (!editor?.selection.targetId || state.status !== 'ready' || editPending || editing.savedId || composingText.current) return;
     const result = reconcileEditor({ targetId: editor.selection.targetId, text: editor.text, baseline: editor.baseline });
@@ -509,14 +537,14 @@ export function Reader({
       setEditor(null); forgetOpenEditor(); setComposing(false);
     }
     panelReturn.current = document.activeElement instanceof HTMLElement && !document.activeElement.closest('#reader-panel') ? document.activeElement : panelReturn.current;
-    if (next.tab !== 'comments' || !isShowing(panel, 'comments')) setCommentEditor(null);
+    if (next.tab !== 'comments' || !isShowing(panel, 'comments')) setCommentEditor(commentEdits.last(key()));
     setPanel(next);
   }
   function closeReaderPanel() {
     if (mutationPending.current) return;
     const tab = panel.tab;
     setPanel(closePanel);
-    setCommentEditor(null);
+    setCommentEditor(commentEdits.last(key()));
     requestAnimationFrame(() => {
       const back = panelReturn.current;
       panelReturn.current = null;
@@ -554,7 +582,7 @@ export function Reader({
     try { sessionStorage.setItem(`opendoc:open-editor:${key()}`, JSON.stringify(value)); } catch { /* The in-memory editor stays available. */ }
   }
   function forgetOpenEditor() {
-    openEditors.delete(key());
+    openEditors.delete(key()); keepText(key());
     try { sessionStorage.removeItem(`opendoc:open-editor:${key()}`); } catch { /* Storage may be unavailable. */ }
   }
   function selectComponent(next: DocumentSelection) {
@@ -593,9 +621,14 @@ export function Reader({
     if (!editor?.selection.targetId) return;
     rememberReadingPosition(editor.selection.blockId);
     const result = reconcileEditor({ targetId: editor.selection.targetId, text, baseline: editor.baseline }, true);
-    setEditor({ ...editor, text: result.record.text, baseline: result.record.baseline });
-    rememberOpenEditor(editor.selection.targetId, result.record.text, result.record.baseline);
-    setEditError(result.error ?? (result.stage ? editing.change(editor.selection.targetId, result.record.text) : undefined) ?? '');
+    const error = result.error ?? (result.stage ? editing.change(editor.selection.targetId, result.record.text) : undefined);
+    // What the draft could not take in is measured by the draft's text: taking back what it added is typed text too, not an untouched editor.
+    // The version it was typed on stays, so that it is still held for review after the draft was refreshed.
+    const pending = error ? pendingEditorBaseline(editor.selection.targetId) : undefined;
+    const baseline = pending && result.record.baseline ? { ...result.record.baseline, text: pending.text } : result.record.baseline;
+    setEditor({ ...editor, text: result.record.text, baseline });
+    rememberOpenEditor(editor.selection.targetId, result.record.text, baseline);
+    setEditError(error ?? '');
   }
   function resetText() {
     if (!editor?.selection.targetId || state.status !== 'ready') return;
@@ -651,6 +684,11 @@ export function Reader({
     setDiscarding(false);
     editing.discard(); setEditor(null); forgetOpenEditor(); setEditError(''); clearSelection();
   }
+  /** The component of the open text is gone: only that text is given up, and the draft can be saved again. */
+  function discardText() {
+    setEditor(null); forgetOpenEditor(); setEditError(''); clearSelection();
+    queueMicrotask(() => scroll.current?.focus({ preventScroll: true }));
+  }
   /** Nothing brings them back, so several are asked about first. */
   function askDiscard() {
     if (editing.count > 1) setDiscarding(true); else discardChanges();
@@ -701,7 +739,6 @@ export function Reader({
     const next = place ? resolveCommentAnchor(artifact, place).selection : commentPlaces(artifact, comment).find(item => item.selection)?.selection;
     if (!next || editPending || editError) return;
     setEditor(null); forgetOpenEditor();
-    setCommentEditor(null);
     goToText(next);
   }
   /** Bring a place into view, select it and give it the keyboard. */
@@ -785,8 +822,9 @@ export function Reader({
     try {
       setComments(await api<Comment[]>(`/api/documents/${id}/comments/${comment.id}`, {
         method: action === 'delete' ? 'DELETE' : 'PATCH',
-        body: JSON.stringify(action === 'delete' ? { version: comment.version } : { text: commentEditor!.text, version: commentEditor!.version }),
+        body: JSON.stringify(action === 'delete' ? { version: comment.version } : { text: commentEditor!.text, version: comment.version }),
       }));
+      if (action === 'edit') commentEdits.drop(key(), comment.id);
       // Another comment being edited keeps its words.
       setCommentEditor(current => current?.id === comment.id ? null : current);
       // Focus stays in the list: on the edited comment, or on the list's heading after a deletion.
@@ -799,7 +837,11 @@ export function Reader({
         setComments(await api<Comment[]>(`/api/documents/${id}/comments/${comment.id}/restore`, { method: 'POST', body: JSON.stringify({ version: comment.version + 1 }) }));
         notify.success('Comment restored');
       } });
-    } catch (error) { notify.error(action === 'edit' ? failureMessage(error, 'Your edit is kept here; save it again once it reconnects.') : (error as Error).message); }
+    } catch (error) {
+      // Someone else, such as an agent, was first: the form shows what the comment says now, beside the words that were typed.
+      if (action === 'edit' && error instanceof ApiError && error.status === 409) await api<Comment[]>(`/api/documents/${id}/comments`).then(setComments, () => {});
+      notify.error(action === 'edit' ? failureMessage(error, 'Your edit is kept here; save it again once it reconnects.') : (error as Error).message);
+    }
     finally { mutationPending.current = false; setChanging(null); }
   }
   async function setCommentStatus(comment: Comment, status: 'open' | 'resolved') {
@@ -1090,9 +1132,12 @@ export function Reader({
                 places, quote: comment.anchor?.quote, textChanged: anchor.status === 'changed' };
             })}
             error={commentError} connected={connected} changing={changing} editing={commentEditor}
-            onEdit={comment => setCommentEditor({ id: comment.id, text: comment.text, version: comment.version })}
-            onEditText={text => setCommentEditor(current => current ? { ...current, text } : null)}
-            onSaveEdit={comment => updateSavedComment(comment, 'edit')} onCancelEdit={() => setCommentEditor(null)}
+            lostEdits={commentsRead ? commentEdits.read(key()).filter(edit => !comments.some(comment => comment.id === edit.id && comment.status !== 'deleted')) : []}
+            onDiscardLost={edit => { commentEdits.drop(key(), edit); setCommentEditor(current => current?.id === edit ? null : current); redraw(); }}
+            onEdit={comment => setCommentEditor(commentEdits.read(key()).find(edit => edit.id === comment.id) ?? { id: comment.id, text: comment.text, was: comment.text })}
+            onEditText={text => { if (commentEditor) { commentEdits.keep(key(), { ...commentEditor, text }, comments.find(comment => comment.id === commentEditor.id)?.text); setCommentEditor({ ...commentEditor, text }); } }}
+            onSaveEdit={comment => updateSavedComment(comment, 'edit')} onLeaveEdit={() => setCommentEditor(null)}
+            onCancelEdit={() => { if (commentEditor) commentEdits.drop(key(), commentEditor.id); setCommentEditor(null); }}
             onDelete={comment => updateSavedComment(comment, 'delete')} onStatus={setCommentStatus} onJump={goToComment}
             onShowAll={() => setPanel(current => showPanel(current, 'comments'))} onClose={closeReaderPanel}
             footer={<DeletedComments documentId={id} blockId={commentFilter} connected={connected} refreshKey={comments}
@@ -1121,8 +1166,9 @@ export function Reader({
           <div className="text-edit-heading"><div><Icon name="edit" size={15} /><h2 id="correction-title">{editorWritable ? 'Edit text' : 'Selected text'}</h2><span className="text-edit-kind">{selectedBlock?.kind ?? 'Component'}</span></div><IconButton label="Close text editor" disabled={editPending || !!editError} onClick={closeEditor}><Icon name="close" size={15} /></IconButton></div>
           <textarea ref={editField} dir="auto" lang={textLang(editor.text)} aria-label="Text correction" value={editor.text} readOnly={!editorWritable || editPending || !!editing.savedId} maxLength={8000} onCompositionStart={() => { composingText.current = true; }} onCompositionEnd={event => { composingText.current = false; changeText(event.currentTarget.value); }} onChange={event => { if (composingText.current) { setEditor({ ...editor, text: event.target.value }); rememberOpenEditor(editor.selection.targetId!, event.target.value, editor.baseline); } else changeText(event.target.value); }} />
           {editor.linked > 1 && <p className="correction-note">This text appears {editor.linked} times. All occurrences change together.</p>}
-          {!editorWritable && <p className="correction-note">{selectionReason(artifact, editor.selection)}</p>}
-          {editError && <p className="correction-error" role="alert">{editError} <Button className="text-button" disabled={state.status !== 'ready' || !getTextTarget(state.artifact, editor.selection.targetId)} onClick={resetText}>{editor.selection.targetId && pendingEditorBaseline(editor.selection.targetId) ? 'Reset text' : 'Use latest text'}</Button></p>}
+          {!editorWritable && !editorGone && <p className="correction-note">{selectionReason(artifact, editor.selection)}</p>}
+          {editError && <p className="correction-error" role="alert">{editError} {editorGone ? <Button className="text-button" onClick={discardText}>Discard this text</Button>
+            : <Button className="text-button" disabled={state.status !== 'ready'} onClick={resetText}>{editor.selection.targetId && pendingEditorBaseline(editor.selection.targetId) ? 'Reset text' : 'Use latest text'}</Button>}</p>}
           {/* Words selected here become the phrase the comment is about; with none, it covers the component. */}
           <div className="text-edit-footer"><Button className="edit-comment" disabled={!selectedBlock || editPending || submitting || !!editError} onClick={openComments}><Icon name="comment" size={14} />Comment</Button><span>Changes stay in your draft</span><Button type="submit" disabled={editPending || !!editError}>Done</Button></div>
         </form>}

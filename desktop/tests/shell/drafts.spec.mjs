@@ -2,21 +2,17 @@
 // comment and the brief that nobody is asked about survive a quit as well; "Leave" still loses the text edits.
 import { expect, test } from '@playwright/test';
 import { execFile } from 'node:child_process';
-import { cp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { cp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { launchApp, newHome, newProfile, newWorkspace, setNative, stubNative } from './support/app.mjs';
 import { writeDocument } from './support/documents.mjs';
-import { libraryReady, slow, waitFor, waitForExit } from './support/helpers.mjs';
+import { keptOnDisk, libraryReady, slow, waitFor, waitForExit } from './support/helpers.mjs';
 import { unpackedDir } from './support/paths.mjs';
 import { waitForNoElectron } from './support/processes.mjs';
 
 const home = newHome('drafts-home');
-const kept = async app => {
-  const folder = join(app.dataFolder, 'drafts');
-  const files = await readdir(folder).catch(() => []);
-  return Promise.all(files.filter(name => name.endsWith('.json')).map(name => readFile(join(folder, name), 'utf8')));
-};
+const kept = app => keptOnDisk(app.dataFolder);
 const openDocument = async page => {
   await libraryReady(page);
   await page.getByText('Welcome to OpenDoc').first().click();

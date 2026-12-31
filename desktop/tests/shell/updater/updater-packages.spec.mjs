@@ -8,7 +8,7 @@ import { readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createBackup } from '../../../src/main/workspace/backup.mjs';
 import { newWorkspace, readConfig, spawnApp } from '../support/app.mjs';
-import { hostPid, libraryReady, slow, waitFor, waitForExit } from '../support/helpers.mjs';
+import { hostPid, keptOnDisk, libraryReady, slow, waitFor, waitForExit } from '../support/helpers.mjs';
 import { newHold } from '../support/hold.mjs';
 import { unpackedDir, workDir } from '../support/paths.mjs';
 import { commandLine, processAlive, processTree } from '../support/processes.mjs';
@@ -392,28 +392,47 @@ done
       await back.getByRole('button', { name: 'Close', exact: true }).click();
       await expect(await briefField(run.app, back)).toHaveValue('Two pages for the board');
       // Also for a crash or a log out: "Leave" had removed that copy.
-      const drafts = join(run.home, '.local', 'share', 'opendoc-desktop', 'drafts');
-      await waitFor(async () => (await Promise.all((await readdir(drafts)).map(name => readFile(join(drafts, name), 'utf8')))).some(text => text.includes('A tiny local place')), { what: 'the words on disk' });
+      const data = join(run.home, '.local', 'share', 'opendoc-desktop');
+      await waitFor(async () => (await keptOnDisk(data)).some(text => text.includes('A tiny local place')), { what: 'the words on disk' });
     } finally { await run.app.close().catch(() => {}); }
   });
 
-  test('the first start after the update has the comment and the brief that were closed and not sent', async () => {
+  test('the first start after the update has the comment and the brief that were closed and not sent, the new wording of a saved comment, and a correction that the page could not take in', async () => {
     await publish(feed, { version: '0.6.1', build: 8, files: [deb], signWith: key });
-    const options = { config: { updateFeed: feed.url, defaultWorkspace: await newWorkspace('updater-words') }, resources, path: [tools.bin], answers: [[ready, 'Later']] };
+    const workspace = await newWorkspace('updater-words'), source = join(workspace, 'documents', 'welcome', 'index.tsx'), whole = await readFile(source, 'utf8');
+    const at = '2026-01-05T09:00:00.000Z';
+    await writeFile(join(workspace, 'documents', 'welcome', 'comments.json'), JSON.stringify([{ id: 'one', blockId: 'welcome-introduction', text: 'Shorten this.', quote: '', status: 'open', createdAt: at, updatedAt: at, version: 1, history: [{ at, action: 'created' }] }]));
+    const options = { config: { updateFeed: feed.url, defaultWorkspace: workspace }, resources, path: [tools.bin], answers: [[ready, 'Later']] };
     const run = await updaterApp(options);
     try {
       const page = await workspaceWindow(run.app);
       await page.getByText('Welcome to OpenDoc').first().click();
       await typeBoth(run.app, page, 'A comment that is not sent yet.', 'Two pages for the board');
+      await page.getByRole('button', { name: 'Comments, 1 open' }).click();
+      await page.getByRole('button', { name: 'Edit comment' }).click();
+      await page.getByRole('textbox', { name: 'Edit comment' }).fill('Shorten it to two lines.');
+      await page.getByRole('button', { name: 'Comments, 1 open' }).click();
+      await writeFile(source, whole.replace('</Paragraph>', '')); // as an agent leaves it for a moment
+      await expect(page.locator('.render-banner.error')).toBeVisible(slow);
+      await page.locator('button[data-text-target][aria-label^="Paragraph: A local place"]').first().click(slow);
+      await page.getByRole('button', { name: 'Edit selected text' }).click();
+      await page.getByLabel('Text correction').fill('A tiny local place');
+      await expect(page.locator('.correction-error')).toContainText('Your text is kept here');
       await restartToUpdate(run.app);
       expect(await exited(run.app, 60_000)).toBe(true);
       expect(await run.relaunched()).toBe(true);
       expect(await messages(run)).toEqual([ready]);
     } finally { await run.app.close().catch(() => {}); }
+    await writeFile(source, whole);
     const next = await updaterApp({ ...options, useProfile: run.profile, home: run.home });
     try {
       const page = await workspaceWindow(next.app);
       await page.getByText('Welcome to OpenDoc').first().click();
+      await expect(page.getByLabel('Text correction')).toHaveValue('A tiny local place', slow);
+      await page.getByRole('button', { name: 'Discard' }).click();
+      await page.getByRole('button', { name: 'Comments, 1 open' }).click();
+      await expect(page.getByRole('textbox', { name: 'Edit comment' })).toHaveValue('Shorten it to two lines.');
+      await page.getByRole('button', { name: 'Comments, 1 open' }).click();
       await expect(await commentField(page)).toHaveValue('A comment that is not sent yet.');
       await page.getByRole('button', { name: 'Close', exact: true }).click();
       await expect(await briefField(next.app, page)).toHaveValue('Two pages for the board');

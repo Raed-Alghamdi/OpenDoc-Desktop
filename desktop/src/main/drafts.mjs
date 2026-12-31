@@ -6,10 +6,13 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { serviceOrigin } from './identity.mjs';
 
-/** The session storage keys of src/app/useTextEditing.ts: a draft, and the save it has sent and not yet seen finished. "Leave" is about these. */
-const editPrefixes = ['opendoc:text-draft:', 'opendoc:saved-draft:'];
-/** And those of src/app/commentDrafts.ts and src/app/briefDraft.ts. */
-export const draftPrefixes = [...editPrefixes, 'opendoc:comment-drafts:', 'opendoc:create-brief'];
+/**
+ * The session storage keys of src/app/useTextEditing.ts: a draft, and the save it has sent and not yet seen finished. And that of
+ * src/app/keptCorrection.ts: text that the draft could not take in. "Leave" is about these.
+ */
+const editPrefixes = ['opendoc:text-draft:', 'opendoc:saved-draft:', 'opendoc:kept-text:'];
+/** And those of src/app/commentDrafts.ts, src/app/commentEdits.ts and src/app/briefDraft.ts. */
+export const draftPrefixes = [...editPrefixes, 'opendoc:comment-drafts:', 'opendoc:comment-edits:', 'opendoc:create-brief'];
 
 /** Run in the page. Null when its storage cannot be read, or when it is another page (the crash screen): neither says anything about the drafts. */
 export const readDraftsScript = `(() => { try { return location.origin !== ${JSON.stringify(serviceOrigin)} ? null : Object.keys(sessionStorage).filter(key => ${JSON.stringify(draftPrefixes)}.some(prefix => key.startsWith(prefix))).map(key => [key, sessionStorage.getItem(key)]); } catch { return null; } })()`;

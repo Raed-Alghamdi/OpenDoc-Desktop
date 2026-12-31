@@ -252,7 +252,7 @@ test('the desktop app hears that a draft or a comment has another key, for its c
   let told = 0;
   Object.defineProperty(scope, 'window', { value: { opendocDesktop: { draftsChanged: async () => { told++; } } }, configurable: true, writable: true });
   try {
-    for (const [kind, times] of [['text-draft', 1], ['saved-draft', 1], ['comment-drafts', 1], ['open-editor', 0], ['export', 0]] as const) {
+    for (const [kind, times] of [['text-draft', 1], ['saved-draft', 1], ['comment-drafts', 1], ['comment-edits', 1], ['kept-text', 1], ['open-editor', 0], ['export', 0]] as const) {
       told = 0;
       const kept = new Map([[`opendoc:${kind}:told-${kind}`, 'words']]);
       noteDocument({ id: `told-${kind}`, made: 5 }, storage(kept));

@@ -112,8 +112,8 @@ function confirmLeaveNow(window) {
 const answerMs = 5000; // how long the page may take to say whether it has unsaved edits, before it counts as not answering
 // Where the page is, all that it keeps (unsaved edits, a typed comment, an open editor: src/app/documentKey.ts), and whether a comment or a
 // form with text is open, most of which it keeps nowhere. A form with words that are in none of its fields says so (data-unsaved). Not the
-// text editor, which has its own question (confirmLeave), a prompt that is only shown, or the hidden field in which a select control holds
-// its value.
+// text editor, whose words are in the draft, which has its own question (confirmLeave), or in the copy on disk (drafts.mjs), a prompt that is
+// only shown, or the hidden field in which a select control holds its value.
 const placeScript = `({
   address: location.href,
   entries: (() => { try { return Object.entries(sessionStorage); } catch { return []; } })(),
@@ -186,7 +186,7 @@ export class WorkspaceWindow {
     try { return await Promise.race([this.window.webContents.executeJavaScript(script), silence]); } finally { clearTimeout(timer); }
   }
 
-  /** True or false; null when the page does not answer. */
+  /** True or false; null when the page does not answer. Text that the draft could not take in is not asked about: it is back at the next start. */
   async hasUnsavedDrafts() {
     if (!this.window || this.window.isDestroyed()) return false;
     this.place = null;

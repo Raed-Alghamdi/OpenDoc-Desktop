@@ -9,7 +9,7 @@ export interface DesktopBridge {
   onHostState?(listener: (event: { state: HostState }) => void): () => void;
   /** A command from the app's menu. */
   onCommand?(listener: (event: { command: string }) => void): () => void;
-  /** What session storage holds of unsaved text edits, unsent comments or the brief changed: the app keeps a copy that survives the window. */
+  /** What session storage holds of unsaved text edits, a correction the page could not take in, unsent comments or the brief changed: the app keeps a copy that survives the window. */
   draftsChanged?(): Promise<void>;
   /** Tells the app's menu which commands the page can carry out now. */
   setCommands?(names: string[]): Promise<void>;

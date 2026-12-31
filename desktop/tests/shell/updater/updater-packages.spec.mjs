@@ -397,23 +397,33 @@ done
     } finally { await run.app.close().catch(() => {}); }
   });
 
-  test('the first start after the update has the comment and the brief that were closed and not sent', async () => {
+  test('the first start after the update has the comment and the brief that were closed and not sent, and a correction that the page could not take in', async () => {
     await publish(feed, { version: '0.6.1', build: 8, files: [deb], signWith: key });
-    const options = { config: { updateFeed: feed.url, defaultWorkspace: await newWorkspace('updater-words') }, resources, path: [tools.bin], answers: [[ready, 'Later']] };
+    const workspace = await newWorkspace('updater-words'), source = join(workspace, 'documents', 'welcome', 'index.tsx'), whole = await readFile(source, 'utf8');
+    const options = { config: { updateFeed: feed.url, defaultWorkspace: workspace }, resources, path: [tools.bin], answers: [[ready, 'Later']] };
     const run = await updaterApp(options);
     try {
       const page = await workspaceWindow(run.app);
       await page.getByText('Welcome to OpenDoc').first().click();
       await typeBoth(run.app, page, 'A comment that is not sent yet.', 'Two pages for the board');
+      await writeFile(source, whole.replace('</Paragraph>', '')); // as an agent leaves it for a moment
+      await expect(page.locator('.render-banner.error')).toBeVisible(slow);
+      await page.locator('button[data-text-target][aria-label^="Paragraph: A local place"]').first().click(slow);
+      await page.getByRole('button', { name: 'Edit selected text' }).click();
+      await page.getByLabel('Text correction').fill('A tiny local place');
+      await expect(page.locator('.correction-error')).toContainText('Your text is kept here');
       await restartToUpdate(run.app);
       expect(await exited(run.app, 60_000)).toBe(true);
       expect(await run.relaunched()).toBe(true);
       expect(await messages(run)).toEqual([ready]);
     } finally { await run.app.close().catch(() => {}); }
+    await writeFile(source, whole);
     const next = await updaterApp({ ...options, useProfile: run.profile, home: run.home });
     try {
       const page = await workspaceWindow(next.app);
       await page.getByText('Welcome to OpenDoc').first().click();
+      await expect(page.getByLabel('Text correction')).toHaveValue('A tiny local place', slow);
+      await page.getByRole('button', { name: 'Discard' }).click();
       await expect(await commentField(page)).toHaveValue('A comment that is not sent yet.');
       await page.getByRole('button', { name: 'Close', exact: true }).click();
       await expect(await briefField(next.app, page)).toHaveValue('Two pages for the board');

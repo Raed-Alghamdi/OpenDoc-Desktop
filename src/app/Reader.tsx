@@ -43,6 +43,7 @@ import { draftConflict, sessionForDocument, sourceIdentity } from './editSession
 import { CopyWording } from './CopyWording';
 import { DiscardQuestion } from './DiscardQuestion';
 import { readOpenEditor, recoverEditor, type EditorBaseline, type OpenEditorRecord } from './editorRecovery';
+import { keepText, readKeptText } from './keptCorrection';
 import "./selection.css";
 import "./reader-toolbar.css";
 import "./edit-workbench.css";
@@ -302,13 +303,20 @@ export function Reader({
   }, [pdf, artifact?.hash, state.revision]);
   const restoredEditor = useRef(false);
   useEffect(() => {
-    if (restoredEditor.current || !artifact || state.status !== 'ready') return;
+    // Words that are nowhere else are shown at once: another editor, opened before the document is ready, would take their place.
+    if (restoredEditor.current || !artifact || (state.status !== 'ready' && !readKeptText(key()))) return;
     restoredEditor.current = true;
     try {
-      const value = readOpenEditor(openEditors.get(key()) ?? JSON.parse(sessionStorage.getItem(`opendoc:open-editor:${key()}`) ?? 'null'));
+      const value = readOpenEditor(openEditors.get(key()) ?? JSON.parse(sessionStorage.getItem(`opendoc:open-editor:${key()}`) ?? 'null') ?? readKeptText(key()));
       const target = editing.target(value?.targetId);
       const recovery = value && reconcileEditor(value);
-      if (target && recovery) {
+      if (value && !target && value.text !== value.baseline?.text) {
+        // Its component is gone: the words are shown all the same, to copy or discard.
+        const gone = { blockId: value.targetId.split(':')[0], targetId: value.targetId, page: 1 };
+        holdSelection(gone);
+        setEditor({ selection: gone, text: value.text, baseline: value.baseline, linked: 1 });
+        setEditError(recovery?.error ?? '');
+      } else if (target && recovery) {
         const next = { blockId: target.blockId, targetId: target.id, start: 0, end: target.text.length, quote: target.text, page: target.lines[0]?.page ?? 1, revision: state.revision, renderHash: artifact.hash };
         holdSelection(next);
         editorCaret.current = { start: recovery.record.text.length, end: recovery.record.text.length }; // typing goes on, not in front
@@ -318,6 +326,13 @@ export function Reader({
       }
     } catch { /* A malformed or unavailable browser draft does not block reading. */ }
   }, [artifact, state.status]);
+  // Text that is in neither the draft nor the document would be lost with the window.
+  useEffect(() => {
+    const targetId = editor?.selection.targetId;
+    if (!editor || !targetId) return;
+    const { text, baseline } = editor;
+    keepText(key(), text !== baseline?.text && text !== editing.target(targetId)?.text ? { targetId, text, baseline } : undefined);
+  }, [editor, editing.session, state.artifact]);
   useEffect(() => {
     if (!editor?.selection.targetId || state.status !== 'ready' || editPending || editing.savedId || composingText.current) return;
     const result = reconcileEditor({ targetId: editor.selection.targetId, text: editor.text, baseline: editor.baseline });
@@ -554,7 +569,7 @@ export function Reader({
     try { sessionStorage.setItem(`opendoc:open-editor:${key()}`, JSON.stringify(value)); } catch { /* The in-memory editor stays available. */ }
   }
   function forgetOpenEditor() {
-    openEditors.delete(key());
+    openEditors.delete(key()); keepText(key());
     try { sessionStorage.removeItem(`opendoc:open-editor:${key()}`); } catch { /* Storage may be unavailable. */ }
   }
   function selectComponent(next: DocumentSelection) {

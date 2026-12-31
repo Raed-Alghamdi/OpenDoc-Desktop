@@ -179,17 +179,21 @@ export class WorkspaceWindow {
     void saveWindowState(this.stateFile, { x, y, width, height, maximized: window.isMaximized() }).catch(() => {});
   }
 
-  /** True or false; null when the page does not answer, as one that hangs or has died does not. */
-  async hasUnsavedDrafts() {
-    const window = this.window;
-    if (!window || window.isDestroyed()) return false;
+  /** What `script` gives in the page; null when the page does not answer, as one that hangs or has died does not. */
+  async answerOf(script) {
     let timer;
     const silence = new Promise(accept => { timer = setTimeout(accept, answerMs, null); });
+    try { return await Promise.race([this.window.webContents.executeJavaScript(script), silence]); } finally { clearTimeout(timer); }
+  }
+
+  /** True or false; null when the page does not answer. */
+  async hasUnsavedDrafts() {
+    if (!this.window || this.window.isDestroyed()) return false;
     this.place = null;
     try {
-      this.place = await Promise.race([window.webContents.executeJavaScript(placeScript), silence]);
+      this.place = await this.answerOf(placeScript);
       return this.place && this.place.entries.some(([key]) => key.startsWith('opendoc:text-draft:'));
-    } catch { return false; } finally { clearTimeout(timer); }
+    } catch { return false; }
   }
 
   /**
@@ -202,15 +206,16 @@ export class WorkspaceWindow {
       const unsaved = await this.hasUnsavedDrafts();
       if (keepText && this.place?.openText && !this.quits) return false;
       if (unsaved === null) {
-        // Such a page answers neither a question nor close(), so the window goes. The copy of its unsaved edits on disk
+        // Such a page answers neither a question nor close(), so the window goes. The copy of its unsaved words on disk
         // stays (drafts.mjs), and they are back when the workspace is next opened.
         this.#remember();
         this.asking = null; // no answer is waited for any more, and the quit that this leads to is not held up by it
         if (!this.window.isDestroyed()) this.window.destroy();
         return true;
       }
+      if (unsaved && !(await confirmLeave(this.window))) return false;
+      await this.drafts?.keep(); // the last words too, before the window that has them goes
       if (unsaved) {
-        if (!(await confirmLeave(this.window))) return false;
         this.approved = true;
         await this.drafts?.forget();
       }

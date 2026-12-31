@@ -71,3 +71,13 @@ test('a draft for several components is kept apart from the single-component dra
   assert.equal(Object.hasOwn(drafts.read('report'), several), false);
   assert.equal(drafts.read('report')[single], 'About the intro only.');
 });
+
+test('each change is reported once it can be read, for the copy that the desktop app keeps', () => {
+  const session = storage(), seen: (string | null)[] = [];
+  const drafts = createCommentDraftStore(() => session, undefined, () => { seen.push(session.getItem('opendoc:comment-drafts:report')); });
+  drafts.set('report', 'body', 'Half');
+  drafts.set('report', 'body', 'Half a remark');
+  drafts.clearSubmitted('report', 'body', 'Something else');
+  drafts.clearSubmitted('report', 'body', 'Half a remark');
+  assert.deepEqual(seen, ['{"body":"Half"}', '{"body":"Half a remark"}', null]);
+});

@@ -453,7 +453,7 @@ export class DesktopShell {
       current.window = this.#takeEarly(root) ?? new WorkspaceWindow({ session: ses, stateFile: this.windowStateFile });
       await current.window.ready;
       const { window } = current.window;
-      current.window.drafts = createDraftKeeper({ dataDir: this.dataDir, root, read: () => window.webContents.executeJavaScript(readDraftsScript) });
+      current.window.drafts = createDraftKeeper({ dataDir: this.dataDir, root, read: () => current.window.answerOf(readDraftsScript) });
       const place = opening.was?.window.place;
       await current.window.drafts.load(place?.entries);
       current.window.closed.then(() => this.#windowClosed(current));
@@ -463,7 +463,7 @@ export class DesktopShell {
       current.window.window.webContents.on('did-start-navigation', details => { if (details.isMainFrame && !details.isSameDocument) this.#setCommands(current, []); });
       current.window.window.webContents.on('render-process-gone', (_event, details) => void this.#pageGone(current, details.reason));
       await this.#load(current, place?.address);
-      if (place) void current.window.drafts.keep(); // "Leave" removed the copy on disk
+      if (place) void current.window.drafts.keep(); // "Leave" took the text edits out of the copy on disk
       this.#watchFolder(current, await workspaceFile(root));
       // The offer of the AI apps, the notes and the updater's dialogs below belong to this window: it is on screen first.
       await whenShown(current.window.window);
@@ -570,7 +570,7 @@ export class DesktopShell {
     else await this.#reload(current, current.window.window.webContents.getURL()); // the document that was open, when it was one
   }
 
-  /** The workspace page again after its process died: unsaved edits its storage may have lost come back from the copy on disk. */
+  /** The workspace page again after its process died: unsaved words its storage may have lost come back from the copy on disk. */
   async #reload(current, address) {
     await current.window.drafts?.load();
     await this.#load(current, address);

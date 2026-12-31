@@ -202,10 +202,11 @@ If you open a folder synced from another device (it has a `package.json` pinning
 - **File > Close Workspace** (Ctrl+Shift+W, Cmd+Shift+W on macOS) closes the workspace and keeps the app open on "Choose a workspace", with the closed one selected, so Enter opens it again. The next start shows that screen too. Agents keep using the same default workspace.
 - Closing the window quits the app. The next start opens the workspace again.
 - Closing the workspace, closing the window or quitting while the page holds an unsaved text draft asks Leave or Stay. Stay keeps the window, the service and the draft.
-- When the workspace folder is renamed, moved or deleted, or its drive is taken out, the app closes the workspace within a few seconds and says so on "Choose a workspace". Nothing is made at the old path. The workspace opens again by itself when the folder is back (**Try again** looks at once); if you moved it, **Open existing workspace...** opens it where it is now. Unsaved text edits are kept, as after a power cut.
-- A window whose page no longer answers (it hangs, or it has stopped) closes after about five seconds without the question, so closing and quitting always work. Unsaved drafts are not removed: they are back when the workspace is next opened.
-- If the page of a workspace stops by itself, the app loads it again, with the unsaved drafts. When it stops a second time within a minute, the screen **OpenDoc stopped** says so, and **Try again** loads it once more.
-- A log out, a crash or a power cut ends the window with no question. A copy of the unsaved drafts is kept in the data folder, and they are back when the workspace is next opened. A save, a discard or Leave removes the copy. Text you were still typing into a field at that instant can be missing.
+- When the workspace folder is renamed, moved or deleted, or its drive is taken out, the app closes the workspace within a few seconds and says so on "Choose a workspace". Nothing is made at the old path. The workspace opens again by itself when the folder is back (**Try again** looks at once); if you moved it, **Open existing workspace...** opens it where it is now. Unsaved text edits, comments you had not sent and the brief of a new document are kept, as after a power cut.
+- A window whose page no longer answers (it hangs, or it has stopped) closes after about five seconds without the question, so closing and quitting always work. Unsaved text edits, comments you had not sent and the brief are not removed: they are back when the workspace is next opened.
+- If the page of a workspace stops by itself, the app loads it again, with your unsaved text edits, unsent comments and the brief. When it stops a second time within a minute, the screen **OpenDoc stopped** says so, and **Try again** loads it once more.
+- A comment that you typed and closed without sending is back when the workspace is next opened, also after **Leave**, and so is what you typed under **Brief** in New Document or New Presentation. Nothing is asked about them. Other forms that you close keep nothing.
+- A log out, a crash or a power cut ends the window with no question. A copy of the unsaved text edits, of comments you had not sent and of the brief is kept in the data folder, and they are back when the workspace is next opened. A save, a discard or Leave removes the text edits from the copy; sending, copying or emptying removes the others. Text you were still typing into a field at that instant can be missing.
 
 ## Settings
 
@@ -228,7 +229,7 @@ The app checks for a new build only while it is open: once at launch, then once 
 
 What such a check has to ask (**Restart to Update**, or a new version to download) waits while a presentation fills the screen, and Enter answers it with **Later** or **Not Now**. When you choose **Check for Updates...** or **Restart to Update** yourself, the answer comes at once.
 
-With unsaved text edits, **Restart to Update** asks you **Leave** or **Stay**. For a deb, rpm or pacman file it asks before anything is installed: after **Stay** nothing is installed, and the update stays on offer. On macOS the app replaces itself once it has quit, and then starts again. After **Stay** it waits for that for one minute. Then nothing is installed, and a later check offers the update again.
+A comment or a brief that you closed without sending is there again after the update. With unsaved text edits, **Restart to Update** asks you **Leave** or **Stay**. For a deb, rpm or pacman file it asks before anything is installed: after **Stay** nothing is installed, and the update stays on offer. On macOS the app replaces itself once it has quit, and then starts again. After **Stay** it waits for that for one minute. Then nothing is installed, and a later check offers the update again.
 
 The address it asks is this repository's releases, unless `config.json` has an `updateFeed` (https only). A release is an update when its version is higher, or when it is the same version with a higher build number.
 
@@ -247,7 +248,7 @@ What the app does next depends on how it was installed:
 - **deb, rpm, pacman file:**
   - Installing a system package needs administrator rights, so the password prompt (polkit `pkexec`) cannot be avoided.
   - A release without a signature for the file is not installed. The app says so, and asks for no password. You can download the file from the release page and install it by hand.
-  - When you cancel the prompt, or the installation fails, the workspace opens again as it was: the same document, with the text edits you had not saved, also after **Leave**, and a comment you had not sent. The update stays on offer.
+  - When you cancel the prompt, or the installation fails, the workspace opens again as it was: the same document, with the text edits you had not saved, also after **Leave**, and a comment or a brief you had not sent. The update stays on offer.
   - **Cancel** in the small window does the same as cancelling the prompt, and so does closing it. Once you have given your password the installer cannot be stopped: the app waits for it, also when you quit.
   - While another program is installing software, some systems wait until it is done. After a minute the small window says that this may be the reason.
   - While a backup is restored, an export runs, a question of the app waits for your answer, or a comment or a form with your text is still open, the app says so and installs nothing. Choose **Restart to Update** again when that is done.
@@ -737,7 +738,7 @@ What the files hold:
 - `window-state.json`: size, position and maximised state of the workspace window. A saved position off every connected display is dropped.
 - `logs/workspace-<id>.log`: what the service printed, and when the app started and restarted it. The crash screen and the Help menu link to it.
 - `backups/`: one folder per upgrade or restore (see [Backups](#backups)).
-- `drafts/`: one file per workspace with unsaved text edits, holding the old and new words of the document. It is removed once they are saved or discarded.
+- `drafts/`: one file per workspace with what you typed and have not saved or sent: text edits (the old and new words of the document), comments, and the brief of a new document. It is removed once nothing is left of them.
 - In a workspace: `.opendoc/workspace-id` (written at its first backup, so that a restore can tell it from another workspace in the same folder) and, after a restore until the workspace is on the app's version again, `.opendoc/restored.json`.
 - `runtime/`: an AppImage's runtime copies and the `current` link. Packages and macOS make none.
 - `integrations/` and `integrations.json`: the stable copy of the plugin files, and the record of what the AI apps screen connected (see [AI apps](#ai-apps)).
@@ -803,7 +804,7 @@ Nothing here is needed by anything else, and nothing runs. Linux paths follow th
 | The app's settings and logs: `config.json` (default workspace, recent workspaces, update switches, notices), `window-state.json`, `logs/` (`workspace-<id>.log`, `updater.log`), and the engine's own files for the app (`Partitions/`, `Crashpad/`, caches) | `${XDG_CONFIG_HOME:-$HOME/.config}/opendoc-desktop/`; `~/Library/Application Support/opendoc-desktop/` | `rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/opendoc-desktop"` |
 | The runtime copy an AppImage made (about 185 MB per build, `runtime/<version>-<build>/`, and the link `runtime/current` that workspaces point at). Packages and macOS make none. | `${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/runtime/` | `rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/runtime"` |
 | The stable copy of the plugin files and the app's record of what it connected, if you connected an AI app (Disconnect removes both) | `.../opendoc-desktop/integrations/` and `integrations.json` in the data folder | `rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/integrations" "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/integrations.json"` |
-| Unsaved text edits that were kept, if any | `.../opendoc-desktop/drafts/` in the data folder | `rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/drafts"` |
+| Unsaved text edits, unsent comments and the brief of a new document that were kept, if any | `.../opendoc-desktop/drafts/` in the data folder | `rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/drafts"` |
 | **Workspace backups**, one folder per upgrade or restore: `backups/<workspace>-<date and time>/` (a `workspace/` copy and `backup.json`). These are your files: look before you delete. | `.../opendoc-desktop/backups/` in the data folder | `ls "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/backups"`, then `rm -rf` the ones you do not need, or the whole folder |
 | The private working folder the AI apps module runs vendor commands from, if you connected an AI app (the last Disconnect removes it) | `.../opendoc-desktop/integrations-work/` in the data folder | `rmdir "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/integrations-work"` |
 | The data folder itself, once it is empty | `${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop/` | `rmdir "${XDG_DATA_HOME:-$HOME/.local/share}/opendoc-desktop"` |

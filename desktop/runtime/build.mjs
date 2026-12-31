@@ -9,11 +9,13 @@
 // Layout: <runtime>/{package.json, package-lock.json, build-info.json, node_modules/}. `opendoc` is installed as a `file:`
 // tarball alias, so the folder looks like a workspace that pins the core (runtime paths in src/runtime/paths.ts key on it).
 import { execFileSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { waitingDays, writeLock } from './libraries.mjs';
 import { setWritable, walk } from './permissions.mjs';
 
 const repo = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
@@ -76,7 +78,35 @@ function prune() {
   console.log(`pruned ${doomed.length} source maps`);
 }
 
-if (!options['skip-pack']) run('pnpm', ['package:pack', '--edition', 'normal'], repo);
+const git = (...args) => execFileSync('git', args, { cwd: repo }).toString().trim();
+const commitDate = git('show', '-s', '--format=%cI', 'HEAD');
+
+/** Lock the versions for the package.json in `folder` (libraries.mjs) and say how old they had to be. Returns the limit for npm's --before. */
+function lockLibraries(folder, what) {
+  const { before, days, asked } = writeLock({ folder, commitDate });
+  console.log(`${what}: versions published before ${before}, ${days} days before the commit`);
+  if (asked.length) {
+    const note = `The libraries in ${what} had to be out for ${days === 1 ? '1 day' : `${days} days`}, not ${waitingDays}: something asks for a newer version of ${asked.join(', ')}.`;
+    console.log(note);
+    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${note}\n\n`);
+  }
+  return before;
+}
+
+/** Packing bundles a few libraries, in the versions installed here, and npm chooses there what those need. This finds the limit for it. */
+function packingLimit() {
+  const folder = mkdtempSync(path.join(tmpdir(), 'opendoc-packing-'));
+  try {
+    const { bundleDependencies } = JSON.parse(readFileSync(path.join(repo, 'package.json'), 'utf8'));
+    const installed = (name) => JSON.parse(readFileSync(path.join(repo, 'node_modules', name, 'package.json'), 'utf8')).version;
+    // As in scripts/pack.mjs, but for the engine: that comes from vendor/.
+    const names = [...bundleDependencies, 'react'].filter((name) => name !== '@formepdf/core');
+    writeFileSync(path.join(folder, 'package.json'), JSON.stringify({ private: true, dependencies: Object.fromEntries(names.map((name) => [name, installed(name)])) }));
+    return lockLibraries(folder, 'the OpenDoc package');
+  } finally { rmSync(folder, { recursive: true, force: true }); }
+}
+
+if (!options['skip-pack']) run('pnpm', ['package:pack', '--edition', 'normal'], repo, { npm_config_before: packingLimit() });
 const tarballName = `ryanyahya-opendoc-${version}.tgz`;
 const tarball = path.join(repo, 'output', 'packages', tarballName);
 if (!existsSync(tarball)) throw new Error(`Missing ${path.relative(repo, tarball)}. Run without --skip-pack.`);
@@ -93,16 +123,16 @@ writeFileSync(path.join(target, 'package.json'), `${JSON.stringify({
   dependencies: { opendoc: `file:${tarballName}` },
 }, null, 2)}\n`);
 
-// A lock first, then `npm ci`: the install is exactly what the lock names. No install scripts run.
+// A lock first, which chooses the versions, then `npm ci`: the install is exactly what the lock names. No install scripts run.
 const npmFlags = ['--ignore-scripts', '--no-audit', '--no-fund'];
-run('npm', ['install', '--package-lock-only', ...npmFlags], target);
+lockLibraries(target, 'the runtime');
 run('npm', ['ci', ...npmFlags], target);
 rmSync(path.join(target, tarballName));
 
 checkNativePieces();
 prune();
 
-const commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo }).toString().trim();
+const commit = git('rev-parse', 'HEAD');
 writeFileSync(path.join(target, 'build-info.json'), `${JSON.stringify({ build, commit, builtAt: new Date().toISOString() })}\n`);
 if (!existsSync(path.join(nodeModules, 'opendoc', 'bin', 'opendoc.mjs'))) throw new Error('The opendoc command is missing from the runtime.');
 

@@ -48,7 +48,7 @@ nice -n 19 ionice -c 3 node desktop/runtime/build.mjs --build 1
 `pnpm --filter ./desktop run runtime` runs the same script (write `run`: pnpm has a command of its own called `runtime`). The script:
 
 1. packs this repository's OpenDoc (`pnpm package:pack --edition normal`);
-2. installs that tarball with `npm ci --ignore-scripts` into `desktop/build/runtime/<platform>-<arch>/` (not committed; it needs the npm registry for the dependencies);
+2. installs that tarball with `npm ci --ignore-scripts` into `desktop/build/runtime/<platform>-<arch>/` (not committed; it needs the npm registry for the dependencies). The libraries are the newest versions that fit and that were out seven days before the commit (npm's `--before`; step 1 has the same limit). It counts from the commit's date, so every platform and every later try gets the same ones. Where something asks for a newer version than that, all of them wait fewer days, as many as it takes, and the script says so (`runtime/libraries.mjs`). So to get a repair at once, raise the library's range in `package.json`;
 3. checks the three native pieces (canvas, resvg, esbuild) and keeps esbuild's executable bit;
 4. removes only what nothing loads at run time (source maps and npm's hidden lock file);
 5. writes `build-info.json` (`{ build, commit, builtAt }`) and makes the folder read-only.

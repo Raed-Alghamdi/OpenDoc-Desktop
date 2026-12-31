@@ -82,6 +82,13 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y rpm libarchive-tools xvfb
       - name: Build the runtime
         run: node desktop/runtime/build.mjs --build "${{ steps.meta.outputs.build }}"
+      # For whoever decides about a release. The Mac app has the same versions (libraries.mjs). A list that cannot be made fails nothing.
+      - name: List the libraries that changed since the last release
+        continue-on-error: true
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/last.deb" "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/opendoc-desktop-amd64.deb"
+          dpkg-deb --fsys-tarfile "$RUNNER_TEMP/last.deb" | tar -xO ./opt/opendoc-desktop/resources/runtime/package-lock.json > "$RUNNER_TEMP/last-lock.json"
+          node desktop/runtime/libraries.mjs "$RUNNER_TEMP/last-lock.json" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Test the runtime and the metadata scripts
         run: |
           node --test "desktop/tests/packaging/*.test.mjs"

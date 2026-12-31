@@ -9,6 +9,7 @@
 //   macOS                                   downloads and checks, then "Restart to Update" runs the app's own swap, or a notice
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { parseBuild } from './build-compare.mjs';
 import { feedLabel, feedProviderOptions, isBuiltInFeed, parseFeedAddress, releasePageUrl, releaseRepository, repositoryFromUpdateConfig } from './feed.mjs';
 import { detectInstallType, needsRestartClick } from './install-type.mjs';
@@ -334,13 +335,24 @@ export class UpdateController {
       this.cancellation = result.cancellationToken ?? null;
       const info = result.updateInfo;
       if (!preflight.ok) { this.available = { info, reason: preflight.message ?? 'This update was not downloaded.' }; return { status: 'available', info }; }
-      // electron-updater removes the older downloaded file when a newer one starts to download, so a "ready" update must not outlive that.
-      if (this.ready) { this.ready = null; this.#changed(); }
-      this.downloading = info;
+      // The daily check finds the update that is already downloaded: electron-updater keeps that file as it is when nothing in the
+      // release changed, so it stays on offer meanwhile. For any other one it removes the file, and "ready" must not outlive that.
+      const again = this.ready !== null && isDeepStrictEqual(this.ready.info, info);
+      if (!again) {
+        this.ready = null;
+        void this.closeOffer?.(); // a question about the older one: its button would do nothing
+        this.downloading = info;
+      }
       this.#changed();
-      await updater.downloadUpdate(this.cancellation ?? undefined);
+      try { await updater.downloadUpdate(this.cancellation ?? undefined); } catch (error) {
+        if (!this.installing) { // the file was gone and could not be had again
+          this.ready = null;
+          void this.closeOffer?.();
+        }
+        throw error;
+      }
       if (dropped()) return { status: 'up-to-date' };
-      this.ready = { info, manual: this.checkIsManual };
+      this.ready = { info, manual: this.checkIsManual || (again && this.ready.manual) }; // asked for once is asked for
       this.#changed();
       return { status: 'downloaded', info };
     } catch (error) {

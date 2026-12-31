@@ -1,4 +1,4 @@
-import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from 'react-dom';
 import { Menu } from '@base-ui/react/menu';
 import { LoadBoundary, lazyView } from "./LoadBoundary";
@@ -29,6 +29,7 @@ import { useWheelZoom, zoomItems } from "./readerZoom";
 import { readerScrolled, readerSent, useReaderPlace } from "./readerPlace";
 import { FixWithAgent } from "./FixWithAgent";
 import { commentDraftKey, componentCommentDraftKey, multiCommentDraftKey, commentDrafts, type CommentDrafts } from "./commentDrafts";
+import { commentEdits, type CommentEdit } from "./commentEdits";
 import { commentBlockIds, commentPlaces, selectionsByPlace } from "./commentPlaces";
 import type { DocumentSelection, TextAnchor, TextMisfit } from "../shared/selection";
 import { anchorForSelection, commentTargets, getTextTarget, resolveCommentAnchor, selectionReason } from "../shared/anchors";
@@ -147,10 +148,12 @@ export function Reader({
   const restoredPanel = useRef(panel.open);
   const panelReturn = useRef<HTMLElement | null>(null);
   const [composing, setComposing] = useState(false);
-  const [commentEditor, setCommentEditor] = useState<{ id: string; text: string; version: number } | null>(null);
+  const [commentEditor, setCommentEditor] = useState<CommentEdit | null>(() => commentEdits.last(key()));
   const [navigation, setNavigation] = useState(false);
   const [navigationMode, setNavigationMode] = useState("pages");
   const [comments, setComments] = useState<Comment[]>([]);
+  const [commentsRead, setCommentsRead] = useState(false);
+  const [, redraw] = useReducer((count: number) => count + 1, 0);
   const [drafts, setDrafts] = useState<CommentDrafts>(() => commentDrafts.read(key()));
   const selectedPhrase = isPhrase(selection, getTextTarget(artifact, selection?.targetId));
   // Phrase drafts stay with their phrase; component drafts follow edited wording; several components share one draft.
@@ -214,7 +217,7 @@ export function Reader({
     const timer = setTimeout(() => {
       void api<Comment[]>(`/api/documents/${id}/comments`, { signal: controller.signal })
         .then((value) => {
-          if (version === commentRequest.current) { setComments(value); setCommentError(""); }
+          if (version === commentRequest.current) { setComments(value); setCommentsRead(true); setCommentError(""); }
         })
         .catch((error: Error) => {
           if (!controller.signal.aborted && version === commentRequest.current) setCommentError(error.message);
@@ -222,6 +225,11 @@ export function Reader({
     }, generation === 0 ? 0 : 80);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [id, generation]);
+  // A wording that its comment has by now was saved, although this page may not have heard so.
+  useEffect(() => {
+    const saved = commentsRead ? commentEdits.settle(key(), comments) : [];
+    if (saved.length) setCommentEditor(current => current && saved.includes(current.id) ? null : current);
+  }, [comments, commentsRead]);
   useEffect(() => {
     if (!editor && !composing) return;
     const dismiss = (event: PointerEvent) => {
@@ -527,14 +535,14 @@ export function Reader({
       setEditor(null); forgetOpenEditor(); setComposing(false);
     }
     panelReturn.current = document.activeElement instanceof HTMLElement && !document.activeElement.closest('#reader-panel') ? document.activeElement : panelReturn.current;
-    if (next.tab !== 'comments' || !isShowing(panel, 'comments')) setCommentEditor(null);
+    if (next.tab !== 'comments' || !isShowing(panel, 'comments')) setCommentEditor(commentEdits.last(key()));
     setPanel(next);
   }
   function closeReaderPanel() {
     if (mutationPending.current) return;
     const tab = panel.tab;
     setPanel(closePanel);
-    setCommentEditor(null);
+    setCommentEditor(commentEdits.last(key()));
     requestAnimationFrame(() => {
       const back = panelReturn.current;
       panelReturn.current = null;
@@ -724,7 +732,6 @@ export function Reader({
     const next = place ? resolveCommentAnchor(artifact, place).selection : commentPlaces(artifact, comment).find(item => item.selection)?.selection;
     if (!next || editPending || editError) return;
     setEditor(null); forgetOpenEditor();
-    setCommentEditor(null);
     goToText(next);
   }
   /** Bring a place into view, select it and give it the keyboard. */
@@ -808,8 +815,9 @@ export function Reader({
     try {
       setComments(await api<Comment[]>(`/api/documents/${id}/comments/${comment.id}`, {
         method: action === 'delete' ? 'DELETE' : 'PATCH',
-        body: JSON.stringify(action === 'delete' ? { version: comment.version } : { text: commentEditor!.text, version: commentEditor!.version }),
+        body: JSON.stringify(action === 'delete' ? { version: comment.version } : { text: commentEditor!.text, version: comment.version }),
       }));
+      if (action === 'edit') commentEdits.drop(key(), comment.id);
       // Another comment being edited keeps its words.
       setCommentEditor(current => current?.id === comment.id ? null : current);
       // Focus stays in the list: on the edited comment, or on the list's heading after a deletion.
@@ -822,7 +830,11 @@ export function Reader({
         setComments(await api<Comment[]>(`/api/documents/${id}/comments/${comment.id}/restore`, { method: 'POST', body: JSON.stringify({ version: comment.version + 1 }) }));
         notify.success('Comment restored');
       } });
-    } catch (error) { notify.error(action === 'edit' ? failureMessage(error, 'Your edit is kept here; save it again once it reconnects.') : (error as Error).message); }
+    } catch (error) {
+      // Someone else, such as an agent, was first: the form shows what the comment says now, beside the words that were typed.
+      if (action === 'edit' && error instanceof ApiError && error.status === 409) await api<Comment[]>(`/api/documents/${id}/comments`).then(setComments, () => {});
+      notify.error(action === 'edit' ? failureMessage(error, 'Your edit is kept here; save it again once it reconnects.') : (error as Error).message);
+    }
     finally { mutationPending.current = false; setChanging(null); }
   }
   async function setCommentStatus(comment: Comment, status: 'open' | 'resolved') {
@@ -1113,9 +1125,12 @@ export function Reader({
                 places, quote: comment.anchor?.quote, textChanged: anchor.status === 'changed' };
             })}
             error={commentError} connected={connected} changing={changing} editing={commentEditor}
-            onEdit={comment => setCommentEditor({ id: comment.id, text: comment.text, version: comment.version })}
-            onEditText={text => setCommentEditor(current => current ? { ...current, text } : null)}
-            onSaveEdit={comment => updateSavedComment(comment, 'edit')} onCancelEdit={() => setCommentEditor(null)}
+            lostEdits={commentsRead ? commentEdits.read(key()).filter(edit => !comments.some(comment => comment.id === edit.id && comment.status !== 'deleted')) : []}
+            onDiscardLost={edit => { commentEdits.drop(key(), edit); setCommentEditor(current => current?.id === edit ? null : current); redraw(); }}
+            onEdit={comment => setCommentEditor(commentEdits.read(key()).find(edit => edit.id === comment.id) ?? { id: comment.id, text: comment.text, was: comment.text })}
+            onEditText={text => { if (commentEditor) { commentEdits.keep(key(), { ...commentEditor, text }); setCommentEditor({ ...commentEditor, text }); } }}
+            onSaveEdit={comment => updateSavedComment(comment, 'edit')} onLeaveEdit={() => setCommentEditor(null)}
+            onCancelEdit={() => { if (commentEditor) commentEdits.drop(key(), commentEditor.id); setCommentEditor(null); }}
             onDelete={comment => updateSavedComment(comment, 'delete')} onStatus={setCommentStatus} onJump={goToComment}
             onShowAll={() => setPanel(current => showPanel(current, 'comments'))} onClose={closeReaderPanel}
             footer={<DeletedComments documentId={id} blockId={commentFilter} connected={connected} refreshKey={comments}

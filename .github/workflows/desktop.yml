@@ -82,7 +82,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y rpm libarchive-tools xvfb
       - name: Build the runtime
         run: node desktop/runtime/build.mjs --build "${{ steps.meta.outputs.build }}"
-      # For whoever decides about a release. The Mac app has the same versions (libraries.mjs). A list that cannot be made fails nothing.
+      # For whoever decides about a release. The Mac app's are chosen by the same date (libraries.mjs). A list that cannot be made fails nothing.
       - name: List the libraries that changed since the last release
         continue-on-error: true
         run: |

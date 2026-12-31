@@ -19,8 +19,8 @@ export function tooNew(output) {
 
 /**
  * Write package-lock.json for the package.json in `folder`, with versions that were out seven days before the commit. It counts from the
- * commit's own date, not from now: the Linux job, a Mac job that finds its machine hours later and every new try of either choose the same
- * versions, so all installers of a release hold the same libraries.
+ * commit's own date, not from now, so the Linux job, a Mac job that finds its machine hours later and every new try of either choose the same
+ * versions, unless one was withdrawn or marked as deprecated on npm in between.
  *
  * Where something asks for a version that was not out by then, every library waits a day less, until all can be had: an OpenDoc release may
  * raise a library the day before, or raise it on purpose to get a repair at once, and could not be built otherwise, however often it is
@@ -36,7 +36,8 @@ export function writeLock({ folder, commitDate, npm = runNpm }) {
     const { status, output } = npm(['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund', `--before=${before}`], folder);
     if (status === 0) return { before, days, asked };
     const name = tooNew(output);
-    if (!name || days === 0) throw new Error(`npm could not choose the libraries${days === 0 ? ' as they were when this commit was made' : ''}:\n${output.trim()}`);
+    // npm says the same of a version that does not exist at all, so that ends here too.
+    if (!name || days === 0) throw new Error(`npm could not choose the libraries${name ? `: no version of ${name} that fits was out when this commit was made, or there is none` : ''}:\n${output.trim()}`);
     if (!asked.includes(name)) asked.push(name);
   }
 }

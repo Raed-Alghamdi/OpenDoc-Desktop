@@ -9,8 +9,7 @@ test('npm says which library has no version that is old enough', () => {
   assert.equal(tooNew(refusal('ws@^8.30.0')), 'ws');
   assert.equal(tooNew(refusal('@base-ui/react@>=1.8.0 <2')), '@base-ui/react');
   assert.equal(tooNew('npm error code ENOVERSIONS\nnpm error No versions available for left-pad\n'), 'left-pad');
-  // A version that does not exist at all, and any other failure, are not about age.
-  assert.equal(tooNew("npm error notarget No matching version found for ws@^99.0.0.\n"), null);
+  // Any other failure is not about age.
   assert.equal(tooNew('npm error code ENOTFOUND\nnpm error network request to https://registry.npmjs.org/ws failed\n'), null);
 });
 
@@ -37,7 +36,7 @@ test('where something asks for a newer version, all wait a day less until it can
 
 test('no version from after the commit is taken, and any other failure of npm ends the build with what npm said', () => {
   const never = scripted(...Array(20).fill(refusal('react@19.3.0')));
-  assert.throws(() => writeLock({ folder, commitDate, npm: never.npm }), /as they were when this commit was made:[^]*react@19\.3\.0/);
+  assert.throws(() => writeLock({ folder, commitDate, npm: never.npm }), /no version of react that fits was out when this commit was made, or there is none:[^]*react@19\.3\.0/);
   assert.equal(never.limits().at(-1), '--before=2026-12-31T11:51:46.000Z');
   const offline = scripted('npm error code ENOTFOUND');
   assert.throws(() => writeLock({ folder, commitDate, npm: offline.npm }), /ENOTFOUND/);

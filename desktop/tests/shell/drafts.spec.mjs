@@ -1,5 +1,5 @@
-// Unsaved text edits survive an end of the app that asks nothing, as a log out, a crash and a power cut are; "Leave" still
-// loses them.
+// What was typed and not saved or sent survives an end of the app that asks nothing, as a log out, a crash and a power cut are, and the
+// comment and the brief that nobody is asked about survive a quit as well; "Leave" still loses the text edits.
 import { expect, test } from '@playwright/test';
 import { execFile } from 'node:child_process';
 import { cp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
@@ -67,6 +67,107 @@ test.describe.serial('unsaved edits across a lost session', () => {
     expect(await kept(app)).toEqual([]);
     await start();
     await expect(page.getByText('1 unsaved change')).toHaveCount(0);
+  });
+
+  const remark = async () => {
+    await page.locator('button[data-text-target][aria-label^="Paragraph: Bring your idea"]').first().click(slow);
+    await page.getByRole('button', { name: 'Comment on selection' }).click();
+    return page.getByRole('textbox', { name: 'Comment' });
+  };
+  const closeRemark = () => page.getByRole('button', { name: 'Close comment composer' }).click();
+  const brief = page => page.locator('#create-brief');
+  const newDocument = async () => {
+    await app.evaluate(({ Menu }) => { Menu.getApplicationMenu().items.find(item => item.label === 'File').submenu.items.find(item => item.label === 'New Document…').click(); });
+    await expect(brief(page)).toBeVisible();
+  };
+  const closeBrief = async () => { await page.keyboard.press('Escape'); await expect(brief(page)).toHaveCount(0); };
+  const typeBoth = async (comment, request) => {
+    await (await remark()).fill(comment);
+    await closeRemark();
+    await newDocument();
+    await brief(page).fill(request);
+    await closeBrief();
+  };
+  const bothAre = async (comment, request) => {
+    await expect(await remark()).toHaveValue(comment);
+    await closeRemark();
+    await newDocument();
+    await expect(brief(page)).toHaveValue(request);
+    await closeBrief();
+  };
+  const quit = async () => {
+    const child = app.process();
+    await app.evaluate(({ app: electron }) => { setImmediate(() => electron.quit()); });
+    expect(await waitForExit(child, 30_000)).toBe(true);
+    await waitForNoElectron(30_000);
+  };
+
+  test('a comment and a brief that were closed and not sent are back after a quit, which asks nothing, and after the app was killed', async () => {
+    await typeBoth('Say who it is for.', 'ملخص من صفحتين لمجلس الإدارة');
+    await quit();
+    await start();
+    await bothAre('Say who it is for.', 'ملخص من صفحتين لمجلس الإدارة');
+
+    await typeBoth('Say who it is for, first.', 'Two pages for the board');
+    await waitFor(async () => (await kept(app)).some(text => text.includes('it is for, first.') && text.includes('Two pages for the board')), { what: 'both on disk' });
+    const child = app.process();
+    child.kill('SIGKILL');
+    await waitForExit(child, 30_000);
+    await waitForNoElectron(30_000);
+    await start();
+    await bothAre('Say who it is for, first.', 'Two pages for the board');
+  });
+
+  test('the last words before a quit are kept too, though the copy is still being written', async () => {
+    // One copy is on its way, and holds up everything after it for a moment.
+    await app.evaluate(() => {
+      const fs = process.getBuiltinModule('node:fs/promises'), { syncBuiltinESMExports } = process.getBuiltinModule('node:module');
+      const real = fs.rename;
+      fs.rename = async (from, to) => { if (String(to).includes('/drafts/')) await new Promise(accept => setTimeout(accept, 1500)); return real(from, to); };
+      syncBuiltinESMExports();
+    });
+    await typeBoth('Said a moment before.', 'A moment before');
+    await quit();
+    await start();
+    await bothAre('Said a moment before.', 'A moment before');
+  });
+
+  test('Leave loses the text edits it names, and neither the comment nor the brief', async () => {
+    await page.locator('button[data-text-target][aria-label^="Paragraph: A local place"]').first().click(slow);
+    await page.getByRole('button', { name: 'Edit selected text' }).click();
+    await page.getByLabel('Text correction').fill('Other words');
+    await page.keyboard.press('Control+Enter');
+    await expect(page.getByText('1 unsaved change').first()).toBeVisible(slow);
+    await setNative(app, { messageChoice: 'Leave' });
+    await quit();
+    expect((await kept(app)).join()).not.toContain('Other words');
+    await start();
+    await expect(page.getByText('1 unsaved change')).toHaveCount(0);
+    await bothAre('Said a moment before.', 'A moment before');
+  });
+
+  test('what was sent, copied or emptied is not kept', async () => {
+    await (await remark()).fill('');
+    await closeRemark();
+    await newDocument();
+    await page.getByRole('dialog').getByRole('button', { name: /Copy prompt/ }).click();
+    await expect(page.getByRole('dialog').getByRole('button', { name: 'Copied' })).toBeVisible();
+    await waitFor(async () => !(await kept(app)).length, { what: 'the copy on disk to go' });
+    // What is typed after the copy is a brief again.
+    await brief(page).fill('A moment before, and a chart');
+    await closeBrief();
+    await newDocument();
+    await expect(brief(page)).toHaveValue('A moment before, and a chart');
+    await page.getByRole('dialog').getByRole('button', { name: /Copy prompt/ }).click();
+    await closeBrief();
+    await newDocument();
+    await expect(brief(page)).toHaveValue('');
+    await closeBrief();
+    await page.evaluate(() => { localStorage.removeItem('opendoc:pending-handoffs'); }); // the copied request waits for no document of the tests below
+    await quit();
+    expect(await kept(app)).toEqual([]);
+    await start();
+    await bothAre('', '');
   });
 
   const same = 'يلتزم الطرفان بأحكام هذا العقد';

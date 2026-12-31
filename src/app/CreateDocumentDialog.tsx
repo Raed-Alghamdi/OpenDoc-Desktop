@@ -7,6 +7,7 @@ import { Icon } from "./ui/Icon";
 import "./handoffs.css";
 import { api } from "./api";
 import { createDocumentPrompt, withAppCommand, type ProjectThemeChoice } from "./agentPrompts";
+import { keepBrief, readBrief } from "./briefDraft";
 import { AgentSendButton, AgentSetupLine, useAgents, useAgentSend } from "./AgentSend";
 import { desktopBridge, type AgentApp } from "./desktopBridge";
 import type { FillPreset } from "./FillTemplateDialog";
@@ -69,7 +70,7 @@ export function CreateDocumentDialog({ open, onOpenChange, finalFocus, preset = 
 }) {
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
-  const [brief, setBrief] = useState("");
+  const [brief, setBrief] = useState(readBrief);
   const [format, setFormat] = useState<DocumentFormat>('document');
   const [projectId, setProjectId] = useState('');
   const [themeId, setThemeId] = useState(projectDefault);
@@ -83,10 +84,10 @@ export function CreateDocumentDialog({ open, onOpenChange, finalFocus, preset = 
   // With an agent to start, sending is the main action; without one the dialog is about copying.
   const sendable = agents.length > 0;
 
-  // Each opening starts from its entry point; an unsent brief survives closing by accident.
+  // Each opening starts from its entry point; an unsent brief survives closing by accident, and what was typed after a copy is one.
   useEffect(() => {
     if (!open) return;
-    if (handoffId.current) setBrief('');
+    if (handoffId.current) setBrief(readBrief());
     handoffId.current = '';
     setFormat(preset.template?.format ?? preset.format ?? 'document');
     setProjectId(preset.projectId ?? rememberedProject(projects));
@@ -139,6 +140,7 @@ export function CreateDocumentDialog({ open, onOpenChange, finalFocus, preset = 
       themeName: explicitTheme?.name ?? defaultTheme?.name, templateName: template?.name,
       ...(sentTo ? { sentTo, sentAt: Date.now() } : {}),
     });
+    keepBrief(''); // The waiting card has it from here on.
     setError('');
   }
   async function send(agent: AgentApp) {
@@ -198,7 +200,7 @@ export function CreateDocumentDialog({ open, onOpenChange, finalFocus, preset = 
           <div className="handoff-compose">
             <label className="create-field" htmlFor="create-brief">
               <span>Brief <span className="muted">(optional)</span></span>
-              <textarea ref={briefField} id="create-brief" dir="auto" lang={textLang(brief)} rows={5} maxLength={8000} value={brief} placeholder="Who it’s for, what it should say, and any sources you’ll share with your agent." onChange={event => setBrief(event.target.value)} />
+              <textarea ref={briefField} id="create-brief" dir="auto" lang={textLang(brief)} rows={5} maxLength={8000} value={brief} placeholder="Who it’s for, what it should say, and any sources you’ll share with your agent." onChange={event => { setBrief(event.target.value); keepBrief(event.target.value); }} />
             </label>
             <fieldset className="handoff-choices">
               <legend>Choices</legend>

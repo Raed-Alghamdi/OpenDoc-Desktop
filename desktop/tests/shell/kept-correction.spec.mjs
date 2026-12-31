@@ -221,6 +221,31 @@ test.describe.serial('a correction that the page could not take in', () => {
     await waitFor(async () => !await kept(), { what: 'the copy on disk to go' });
   });
 
+  test('is still held for review after the draft beside it was refreshed, however much is typed', async () => {
+    await open();
+    await edit(first);
+    await field().fill(`${first} And more.`);
+    await expect(page.getByText('1 unsaved change').first()).toBeVisible(slow);
+    // An agent changes another paragraph.
+    await writeDocument(workspace, 'note', { title, paragraphs: [first, 'The second one, changed by the agent.', third] });
+    await expect(page.getByRole('button', { name: 'Refresh draft' })).toBeEnabled({ timeout: 30_000 });
+    await field().press('End');
+    await page.keyboard.type(' One');
+    await expect(problem()).toContainText('The document changed.');
+    await page.getByRole('button', { name: 'Refresh draft' }).click();
+    await expect(page.getByRole('button', { name: 'Refresh draft' })).toHaveCount(0);
+    await field().focus();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' two');
+    await expect(field()).toHaveValue(`${first} And more. One two`);
+    await expect(problem()).toContainText('The document changed.');
+    expect(await kept()).toContain('opendoc:kept-text:');
+    await page.getByRole('button', { name: 'Discard', exact: true }).click();
+    await waitFor(async () => !await kept(), { what: 'the copy on disk to go' });
+    await writeDocument(workspace, 'note', { title, paragraphs: [first, second, third] });
+    await expect(paragraph(second)).toBeVisible(slow);
+  });
+
   test('an editor in which nothing was typed, or whose words the draft has, is not opened again', async () => {
     await edit(first);
     await page.waitForTimeout(500);

@@ -88,7 +88,7 @@ test.describe.serial('a correction that the page could not take in', () => {
   });
 
   test('goes from the disk with Discard, and does not come back', async () => {
-    await page.getByRole('button', { name: 'Discard' }).click();
+    await page.getByRole('button', { name: 'Discard', exact: true }).click();
     await expect(field()).toHaveCount(0);
     await waitFor(async () => !await kept(), { what: 'the copy on disk to go' });
     await quit();
@@ -132,16 +132,68 @@ test.describe.serial('a correction that the page could not take in', () => {
     await expect(field()).toHaveAttribute('readonly', '');
     await expect(field()).toBeInViewport();
     await expect(problem()).toContainText('This component is no longer in the document. Your text is kept here to copy or discard.');
+    // Nothing else is said about it: neither that it cannot be corrected, nor that the agent does not see a selection that is not there.
+    await expect(page.locator('.text-edit-panel .correction-note')).toHaveCount(0);
+    await expect(page.getByText('Your agent may not see the current selection.')).toHaveCount(0);
     // A second restart finds it the same.
     await kill();
     await start();
     await open();
     await expect(field()).toHaveValue('كلمات عن فقرة حُذفت.', slow);
-    await page.getByRole('button', { name: 'Discard' }).click();
+    await page.getByRole('button', { name: 'Discard', exact: true }).click();
     await expect(field()).toHaveCount(0);
     await waitFor(async () => !await kept(), { what: 'the copy on disk to go' });
     await writeDocument(workspace, 'note', { title, paragraphs: [first, second, third] });
     await expect(paragraph(third)).toBeVisible(slow);
+  });
+
+  test('is given up alone when its component is gone, and the draft beside it can be saved', async () => {
+    await open();
+    await edit(first);
+    await field().fill('A finished correction of the first paragraph.');
+    await page.getByRole('button', { name: 'Done' }).click();
+    await expect(page.getByText('1 unsaved change').first()).toBeVisible(slow);
+    const mend = await breakSource();
+    await edit(third);
+    await field().fill('Refused words for the third.');
+    await expect(problem()).toBeVisible();
+    await waitFor(async () => (await kept()).includes('Refused words for the third.'), { what: 'the words on disk' });
+    await kill();
+    await mend();
+    await writeDocument(workspace, 'note', { title, paragraphs: [first, second] });
+    await start();
+    await open();
+    await expect(field()).toHaveValue('Refused words for the third.', slow);
+    await expect(problem()).toContainText('This component is no longer in the document.', { timeout: 30_000 });
+    await problem().getByRole('button', { name: 'Discard this text' }).click();
+    await expect(field()).toHaveCount(0);
+    await waitFor(async () => !(await kept()).includes('Refused words'), { what: 'the refused words to go from the disk' });
+    expect(await kept()).toContain('A finished correction of the first paragraph.');
+    await page.getByRole('button', { name: 'Refresh draft' }).click();
+    await page.getByRole('button', { name: /^Save all/ }).click();
+    await waitFor(async () => (await readFile(source(), 'utf8')).includes('A finished correction of the first paragraph.'), { what: 'the draft in the document' });
+    await waitFor(async () => !await kept(), { what: 'the copy on disk to go' });
+    await writeDocument(workspace, 'note', { title, paragraphs: [first, second, third] });
+    await expect(paragraph(third)).toBeVisible(slow);
+  });
+
+  test('is also kept when it only takes back what the draft added', async () => {
+    await open();
+    await edit(first);
+    await field().fill(`${first} And more.`);
+    await waitFor(async () => (await kept()).includes('And more.'), { what: 'the draft on disk' });
+    const mend = await breakSource();
+    await field().fill(first);
+    await expect(problem()).toContainText('Your text is kept here');
+    await waitFor(async () => (await kept()).includes('opendoc:kept-text:'), { what: 'the words on disk' });
+    await kill();
+    await mend();
+    await start();
+    await open();
+    await expect(field()).toHaveValue(first, slow);
+    await expect(problem()).toBeVisible();
+    await page.getByRole('button', { name: 'Discard', exact: true }).click();
+    await waitFor(async () => !await kept(), { what: 'the copy on disk to go' });
   });
 
   test('an editor in which nothing was typed, or whose words the draft has, is not opened again', async () => {

@@ -191,6 +191,7 @@ export function Reader({
   const selectedBlock = getBlock(artifact, selected);
   const editorTarget = editing.target(editor?.selection.targetId);
   const editorWritable = canCorrectComponent(editorTarget);
+  const editorGone = !!editor && state.status === 'ready' && !getTextTarget(state.artifact, editor.selection.targetId);
   // A selected component explains why Edit is unavailable instead of a silent disabled control.
   const editTargetId = selectedTextTarget(artifact?.textTargets, selection);
   const editUnavailable = selection ? correctionUnavailableReason(editing.target(editTargetId)) : undefined;
@@ -313,12 +314,12 @@ export function Reader({
       if (value && !target && value.text !== value.baseline?.text) {
         // Its component is gone: the words are shown all the same, to copy or discard.
         const gone = { blockId: value.targetId.split(':')[0], targetId: value.targetId, page: 1 };
-        holdSelection(gone);
+        if (getBlock(artifact, gone.blockId)) holdSelection(gone);
         setEditor({ selection: gone, text: value.text, baseline: value.baseline, linked: 1 });
         setEditError(recovery?.error ?? '');
       } else if (target && recovery) {
         const next = { blockId: target.blockId, targetId: target.id, start: 0, end: target.text.length, quote: target.text, page: target.lines[0]?.page ?? 1, revision: state.revision, renderHash: artifact.hash };
-        holdSelection(next);
+        if (getBlock(artifact, next.blockId)) holdSelection(next);
         editorCaret.current = { start: recovery.record.text.length, end: recovery.record.text.length }; // typing goes on, not in front
         setEditor({ selection: next, text: recovery.record.text, baseline: recovery.record.baseline, linked: Math.max(1, ...target.runs.map(run => run.source?.linkedOccurrences ?? 1)) });
         rememberOpenEditor(target.id, recovery.record.text, recovery.record.baseline);
@@ -330,7 +331,9 @@ export function Reader({
   useEffect(() => {
     const targetId = editor?.selection.targetId;
     if (!editor || !targetId) return;
-    const { text, baseline } = editor;
+    const { text } = editor;
+    // Beside a draft of this text, deleting what the draft added is a change too.
+    const baseline = pendingEditorBaseline(targetId) ?? editor.baseline;
     keepText(key(), text !== baseline?.text && text !== editing.target(targetId)?.text ? { targetId, text, baseline } : undefined);
   }, [editor, editing.session, state.artifact]);
   useEffect(() => {
@@ -665,6 +668,11 @@ export function Reader({
   function discardChanges() {
     setDiscarding(false);
     editing.discard(); setEditor(null); forgetOpenEditor(); setEditError(''); clearSelection();
+  }
+  /** The component of the open text is gone: only that text is given up, and the draft can be saved again. */
+  function discardText() {
+    setEditor(null); forgetOpenEditor(); setEditError(''); clearSelection();
+    queueMicrotask(() => scroll.current?.focus({ preventScroll: true }));
   }
   /** Nothing brings them back, so several are asked about first. */
   function askDiscard() {
@@ -1136,8 +1144,9 @@ export function Reader({
           <div className="text-edit-heading"><div><Icon name="edit" size={15} /><h2 id="correction-title">{editorWritable ? 'Edit text' : 'Selected text'}</h2><span className="text-edit-kind">{selectedBlock?.kind ?? 'Component'}</span></div><IconButton label="Close text editor" disabled={editPending || !!editError} onClick={closeEditor}><Icon name="close" size={15} /></IconButton></div>
           <textarea ref={editField} dir="auto" lang={textLang(editor.text)} aria-label="Text correction" value={editor.text} readOnly={!editorWritable || editPending || !!editing.savedId} maxLength={8000} onCompositionStart={() => { composingText.current = true; }} onCompositionEnd={event => { composingText.current = false; changeText(event.currentTarget.value); }} onChange={event => { if (composingText.current) { setEditor({ ...editor, text: event.target.value }); rememberOpenEditor(editor.selection.targetId!, event.target.value, editor.baseline); } else changeText(event.target.value); }} />
           {editor.linked > 1 && <p className="correction-note">This text appears {editor.linked} times. All occurrences change together.</p>}
-          {!editorWritable && <p className="correction-note">{selectionReason(artifact, editor.selection)}</p>}
-          {editError && <p className="correction-error" role="alert">{editError} <Button className="text-button" disabled={state.status !== 'ready' || !getTextTarget(state.artifact, editor.selection.targetId)} onClick={resetText}>{editor.selection.targetId && pendingEditorBaseline(editor.selection.targetId) ? 'Reset text' : 'Use latest text'}</Button></p>}
+          {!editorWritable && !editorGone && <p className="correction-note">{selectionReason(artifact, editor.selection)}</p>}
+          {editError && <p className="correction-error" role="alert">{editError} {editorGone ? <Button className="text-button" onClick={discardText}>Discard this text</Button>
+            : <Button className="text-button" disabled={state.status !== 'ready'} onClick={resetText}>{editor.selection.targetId && pendingEditorBaseline(editor.selection.targetId) ? 'Reset text' : 'Use latest text'}</Button>}</p>}
           {/* Words selected here become the phrase the comment is about; with none, it covers the component. */}
           <div className="text-edit-footer"><Button className="edit-comment" disabled={!selectedBlock || editPending || submitting || !!editError} onClick={openComments}><Icon name="comment" size={14} />Comment</Button><span>Changes stay in your draft</span><Button type="submit" disabled={editPending || !!editError}>Done</Button></div>
         </form>}

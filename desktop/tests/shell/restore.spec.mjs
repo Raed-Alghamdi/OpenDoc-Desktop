@@ -222,7 +222,8 @@ test.describe('Restore…', () => {
     await list.keyboard.press('Enter');
     await expect(list.getByRole('status').filter({ hasText: 'moved to the trash' })).toBeVisible();
     const [question] = await asked(app, 'Delete this backup?');
-    expect(plain(question.message)).toMatch(/^Move the backup of "Deleted-\d+" from 12 November at 14:02 to the trash\?$/);
+    const year = new Date().getFullYear() === 2026 ? '' : ' 2026'; // said once the year is over
+    expect(plain(question.message)).toMatch(new RegExp(`^Move the backup of "Deleted-\\d+" from 12 November${year} at 14:02 to the trash\\?$`));
     await expect(restoreButton(list, older.name)).toBeFocused();
   });
 

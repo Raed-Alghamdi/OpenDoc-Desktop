@@ -11,7 +11,7 @@ export function ChangedComment({ now }: { now: string }) {
 export function LostCommentEdit({ edit, onDiscard }: { edit: CommentEdit; onDiscard: () => void }) {
   const note = `lost-comment-edit-${edit.id}`;
   return <div className="comment-card" data-lost-comment-edit={edit.id}>
-    <p className="correction-note" id={note} role="alert">The comment you were editing was deleted. Your text is kept here to copy or discard.</p>
+    <p className="correction-note" id={note}>The comment you were editing was deleted. Your text is kept here to copy or discard.</p>
     <textarea dir="auto" lang={textLang(edit.text)} aria-label="Your text" aria-describedby={note} value={edit.text} readOnly />
     <div className="correction-actions"><Button onClick={onDiscard}>Discard</Button></div>
   </div>;

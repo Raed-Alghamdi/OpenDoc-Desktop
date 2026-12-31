@@ -119,6 +119,7 @@ test.describe.serial('a correction that the page could not take in', () => {
   });
 
   test('is shown to copy or discard when its component is gone by the next start', async () => {
+    await open();
     const mend = await breakSource();
     await edit(second);
     await field().fill('كلمات عن فقرة حُذفت.');
@@ -135,6 +136,11 @@ test.describe.serial('a correction that the page could not take in', () => {
     // Nothing else is said about it: neither that it cannot be corrected, nor that the agent does not see a selection that is not there.
     await expect(page.locator('.text-edit-panel .correction-note')).toHaveCount(0);
     await expect(page.getByText('Your agent may not see the current selection.')).toHaveCount(0);
+    // It stands at the bottom, and what is above the page can be used.
+    await page.locator('.reader-back').click({ trial: true, timeout: 10_000 });
+    const [panel, area] = [await page.locator('.text-edit-panel').boundingBox(), await page.locator('.reader-scroll').boundingBox()];
+    expect(panel.y).toBeGreaterThan(area.y + area.height / 3);
+    expect(panel.x).toBeGreaterThanOrEqual(area.x);
     // A second restart finds it the same.
     await kill();
     await start();
@@ -192,6 +198,25 @@ test.describe.serial('a correction that the page could not take in', () => {
     await open();
     await expect(field()).toHaveValue(first, slow);
     await expect(problem()).toBeVisible();
+    await page.getByRole('button', { name: 'Discard', exact: true }).click();
+    await waitFor(async () => !await kept(), { what: 'the copy on disk to go' });
+  });
+
+  test('is not replaced by the draft when it only takes back what the draft added and the document is drawn again', async () => {
+    await open();
+    await edit(first);
+    await field().fill(`${first} And more.`);
+    await expect(page.getByText('1 unsaved change').first()).toBeVisible(slow);
+    const mend = await breakSource();
+    await field().fill(first);
+    await expect(problem()).toContainText('Your text is kept here');
+    await mend();
+    await expect(page.locator('.render-banner.error')).toHaveCount(0, slow);
+    await expect(problem()).toContainText('The document changed.', { timeout: 30_000 });
+    await expect(field()).toHaveValue(first);
+    // "Reset text" shows what the draft has, and that can be edited on once the draft is refreshed.
+    await problem().getByRole('button', { name: 'Reset text' }).click();
+    await expect(field()).toHaveValue(`${first} And more.`);
     await page.getByRole('button', { name: 'Discard', exact: true }).click();
     await waitFor(async () => !await kept(), { what: 'the copy on disk to go' });
   });

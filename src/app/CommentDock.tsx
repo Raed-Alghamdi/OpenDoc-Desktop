@@ -103,7 +103,7 @@ export function CommentDock({
   // A comment that is deleted while its text is being typed takes the field away: the keyboard goes to where the words are now.
   const typedIn = useRef('');
   useEffect(() => {
-    if (typedIn.current && document.activeElement === document.body) document.querySelector<HTMLElement>(`[data-lost-comment-edit="${CSS.escape(typedIn.current)}"] textarea`)?.focus({ preventScroll: true });
+    if (typedIn.current && typedIn.current === editing?.id && document.activeElement === document.body) document.querySelector<HTMLElement>(`[data-lost-comment-edit="${CSS.escape(typedIn.current)}"] textarea`)?.focus({ preventScroll: true });
   }, [lostEdits.length]);
 
   useEffect(() => {

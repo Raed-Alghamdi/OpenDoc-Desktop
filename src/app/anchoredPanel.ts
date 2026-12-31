@@ -66,7 +66,8 @@ export function useAnchoredPanel({ panel, container, avoid, active, anchorKey, s
   active: boolean;
   anchorKey: string;
   sheet: boolean;
-  findAnchor: () => Box | undefined;
+  /** `null` where there is nothing to stand beside: the panel then stays at the bottom. */
+  findAnchor: () => Box | null | undefined;
 }) {
   const anchor = useRef(findAnchor);
   anchor.current = findAnchor;
@@ -81,14 +82,14 @@ export function useAnchoredPanel({ panel, container, avoid, active, anchorKey, s
     const barsTop = avoid.current?.getBoundingClientRect().top;
     const bounds = { top: box.top, right: box.right, bottom: Math.min(box.bottom, barsTop || box.bottom), left: box.left };
     const target = anchor.current();
-    if (!target && !sheet) {
+    if (target === undefined && !sheet) {
       // The page is still drawing its components: keep the last position, or wait at the bottom, and look again.
       retry.current = window.setTimeout(() => place.current(), 150);
       if (element.dataset.placement) return;
     }
-    const width = anchoredPanelWidth(target, bounds, sheet);
+    const width = anchoredPanelWidth(target ?? undefined, bounds, sheet);
     element.style.width = `${width}px`;
-    const result = placeAnchoredPanel({ target, width, height: element.offsetHeight, bounds, sheet });
+    const result = placeAnchoredPanel({ target: target ?? undefined, width, height: element.offsetHeight, bounds, sheet });
     if (target && revealed.current !== anchorKey) {
       revealed.current = anchorKey;
       if (Math.abs(result.scroll) >= 1) { area.scrollTop += result.scroll; place.current(); return; }

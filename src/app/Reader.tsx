@@ -228,7 +228,8 @@ export function Reader({
   // A wording that its comment has by now was saved, although this page may not have heard so.
   useEffect(() => {
     const saved = commentsRead ? commentEdits.settle(key(), comments) : [];
-    if (saved.length) setCommentEditor(current => current && saved.includes(current.id) ? null : current);
+    // A field that somebody is typing in stays.
+    if (saved.length) setCommentEditor(current => current && saved.includes(current.id) && !document.activeElement?.matches(`[data-comment-id="${CSS.escape(current.id)}"] textarea`) ? null : current);
   }, [comments, commentsRead]);
   useEffect(() => {
     if (!editor && !composing) return;
@@ -251,11 +252,12 @@ export function Reader({
   useEffect(() => { if (composing) commentField.current?.focus({ preventScroll: true }); }, [composing, selection?.blockId]);
   // The editor and composer open beside the selection, keeping it in view; narrow screens use a bottom sheet.
   useAnchoredPanel({
-    panel: selectionPanel, container: scroll, avoid: bars, active: (!!editor || composing) && !!selection, sheet: sheetLayout,
+    panel: selectionPanel, container: scroll, avoid: bars, active: !!editor || (composing && !!selection), sheet: sheetLayout,
     anchorKey: `${composing ? 'comment' : 'edit'}:${selection?.page}:${selection?.blockId}:${selection?.targetId ?? ''}:${selection?.start ?? ''}:${selection?.end ?? ''}`,
     findAnchor: () => {
       const container = scroll.current;
-      if (!container || !selection) return undefined;
+      if (!container) return undefined;
+      if (!selection) return null;
       const sheet = container.querySelector(`[data-sheet="${selection.page}"]`);
       // A selected phrase anchors to its own lines, which may sit deep in a long paragraph.
       const phrase = selectedPhrase && sheet ? unionBox([...sheet.querySelectorAll('.text-selection-highlight')].map(line => line.getBoundingClientRect())) : undefined;
@@ -619,9 +621,12 @@ export function Reader({
     if (!editor?.selection.targetId) return;
     rememberReadingPosition(editor.selection.blockId);
     const result = reconcileEditor({ targetId: editor.selection.targetId, text, baseline: editor.baseline }, true);
-    setEditor({ ...editor, text: result.record.text, baseline: result.record.baseline });
-    rememberOpenEditor(editor.selection.targetId, result.record.text, result.record.baseline);
-    setEditError(result.error ?? (result.stage ? editing.change(editor.selection.targetId, result.record.text) : undefined) ?? '');
+    const error = result.error ?? (result.stage ? editing.change(editor.selection.targetId, result.record.text) : undefined);
+    // What the draft could not take in is measured by the draft: taking back what it added is typed text too, not an untouched editor.
+    const baseline = (error && pendingEditorBaseline(editor.selection.targetId)) || result.record.baseline;
+    setEditor({ ...editor, text: result.record.text, baseline });
+    rememberOpenEditor(editor.selection.targetId, result.record.text, baseline);
+    setEditError(error ?? '');
   }
   function resetText() {
     if (!editor?.selection.targetId || state.status !== 'ready') return;
@@ -1128,7 +1133,7 @@ export function Reader({
             lostEdits={commentsRead ? commentEdits.read(key()).filter(edit => !comments.some(comment => comment.id === edit.id && comment.status !== 'deleted')) : []}
             onDiscardLost={edit => { commentEdits.drop(key(), edit); setCommentEditor(current => current?.id === edit ? null : current); redraw(); }}
             onEdit={comment => setCommentEditor(commentEdits.read(key()).find(edit => edit.id === comment.id) ?? { id: comment.id, text: comment.text, was: comment.text })}
-            onEditText={text => { if (commentEditor) { commentEdits.keep(key(), { ...commentEditor, text }); setCommentEditor({ ...commentEditor, text }); } }}
+            onEditText={text => { if (commentEditor) { commentEdits.keep(key(), { ...commentEditor, text }, comments.find(comment => comment.id === commentEditor.id)?.text); setCommentEditor({ ...commentEditor, text }); } }}
             onSaveEdit={comment => updateSavedComment(comment, 'edit')} onLeaveEdit={() => setCommentEditor(null)}
             onCancelEdit={() => { if (commentEditor) commentEdits.drop(key(), commentEditor.id); setCommentEditor(null); }}
             onDelete={comment => updateSavedComment(comment, 'delete')} onStatus={setCommentStatus} onJump={goToComment}

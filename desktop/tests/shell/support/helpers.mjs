@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import { spawn } from 'node:child_process';
-import { access, readFile } from 'node:fs/promises';
+import { access, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { processAlive, serviceHostOf } from './processes.mjs';
 
@@ -50,6 +50,14 @@ export async function waitFor(check, { timeout = 30_000, interval = 100, what = 
     if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}.`);
     await new Promise(accept => setTimeout(accept, interval));
   }
+}
+
+/** What the app keeps on disk of the words that were not saved or sent, a text for each workspace. A file can go between the listing and the reading. */
+export async function keptOnDisk(dataFolder) {
+  const folder = join(dataFolder, 'drafts'), files = await readdir(folder).catch(() => []);
+  const gone = error => { if (error.code !== 'ENOENT') throw error; return null; };
+  const texts = await Promise.all(files.filter(name => name.endsWith('.json')).map(name => readFile(join(folder, name), 'utf8').catch(gone)));
+  return texts.filter(text => text !== null);
 }
 
 /** Opening is finished when desktop.json is written and the lock taken while opening is released. */

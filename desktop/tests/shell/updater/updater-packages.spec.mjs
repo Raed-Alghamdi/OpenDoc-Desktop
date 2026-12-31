@@ -8,7 +8,7 @@ import { readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createBackup } from '../../../src/main/workspace/backup.mjs';
 import { newWorkspace, readConfig, spawnApp } from '../support/app.mjs';
-import { hostPid, libraryReady, slow, waitFor, waitForExit } from '../support/helpers.mjs';
+import { hostPid, keptOnDisk, libraryReady, slow, waitFor, waitForExit } from '../support/helpers.mjs';
 import { newHold } from '../support/hold.mjs';
 import { unpackedDir, workDir } from '../support/paths.mjs';
 import { commandLine, processAlive, processTree } from '../support/processes.mjs';
@@ -392,8 +392,8 @@ done
       await back.getByRole('button', { name: 'Close', exact: true }).click();
       await expect(await briefField(run.app, back)).toHaveValue('Two pages for the board');
       // Also for a crash or a log out: "Leave" had removed that copy.
-      const drafts = join(run.home, '.local', 'share', 'opendoc-desktop', 'drafts');
-      await waitFor(async () => (await Promise.all((await readdir(drafts)).map(name => readFile(join(drafts, name), 'utf8')))).some(text => text.includes('A tiny local place')), { what: 'the words on disk' });
+      const data = join(run.home, '.local', 'share', 'opendoc-desktop');
+      await waitFor(async () => (await keptOnDisk(data)).some(text => text.includes('A tiny local place')), { what: 'the words on disk' });
     } finally { await run.app.close().catch(() => {}); }
   });
 

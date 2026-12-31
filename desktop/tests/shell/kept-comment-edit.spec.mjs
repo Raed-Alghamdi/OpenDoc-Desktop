@@ -2,11 +2,11 @@
 // so it does when the Comments tab is left.
 import { expect, test } from '@playwright/test';
 import { execFile } from 'node:child_process';
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { launchApp, newHome, newProfile, newWorkspace, stubNative } from './support/app.mjs';
-import { libraryReady, slow, waitFor, waitForExit } from './support/helpers.mjs';
+import { keptOnDisk, libraryReady, slow, waitFor, waitForExit } from './support/helpers.mjs';
 import { unpackedDir } from './support/paths.mjs';
 import { waitForNoElectron } from './support/processes.mjs';
 
@@ -33,10 +33,7 @@ test.describe.serial('the new wording of a saved comment', () => {
     await ended(child);
   };
   const kill = async () => { const child = app.process(); child.kill('SIGKILL'); await ended(child); };
-  const kept = async () => {
-    const folder = join(app.dataFolder, 'drafts'), files = await readdir(folder).catch(() => []);
-    return (await Promise.all(files.filter(name => name.endsWith('.json')).map(name => readFile(join(folder, name), 'utf8')))).join();
-  };
+  const kept = async () => (await keptOnDisk(app.dataFolder)).join();
   const panel = () => page.locator('#reader-panel');
   const card = id => panel().locator(`[data-comment-id="${id}"]`);
   const field = id => card(id).getByRole('textbox', { name: 'Edit comment' });

@@ -131,7 +131,7 @@ test.describe.serial('the new wording of a saved comment', () => {
 
   test('a saved wording is not kept, and a field in which nothing was typed is not opened again', async () => {
     await card('three').getByRole('button', { name: 'Save' }).click();
-    await expect(card('three').getByText('Name the year once, on the cover.')).toBeVisible();
+    await expect(card('three').locator('.comment-jump')).toContainText('Name the year once, on the cover.');
     expect((await saved('three')).text).toBe('Name the year once, on the cover.');
     await waitFor(async () => !await kept(), { what: 'the copy on disk to go' });
     await edit('three');
@@ -167,6 +167,32 @@ test.describe.serial('the new wording of a saved comment', () => {
     await card('two').getByRole('button', { name: 'Save' }).click();
     await expect.poll(async () => (await saved('two')).text).toBe('اختصره إلى سطر واحد.');
     expect((await saved('two')).status).toBe('resolved');
+  });
+
+  test('a field stays open while the wording in it is the one that an agent just wrote', async () => {
+    await edit('three');
+    await field('three').fill('Something of my own.');
+    await agent('edit', 'welcome', 'three', 'Agent wording.');
+    await expect(card('three')).toContainText('This comment was changed while you were editing it.');
+    await field('three').fill('Agent wording. ');
+    // The list is read again because of another comment, and then the same wording arrives as the field's own.
+    await agent('edit', 'welcome', 'one', 'Another one changed.');
+    await expect(card('one').locator('.comment-jump')).toContainText('Another one changed.');
+    await expect(field('three')).toBeFocused();
+    await field('three').fill('Agreed by both.');
+    await waitFor(async () => (await kept()).includes('Agreed by both.'), { what: 'the words on disk' });
+    await agent('edit', 'welcome', 'three', 'Agreed by both.');
+    await waitFor(async () => !(await kept()).includes('Agreed by both.'), { what: 'the wording that is saved to go from the disk' });
+    await expect(field('three')).toBeFocused();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' And more.');
+    await expect(field('three')).toHaveValue('Agreed by both. And more.');
+    // Its first wording, typed back over the agent's, is one to keep.
+    await field('three').fill('Name the year once.');
+    await page.keyboard.press('Escape');
+    await edit('three');
+    await expect(field('three')).toHaveValue('Name the year once.');
+    await card('three').getByRole('button', { name: 'Cancel' }).click();
   });
 
   test('a save that comes too late shows what the comment says now and keeps the words', async () => {
@@ -222,6 +248,7 @@ test.describe.serial('the new wording of a saved comment', () => {
     await card('three').getByRole('button', { name: 'Delete comment' }).click();
     const lost = panel().getByRole('textbox', { name: 'Your text' });
     await expect(lost).toHaveValue('Name the year on the cover only.');
+    await expect(lost).not.toBeFocused();
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
     await expect(lost).toHaveCount(0);
     await edit('three');

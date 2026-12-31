@@ -40,6 +40,14 @@ test('an empty field and the wording the comment had are nothing to keep', () =>
   }
 });
 
+test('after somebody else changed the comment, its first wording is one to keep, and the new one is not', () => {
+  const session = storage(), edits = createCommentEditStore(() => session);
+  edits.keep('report', { ...one, text: one.was }, 'Changed by the agent.');
+  assert.deepEqual(edits.last('report'), { ...one, text: one.was });
+  edits.keep('report', { ...one, text: 'Changed by the agent. ' }, 'Changed by the agent.');
+  assert.equal(edits.last('report'), null);
+});
+
 test('each change is reported once it can be read, for the copy that the desktop app keeps, and nothing else is', () => {
   const session = storage(), seen: (string | null)[] = [];
   const edits = createCommentEditStore(() => session, undefined, () => { seen.push(session.getItem('opendoc:comment-edits:report')); });

@@ -43,9 +43,9 @@ export function createCommentEditStore(storage: () => EditStorage | undefined = 
     if (edits.some(edit => edit.id === id)) write(document, edits.filter(edit => edit.id !== id));
   }
 
-  /** An empty field, or text that says what the comment said, is nothing to keep. */
-  function keep(document: string, edit: CommentEdit) {
-    if (!edit.text.trim() || edit.text.trim() === edit.was.trim()) drop(document, edit.id);
+  /** An empty field, or text that says what the comment says (`now`), is nothing to keep. */
+  function keep(document: string, edit: CommentEdit, now = edit.was) {
+    if (!edit.text.trim() || edit.text.trim() === now.trim()) drop(document, edit.id);
     else write(document, [...read(document).filter(({ id }) => id !== edit.id), edit]);
   }
 
